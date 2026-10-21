@@ -21,6 +21,7 @@
  *    envio real para a mesma `idempotencyKey` de negócio.
  */
 import * as admin from "firebase-admin";
+import * as crypto from "crypto";
 
 const EVENTS_COL = "valeria_meta_webhook_events";
 const SENDS_COL = "valeria_meta_sends";
@@ -135,21 +136,42 @@ export async function markOutboundFailed(idempotencyKey: string, reason: string)
     .set({ status: "FAILED", externalMessageId: null, reason, updatedAt: Date.now() }, { merge: true });
 }
 
-// ── Lock de turno do cérebro — Fase 3.2 ────────────────────────────────────
+// ── Lock de turno do cérebro — Fase 3.2, com FENCING por geração — Fase 3.3 ─
 
-const BRAIN_TURN_LOCKS_COL = "valeria_meta_brain_turn_locks";
+export const BRAIN_TURN_LOCKS_COL = "valeria_meta_brain_turn_locks";
 /** Lock "travado" por mais tempo que isso é tratado como abandonado (crash/timeout do processo anterior) — nunca um deadlock permanente. */
-const BRAIN_TURN_LOCK_STALE_MS = 60_000;
+export const BRAIN_TURN_LOCK_STALE_MS = 60_000;
 
-export type BrainTurnLockResult = { acquired: true } | { acquired: false; reason: "ALREADY_PROCESSING" };
+export type BrainTurnLockResult = { acquired: true; token: string } | { acquired: false; reason: "ALREADY_PROCESSING" };
 
 /**
  * Lock otimista por conversa — garante que duas mensagens quase
  * simultâneas na MESMA conversa nunca disparam duas chamadas de IA
  * concorrentes (que poderiam gerar duas respostas conflitantes, ou duas
- * ferramentas de efeito disputando o mesmo estado). Reserva atômica via
- * `.create()` (mesmo padrão do resto deste arquivo) — nunca depende de
- * variável em memória, sobrevive a múltiplas instâncias.
+ * ferramentas de efeito disputando o mesmo estado).
+ *
+ * FASE 3.3 (auditoria do item 6 do pedido) — achado real da revisão: a
+ * implementação original da Fase 3.2 tinha uma falha de "execução
+ * obsoleta" (fencing ausente): se a execução A ficasse presa além do TTL,
+ * a execução B podia roubar o lock (correto), mas quando A finalmente
+ * terminasse e chamasse `releaseBrainTurnLock`, ela apagava
+ * incondicionalmente o documento — inclusive o lock NOVO que B tinha
+ * acabado de adquirir. Corrigido com um TOKEN DE POSSE (geração) por
+ * aquisição: `releaseBrainTurnLock` só apaga o lock se o token bater com o
+ * dono atual (verificado dentro de uma transação real do Firestore — nunca
+ * um read-then-write não atômico). Cada aquisição (inclusive um "roubo" de
+ * lock expirado) gera um token novo, nunca reaproveitado.
+ *
+ * Caminho rápido (imensa maioria dos casos — conversa sem lock ativo
+ * nenhum) continua um único `.create()` atômico, MESMO custo de round-trip
+ * de antes (Fase 3.2) — nunca penalizamos a latência do caso comum. Só o
+ * caminho RARO (já existe um lock — precisa decidir STALE vs
+ * ALREADY_PROCESSING) paga o custo extra de uma transação real, porque
+ * essa decisão depende de LER o estado atual antes de decidir escrever —
+ * precisa ser atômica ponta a ponta, não só a escrita (duas execuções
+ * vendo o mesmo lock "expirado" ao mesmo tempo nunca podem as duas
+ * roubá-lo). Nunca depende de variável em memória, sobrevive a múltiplas
+ * instâncias.
  *
  * Conversas DIFERENTES nunca se bloqueiam entre si (chave é só a
  * conversa) — este lock não serializa o sistema inteiro, só uma conversa
@@ -158,33 +180,80 @@ export type BrainTurnLockResult = { acquired: true } | { acquired: false; reason
 export async function acquireBrainTurnLock(conversationKey: string): Promise<BrainTurnLockResult> {
   const ref = admin.firestore().collection(BRAIN_TURN_LOCKS_COL).doc(sanitizeDocId(conversationKey));
   const now = Date.now();
+  const token = crypto.randomUUID();
+
   try {
-    await ref.create({ conversationKey, acquiredAt: now });
-    return { acquired: true };
+    await ref.create({ conversationKey, acquiredAt: now, token });
+    return { acquired: true, token };
   } catch {
-    const snap = await ref.get();
-    const data = snap.data() as { acquiredAt?: number } | undefined;
-    if (data?.acquiredAt && now - data.acquiredAt > BRAIN_TURN_LOCK_STALE_MS) {
-      // Lock abandonado (processo anterior crashou/travou) — libera e tenta de novo, uma única vez.
-      await ref.delete().catch(() => undefined);
-      try {
-        await ref.create({ conversationKey, acquiredAt: now });
-        return { acquired: true };
-      } catch {
-        return { acquired: false, reason: "ALREADY_PROCESSING" };
+    // Já existe um lock — decide STALE vs ALREADY_PROCESSING dentro de uma
+    // transação (só este caminho raro paga os round-trips extra).
+    return admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        // Liberado entre o create() acima e agora — tenta de novo, já dentro da transação (atômico).
+        tx.set(ref, { conversationKey, acquiredAt: now, token });
+        return { acquired: true, token };
       }
-    }
-    return { acquired: false, reason: "ALREADY_PROCESSING" };
+      const data = snap.data() as { acquiredAt?: number } | undefined;
+      if (data?.acquiredAt !== undefined && now - data.acquiredAt > BRAIN_TURN_LOCK_STALE_MS) {
+        // Lock abandonado (processo anterior crashou/travou além do TTL) —
+        // rouba a posse com um TOKEN NOVO. A execução antiga, se um dia
+        // tentar liberar com o token velho, nunca mais vai bater (ver
+        // `releaseBrainTurnLock`) — nunca apaga ESTE lock por engano.
+        tx.set(ref, { conversationKey, acquiredAt: now, token });
+        return { acquired: true, token };
+      }
+      return { acquired: false, reason: "ALREADY_PROCESSING" };
+    });
   }
 }
 
-export async function releaseBrainTurnLock(conversationKey: string): Promise<void> {
-  await admin
-    .firestore()
-    .collection(BRAIN_TURN_LOCKS_COL)
-    .doc(sanitizeDocId(conversationKey))
-    .delete()
-    .catch(() => undefined); // liberar é best-effort — se falhar, o lock expira sozinho via BRAIN_TURN_LOCK_STALE_MS.
+export type BrainTurnReleaseResult = { released: boolean };
+
+/**
+ * Libera o lock — SÓ se `token` ainda for o dono atual (checado dentro de
+ * uma transação, nunca um read-then-delete separado, que teria uma janela
+ * de corrida). Retorna `released:false` (nunca lança) quando:
+ *  - o lock já não existe (já foi liberado/nunca existiu); ou
+ *  - o token não bate — sinal de que esta é uma EXECUÇÃO OBSOLETA (cenário
+ *    "a primeira execução tenta finalizar depois da segunda"): o chamador
+ *    (`meta_brain_llm.ts`) usa esse retorno para marcar o resultado gerado
+ *    como originado de uma execução que já perdeu a posse do turno, nunca
+ *    persistindo-o silenciosamente como se fosse a resposta atual.
+ */
+export async function releaseBrainTurnLock(conversationKey: string, token: string): Promise<BrainTurnReleaseResult> {
+  const ref = admin.firestore().collection(BRAIN_TURN_LOCKS_COL).doc(sanitizeDocId(conversationKey));
+  try {
+    return await admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { released: false };
+      const data = snap.data() as { token?: string } | undefined;
+      if (data?.token !== token) {
+        console.warn(`[meta_idempotency] releaseBrainTurnLock: token obsoleto para "${conversationKey}" — lock pertence a outra execução, NÃO liberado.`);
+        return { released: false };
+      }
+      tx.delete(ref);
+      return { released: true };
+    });
+  } catch (e) {
+    console.error(`[meta_idempotency] releaseBrainTurnLock falhou para "${conversationKey}":`, (e as Error).message);
+    return { released: false };
+  }
+}
+
+/**
+ * Checagem somente-leitura de posse — usada pela persistência de
+ * resultados do modo sombra (Fase 3.3) para decidir, no momento de GRAVAR
+ * o resultado (não só ao liberar), se a execução corrente ainda é a dona
+ * legítima do turno. Nunca é o único mecanismo de proteção (o real é o
+ * token no `release`); serve para enriquecer o registro de auditoria.
+ */
+export async function isBrainTurnLockOwnedBy(conversationKey: string, token: string): Promise<boolean> {
+  const snap = await admin.firestore().collection(BRAIN_TURN_LOCKS_COL).doc(sanitizeDocId(conversationKey)).get();
+  if (!snap.exists) return false;
+  const data = snap.data() as { token?: string } | undefined;
+  return data?.token === token;
 }
 
 /** Ordem de prioridade para nunca deixar um status fora de ordem regredir o estado já conhecido (ex.: "read" chegando antes de "delivered" por reordenação de rede). */

@@ -26,8 +26,8 @@ jest.mock("../meta_conversation_adapter", () => ({
 }));
 
 jest.mock("../meta_idempotency", () => ({
-  acquireBrainTurnLock: jest.fn(async () => ({ acquired: true })),
-  releaseBrainTurnLock: jest.fn(async () => undefined),
+  acquireBrainTurnLock: jest.fn(async () => ({ acquired: true, token: "mock-token" })),
+  releaseBrainTurnLock: jest.fn(async () => ({ released: true })),
 }));
 
 import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS } from "../meta_brain_llm";
@@ -95,8 +95,8 @@ function makeEvent(overrides: Partial<InboundConversationEvent["message"]> = {},
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetRecentHomologMessages.mockResolvedValue([]);
-  mockAcquireLock.mockResolvedValue({ acquired: true });
-  mockReleaseLock.mockResolvedValue(undefined);
+  mockAcquireLock.mockResolvedValue({ acquired: true, token: "mock-token" });
+  mockReleaseLock.mockResolvedValue({ released: true });
 });
 
 describe("1. Mensagem simples sem ferramentas", () => {

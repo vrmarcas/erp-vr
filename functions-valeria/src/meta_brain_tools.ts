@@ -638,6 +638,27 @@ function findTool(name: string): ToolDefinition<never, unknown> | null {
   return TOOLS.find((t) => t.name === name) ?? null;
 }
 
+export type ToolInputValidationResult = { ok: true; data: unknown } | { ok: false; errorMessage: string };
+
+/**
+ * FASE 3.3 — usado exclusivamente por `meta_brain_shadow_tools.ts` (modo
+ * sombra): valida a entrada com o MESMO validador da ferramenta real
+ * (nunca duplica a regra de validação), mas NUNCA chama `tool.execute()` —
+ * ou seja, nunca produz o efeito de verdade. Não aplica
+ * `assertToolAllowedNow()` (decisão de ambiente é irrelevante aqui: o modo
+ * sombra bloqueia a execução de ferramentas WRITE/EXTERNAL_EFFECT de forma
+ * estrutural, independente do ambiente resolvido).
+ */
+export function validateToolInputForShadow(toolName: string, rawArgs: unknown): ToolInputValidationResult {
+  const tool = findTool(toolName);
+  if (!tool) return { ok: false, errorMessage: `Ferramenta "${toolName}" não implementada em meta_brain_tools.ts.` };
+  try {
+    return { ok: true, data: tool.validateInput(rawArgs) };
+  } catch (e) {
+    return { ok: false, errorMessage: (e as Error).message };
+  }
+}
+
 /**
  * Único ponto de entrada para o futuro orquestrador do cérebro. Ordem
  * FIXA, nunca contornável: (1) a ferramenta precisa existir no registro

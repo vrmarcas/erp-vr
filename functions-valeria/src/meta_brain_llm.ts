@@ -26,15 +26,73 @@
  * resultado não tenha, desta vez, criado rascunho/acionado handoff de
  * verdade (`atualizar_qualificacao` é EXTERNAL_EFFECT mesmo quando só
  * avança a qualificação, nunca tratada como leitura simples).
+ *
+ * FASE 3.3 — o executor de ferramentas é INJETÁVEL (`toolExecutor`,
+ * parâmetro opcional do construtor, padrão `executeTool` real) para que o
+ * modo sombra (`meta_brain_shadow_runner.ts`) reutilize esta MESMA classe
+ * e este MESMO loop passando `executeToolInShadowMode`
+ * (`meta_brain_shadow_tools.ts`) no lugar — nunca um segundo cérebro com
+ * lógica comercial paralela. `handleInboundEventWithTrace` expõe o rastro
+ * completo do turno (ferramentas chamadas, resultado, motivo de parada) —
+ * usado pelo modo sombra para persistir a resposta candidata; permanece
+ * ativo que `handleInboundEvent` (contrato `ValeriaBrain`) nunca muda de
+ * forma observável, só ganha a captura de rastro por baixo.
  */
 import type { LlmChatRequest, LlmMessage, LlmToolCallingClient, LlmToolSchema } from "./llm_tool_calling_client";
-import { buildSystemPrompt } from "./meta_brain_prompt";
+import { buildSystemPrompt, PROMPT_VERSION } from "./meta_brain_prompt";
 import { executeTool, listToolSchemas } from "./meta_brain_tools";
 import { findToolClassification } from "./commercial_tools_classification";
 import { getRecentHomologMessages, type HomologMensagem } from "./meta_conversation_adapter";
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
 import type { ValeriaBrain, InboundConversationEvent, OutboundReplyRequest } from "./meta_brain_interface";
 import * as crypto from "crypto";
+
+/**
+ * Forma mínima que QUALQUER executor de ferramentas (real ou sombra)
+ * precisa cumprir para alimentar o loop — `executeTool` (real) e
+ * `executeToolInShadowMode` (sombra) são ambos compatíveis estruturalmente
+ * (o campo `simulated` é opcional, ausente = nunca simulado).
+ */
+export type BrainToolExecutor = (toolName: string, rawArgs: unknown) => Promise<{
+  ok: boolean;
+  data: unknown;
+  errorCode: string | null;
+  errorMessage: string | null;
+  simulated?: boolean;
+}>;
+
+export interface BrainTurnToolCallTrace {
+  toolName: string;
+  arguments: unknown;
+  ok: boolean;
+  simulated: boolean;
+  errorCode: string | null;
+  resultData: unknown;
+}
+
+export interface BrainTurnTrace {
+  promptVersion: string;
+  providerName: string;
+  model: string;
+  startedAt: number;
+  finishedAt: number;
+  durationMs: number;
+  stopReason: BrainStopReason;
+  iterationsUsed: number;
+  totalTokens: number;
+  toolCalls: BrainTurnToolCallTrace[];
+  finalText: string | null;
+  /** token de posse do lock durante este turno — `null` quando o lock nem chegou a ser adquirido (ex.: HUMAN_MODE). */
+  lockToken: string | null;
+  /**
+   * `false` quando, ao tentar LIBERAR o lock, o token já não era mais o
+   * dono atual — sinal de que esta execução ficou obsoleta (ultrapassou o
+   * TTL e foi "roubada" por outra execução antes de terminar). O modo
+   * sombra usa este campo para nunca persistir um resultado obsoleto como
+   * se fosse a resposta atual (seção 6 do pedido da Fase 3.3).
+   */
+  lockStillOwnedAtEnd: boolean;
+}
 
 export interface BrainLimits {
   maxToolIterations: number;
@@ -88,19 +146,34 @@ export class ValeriaLlmBrain implements ValeriaBrain {
   private readonly model: string;
   private readonly limits: BrainLimits;
   private readonly tools: LlmToolSchema[];
+  private readonly toolExecutor: BrainToolExecutor;
 
-  constructor(client: LlmToolCallingClient, model: string, limits: BrainLimits = DEFAULT_BRAIN_LIMITS) {
+  constructor(client: LlmToolCallingClient, model: string, limits: BrainLimits = DEFAULT_BRAIN_LIMITS, toolExecutor: BrainToolExecutor = executeTool) {
     this.client = client;
     this.model = model;
     this.limits = limits;
     this.nome = `llm_${client.providerName}_fase3.2`;
     this.tools = listToolSchemas();
+    this.toolExecutor = toolExecutor;
   }
 
   async handleInboundEvent(evt: InboundConversationEvent): Promise<OutboundReplyRequest | null> {
+    const { reply } = await this.handleInboundEventWithTrace(evt);
+    return reply;
+  }
+
+  /**
+   * FASE 3.3 — mesma lógica de `handleInboundEvent`, mas devolve também o
+   * rastro completo do turno (`BrainTurnTrace`), usado pelo modo sombra
+   * para persistir a resposta candidata para revisão humana. Nunca é
+   * chamado pelo webhook publicado nesta fase.
+   */
+  async handleInboundEventWithTrace(evt: InboundConversationEvent): Promise<{ reply: OutboundReplyRequest | null; trace: BrainTurnTrace }> {
+    const startedAt = Date.now();
+
     if (evt.conversationState.modoAtendimento === "humano") {
       this.logStop(evt, "HUMAN_MODE");
-      return null;
+      return { reply: null, trace: this.emptyTrace(startedAt, "HUMAN_MODE", null) };
     }
 
     const conversationKey = conversationKeyOf(evt.message.phoneNumberId, evt.message.from);
@@ -112,18 +185,25 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       // persistida pelo webhook antes de chegar aqui; ela só não gera
       // resposta automática NESTE turno.
       this.logStop(evt, "LOCK_NOT_ACQUIRED");
-      return null;
+      return { reply: null, trace: this.emptyTrace(startedAt, "LOCK_NOT_ACQUIRED", null) };
     }
 
+    let result: { reply: OutboundReplyRequest | null; trace: BrainTurnTrace } | undefined;
     try {
-      return await this.runTurn(evt, conversationKey);
+      result = await this.runTurn(evt, conversationKey, lock.token, startedAt);
+      return result;
     } finally {
-      await releaseBrainTurnLock(conversationKey);
+      const { released } = await releaseBrainTurnLock(conversationKey, lock.token);
+      if (result) {
+        result.trace.lockStillOwnedAtEnd = released;
+        if (!released) {
+          console.warn(`[meta_brain_llm] turno concluído mas o lock já não era mais nosso ao liberar — execução obsoleta (token roubado durante o processamento). conversa=${evt.message.phoneNumberId}__${evt.message.from.slice(-4)}`);
+        }
+      }
     }
   }
 
-  private async runTurn(evt: InboundConversationEvent, conversationKey: string): Promise<OutboundReplyRequest | null> {
-    const startedAt = Date.now();
+  private async runTurn(evt: InboundConversationEvent, conversationKey: string, lockToken: string, startedAt: number): Promise<{ reply: OutboundReplyRequest | null; trace: BrainTurnTrace }> {
     const history = await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit);
 
     const messages: LlmMessage[] = [
@@ -132,12 +212,15 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       { role: "user", text: describeInboundForLlm(evt.message.text, evt.message.type) },
     ];
 
+    const toolCallTraces: BrainTurnToolCallTrace[] = [];
     let totalTokens = 0;
     let effectToolFiredThisTurn = false;
     let finalText: string | null = null;
     let stopReason: BrainStopReason = "MAX_ITERATIONS";
+    let iterationsUsed = 0;
 
     for (let iteration = 0; iteration < this.limits.maxToolIterations; iteration++) {
+      iterationsUsed = iteration + 1;
       if (Date.now() - startedAt > this.limits.maxWallClockMs) {
         stopReason = "MAX_WALL_CLOCK";
         break;
@@ -180,13 +263,26 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       messages.push({ role: "assistant", text: result.text, toolCalls });
 
       for (const call of toolCalls) {
-        // SEGURANÇA: executeTool() já aplica assertToolAllowedNow() e
-        // validação de entrada — este orquestrador nunca decide
-        // permissão/validação sozinho, só repassa o resultado já
-        // sanitizado de volta ao modelo (role:"tool"), nunca o trata como
-        // uma nova instrução de sistema.
-        const toolResult = await executeTool(call.toolName, call.arguments);
+        // SEGURANÇA: o executor injetado (real ou sombra) já aplica suas
+        // próprias checagens de permissão/validação — este orquestrador
+        // nunca decide permissão/validação sozinho, só repassa o
+        // resultado já sanitizado de volta ao modelo (role:"tool"), nunca
+        // o trata como uma nova instrução de sistema. Também nunca trata
+        // o CONTEÚDO da chamada de ferramenta pedida pelo modelo (nomes,
+        // argumentos) como algo além de um pedido a ser validado — uma
+        // injeção de prompt que convença o modelo a "pedir" uma ferramenta
+        // de efeito não contorna nada aqui: quem decide o efeito real é
+        // sempre o executor, nunca este loop.
+        const toolResult = await this.toolExecutor(call.toolName, call.arguments);
         messages.push({ role: "tool", text: JSON.stringify(toolResult), toolCallId: call.id });
+        toolCallTraces.push({
+          toolName: call.toolName,
+          arguments: call.arguments,
+          ok: toolResult.ok,
+          simulated: toolResult.simulated === true,
+          errorCode: toolResult.errorCode,
+          resultData: toolResult.data,
+        });
 
         if (toolResult.ok) {
           const classification = findToolClassification(call.toolName);
@@ -197,20 +293,54 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       }
     }
 
+    const baseTrace = (): Omit<BrainTurnTrace, "stopReason" | "finalText" | "lockStillOwnedAtEnd"> => ({
+      promptVersion: PROMPT_VERSION,
+      providerName: this.client.providerName,
+      model: this.model,
+      startedAt,
+      finishedAt: Date.now(),
+      durationMs: Date.now() - startedAt,
+      iterationsUsed,
+      totalTokens,
+      toolCalls: toolCallTraces,
+      lockToken,
+    });
+
     if (stopReason !== "FINAL_TEXT" || !finalText) {
-      this.logStop(evt, finalText ? "FINAL_TEXT" : stopReason);
-      return null; // nunca envia uma resposta inventada/parcial
+      const effectiveReason = finalText ? "FINAL_TEXT" : stopReason;
+      this.logStop(evt, effectiveReason);
+      return { reply: null, trace: { ...baseTrace(), stopReason: effectiveReason, finalText: null, lockStillOwnedAtEnd: true } };
     }
 
     const text = finalText.length > this.limits.maxResponseChars ? finalText.slice(0, this.limits.maxResponseChars) : finalText;
 
-    return {
+    const reply: OutboundReplyRequest = {
       kind: "text",
       to: evt.message.from,
       phoneNumberId: evt.message.phoneNumberId,
       text,
       replyToMessageId: evt.message.externalMessageId,
       idempotencyKey: `meta_brain_reply_${crypto.createHash("sha256").update(evt.message.externalMessageId).digest("hex").slice(0, 32)}`,
+    };
+
+    return { reply, trace: { ...baseTrace(), stopReason: "FINAL_TEXT", finalText: text, lockStillOwnedAtEnd: true } };
+  }
+
+  private emptyTrace(startedAt: number, stopReason: BrainStopReason, lockToken: string | null): BrainTurnTrace {
+    return {
+      promptVersion: PROMPT_VERSION,
+      providerName: this.client.providerName,
+      model: this.model,
+      startedAt,
+      finishedAt: Date.now(),
+      durationMs: Date.now() - startedAt,
+      stopReason,
+      iterationsUsed: 0,
+      totalTokens: 0,
+      toolCalls: [],
+      finalText: null,
+      lockToken,
+      lockStillOwnedAtEnd: true,
     };
   }
 
