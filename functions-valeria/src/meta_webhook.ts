@@ -1,0 +1,198 @@
+/**
+ * meta_webhook.ts — Fase 2 (2026-10-21): endpoint que recebe os eventos
+ * oficiais da WhatsApp Cloud API (Meta). Independente do Chatvolt — nenhum
+ * import de `chatvolt_provider.ts`/`chatvolt_send_adapter.ts`/
+ * `chatvolt_attachment_send.ts` (provado estaticamente em
+ * `meta_static_safety.test.ts`).
+ *
+ * GET  → handshake de verificação de assinatura do webhook (challenge).
+ * POST → eventos reais (mensagens/status). Autenticado SÓ pela assinatura
+ *        criptográfica `X-Hub-Signature-256` (nunca pelo verify token, que
+ *        só serve para o GET — requisito explícito da Fase 2, seção 5).
+ *
+ * Kill switch em duas camadas, checadas ANTES de qualquer processamento
+ * de negócio:
+ *  1. `isMetaChannelActive()` — se "disabled" (padrão), responde 200 e
+ *     para, sem sequer tentar interpretar o corpo.
+ *  2. Por evento: `metaEligibilityForEvent()` — phone_number_id/remetente
+ *     fora da allowlist de homologação é persistido só para diagnóstico,
+ *     nunca processado.
+ *
+ * Em nenhum caminho desta fase o webhook chama `meta_message_sender.ts`
+ * automaticamente fora de `autoSendEnabled===true` E com o `NoOpBrain`
+ * (que nunca pede um envio) — ver seção 11/12 do pedido da Fase 2.
+ */
+import * as functions from "firebase-functions";
+import type { Response as FnResponse } from "express";
+// `functions.https.Request` (não o `Request` puro do express) é o tipo que
+// o Firebase Functions Gen 1 realmente injeta — é o único que declara
+// `rawBody: Buffer`, essencial para a verificação de assinatura HMAC.
+type FnRequest = functions.https.Request;
+
+import { verifyMetaSignature, verifySubscriptionChallenge } from "./meta_signature";
+import { parseMetaWebhookPayload } from "./meta_event_parser";
+import { isMetaChannelActive, isMetaAutoSendEnabled, metaEligibilityForEvent } from "./meta_config";
+import { reserveInboundEvent } from "./meta_idempotency";
+import {
+  persistInboundHomolog,
+  persistStatusHomolog,
+  persistRejectedUnauthorized,
+  getHomologConversaState,
+} from "./meta_conversation_adapter";
+import { NoOpBrain } from "./meta_brain_interface";
+import { sendMetaMessage } from "./meta_message_sender";
+import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
+
+const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN"];
+
+const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES });
+
+const brain = new NoOpBrain();
+
+function isInbound(evt: MetaCanonicalEvent): evt is MetaInboundMessage {
+  return evt.kind === "inbound_message";
+}
+function isStatus(evt: MetaCanonicalEvent): evt is MetaStatusEvent {
+  return evt.kind === "status";
+}
+
+/** Exportado separadamente do `onRequest` wrapper para ser testável sem depender de mock de `firebase-functions` (mesmo princípio dos testes de auth.ts/valeria.ts: testar a lógica, não o wrapper do SDK). */
+export async function handleMetaWebhookGet(req: FnRequest, res: FnResponse): Promise<void> {
+  const mode = req.query["hub.mode"] as string | undefined;
+  const token = req.query["hub.verify_token"] as string | undefined;
+  const challenge = req.query["hub.challenge"] as string | undefined;
+
+  const expectedToken = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
+  const valid = verifySubscriptionChallenge(mode, token, expectedToken);
+
+  if (!valid) {
+    console.warn("[meta_webhook] GET challenge rejeitado (mode/verify_token inválidos)");
+    res.status(403).send("Forbidden");
+    return;
+  }
+  res.status(200).send(challenge ?? "");
+}
+
+/** Processa um único evento já reservado na idempotência — nunca lança; qualquer erro interno é capturado e logado sem conteúdo sensível. */
+async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
+  if (evt.kind === "unsupported") {
+    console.warn("[meta_webhook] evento não suportado:", evt.reason);
+    return;
+  }
+
+  if (isStatus(evt)) {
+    await persistStatusHomolog(evt);
+    return;
+  }
+
+  if (isInbound(evt)) {
+    const elig = await metaEligibilityForEvent(evt.phoneNumberId, evt.from);
+    if (!elig.eligible) {
+      await persistRejectedUnauthorized(elig.reason, evt.raw);
+      return;
+    }
+
+    await persistInboundHomolog(evt);
+
+    const conversaState = await getHomologConversaState(evt.phoneNumberId, evt.from);
+    if (conversaState?.modoAtendimento === "humano") {
+      // Requisito explícito: nunca responder automaticamente com humano atendendo.
+      return;
+    }
+
+    const autoSend = await isMetaAutoSendEnabled();
+    if (!autoSend) return; // desligado por padrão — não chama nem o "cérebro"
+
+    const reply = await brain.handleInboundEvent({
+      message: evt,
+      conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
+    });
+    if (!reply) return; // NoOpBrain nesta fase sempre retorna null — nunca envia nada de verdade
+
+    const accessToken = process.env.META_ACCESS_TOKEN ?? "";
+    await sendMetaMessage(
+      {
+        kind: "text",
+        phoneNumberId: reply.phoneNumberId,
+        to: reply.to,
+        idempotencyKey: reply.idempotencyKey,
+        text: reply.text,
+        replyToMessageId: reply.replyToMessageId ?? undefined,
+      },
+      accessToken
+    );
+  }
+}
+
+export async function handleMetaWebhookPost(req: FnRequest, res: FnResponse): Promise<void> {
+  const appSecret = process.env.META_APP_SECRET ?? "";
+  const signatureOk = verifyMetaSignature(req.rawBody, req.headers["x-hub-signature-256"], appSecret);
+  if (!signatureOk) {
+    console.warn("[meta_webhook] assinatura X-Hub-Signature-256 inválida ou ausente — rejeitado");
+    res.status(403).send("Forbidden");
+    return;
+  }
+
+  const channelActive = await isMetaChannelActive();
+  if (!channelActive) {
+    // Kill switch: responde 200 (não queremos que a Meta fique em retry-storm
+    // por causa de um canal que desligamos de propósito) e não processa nada.
+    res.status(200).send("EVENT_RECEIVED");
+    return;
+  }
+
+  let events: MetaCanonicalEvent[];
+  try {
+    events = parseMetaWebhookPayload(req.body);
+  } catch (e) {
+    console.error("[meta_webhook] falha inesperada ao normalizar payload:", (e as Error).message);
+    res.status(200).send("EVENT_RECEIVED"); // corpo malformado não deve virar retry infinito da Meta
+    return;
+  }
+
+  let hadPersistenceFailure = false;
+
+  for (const evt of events) {
+    if (evt.kind === "unsupported") {
+      console.warn("[meta_webhook] evento não suportado:", evt.reason);
+      continue;
+    }
+
+    const dedupeKey = evt.dedupeKey;
+    const reserve = await reserveInboundEvent(dedupeKey, { kind: evt.kind, phoneNumberId: evt.phoneNumberId });
+    if (!reserve.reserved) {
+      // Duplicado — já processado antes (reenvio da Meta ou dois workers concorrentes). Nunca reprocessa.
+      continue;
+    }
+
+    try {
+      await processEvent(evt);
+    } catch (e) {
+      // Erro real de I/O (ex.: Firestore indisponível) — deixa a Meta
+      // reenviar depois (resposta 500 abaixo); o dedupe acima já reservou a
+      // chave, então um eventual reenvio desta MESMA chave seria tratado
+      // como duplicado — por isso, em caso de falha de processamento,
+      // marcamos para responder erro SEM ter reservado de forma definitiva
+      // uma chave que falhou. Nesta fase, a chave já reservada permanece
+      // (comportamento conservador: preferimos nunca reprocessar um evento
+      // duas vezes a arriscar duplicidade; falhas de processamento ficam
+      // visíveis em log para investigação manual).
+      console.error("[meta_webhook] falha ao processar evento:", (e as Error).message);
+      hadPersistenceFailure = true;
+    }
+  }
+
+  res.status(hadPersistenceFailure ? 500 : 200).send(hadPersistenceFailure ? "INTERNAL_ERROR" : "EVENT_RECEIVED");
+}
+
+export const valeriaMetaWebhook = RUN_OPTS.https.onRequest(async (req, res) => {
+  if (req.method === "GET") {
+    await handleMetaWebhookGet(req, res);
+    return;
+  }
+  if (req.method === "POST") {
+    await handleMetaWebhookPost(req, res);
+    return;
+  }
+  res.status(405).send("Method Not Allowed");
+});

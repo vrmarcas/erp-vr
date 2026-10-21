@@ -59,3 +59,10 @@ export { valeriaMudarEtapa, valeriaFechamento } from "./crm_etapas";
 
 // ── Fase E: Tools de catálogo ValerIA 2.0 (gated por feature flag + allowlist) ─
 export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_tools";
+
+// ── Fase 2 (2026-10-21): canal direto WhatsApp Cloud API (Meta) ──────────────
+// NÃO FAZER DEPLOY sem autorização explícita — caminho ainda não validado
+// com credenciais reais da Meta (ver relatório da Fase 2). Desligado por
+// padrão em runtime via `erp_vr/valeria_meta_config.provider="disabled"`
+// (meta_config.ts) independentemente deste export existir ou não.
+export { valeriaMetaWebhook } from "./meta_webhook";

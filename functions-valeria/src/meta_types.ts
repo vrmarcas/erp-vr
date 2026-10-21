@@ -1,0 +1,119 @@
+/**
+ * meta_types.ts — Fase 2 (2026-10-21): tipos canônicos da integração direta
+ * com a WhatsApp Cloud API (Meta), independente do Chatvolt.
+ *
+ * Nenhum tipo aqui conhece Chatvolt, OpenAI ou Anthropic. O objetivo é que
+ * `meta_event_parser.ts` traduza o payload nativo da Meta para estas formas
+ * ANTES de qualquer outro módulo tocar nos dados — todo o resto do pipeline
+ * (idempotência, persistência de homologação, futuro "cérebro") trabalha
+ * só com estes tipos.
+ */
+
+export type MetaMessageType =
+  | "text"
+  | "image"
+  | "audio"
+  | "document"
+  | "video"
+  | "sticker"
+  | "location"
+  | "contacts"
+  | "button"
+  | "interactive"
+  | "unsupported";
+
+export interface MetaMediaRef {
+  mediaId: string;
+  mimeType: string | null;
+  sha256: string | null;
+  filename: string | null;
+  /** Legenda associada à mídia (caption), quando presente. */
+  caption: string | null;
+}
+
+/** Mensagem recebida de um cliente, já normalizada — nunca confundir com um status de envio. */
+export interface MetaInboundMessage {
+  kind: "inbound_message";
+  provider: "meta_whatsapp";
+  /** `phone_number_id` do número de negócio que recebeu (nosso número de teste nesta fase). */
+  phoneNumberId: string;
+  wabaId: string | null;
+  /** `wamid` — id de mensagem da Meta, globalmente único por número. */
+  externalMessageId: string;
+  /** Telefone do remetente (cliente), formato E.164 sem "+", como a Meta envia. */
+  from: string;
+  /** Epoch ms (a Meta manda em segundos — já convertido aqui). */
+  timestampMs: number;
+  direction: "inbound";
+  type: MetaMessageType;
+  text: string | null;
+  mediaRef: MetaMediaRef | null;
+  /** Id da mensagem à qual esta é uma resposta (`context.id`), se houver. */
+  contextMessageId: string | null;
+  /** Chave de deduplicação — sempre o `externalMessageId` quando presente. */
+  dedupeKey: string;
+  /** Payload bruto, só para diagnóstico — nunca usado para decisão de negócio. */
+  raw: unknown;
+}
+
+export type MetaDeliveryStatus = "sent" | "delivered" | "read" | "failed";
+
+/** Confirmação de entrega/leitura/falha — NUNCA é uma mensagem nova de cliente. */
+export interface MetaStatusEvent {
+  kind: "status";
+  provider: "meta_whatsapp";
+  phoneNumberId: string;
+  wabaId: string | null;
+  externalMessageId: string;
+  status: MetaDeliveryStatus;
+  timestampMs: number;
+  /** Destinatário a quem a mensagem original foi enviada (cliente). */
+  recipientId: string;
+  errors: Array<{ code: number; title: string; message: string | null }> | null;
+  dedupeKey: string;
+  raw: unknown;
+}
+
+/** Evento que a Meta mandou mas que não reconhecemos ou não sabemos tratar — nunca descartado silenciosamente. */
+export interface MetaUnsupportedEvent {
+  kind: "unsupported";
+  reason: string;
+  raw: unknown;
+}
+
+export type MetaCanonicalEvent = MetaInboundMessage | MetaStatusEvent | MetaUnsupportedEvent;
+
+// ── Envio ──────────────────────────────────────────────────────────────────
+
+export type MetaOutboundKind = "text" | "template" | "image" | "audio" | "document";
+
+export interface MetaOutboundRequest {
+  kind: MetaOutboundKind;
+  phoneNumberId: string;
+  to: string;
+  /** Chave de negócio fornecida pelo chamador — garante que um retry nunca produz um segundo envio real. */
+  idempotencyKey: string;
+  text?: string;
+  /** Id da mensagem do cliente à qual esta resposta se refere (usa `context.message_id` da Graph API). */
+  replyToMessageId?: string;
+  templateName?: string;
+  templateLanguageCode?: string;
+  templateComponents?: unknown[];
+  mediaId?: string;
+  mediaLink?: string;
+}
+
+/**
+ * Três estados bem distintos — nunca conflatados (requisito da Fase 2,
+ * seção 6): aceito pela API != enviado pela rede WhatsApp != entregue no
+ * aparelho != lido pelo cliente. Este tipo cobre só o retorno imediato da
+ * chamada HTTP — "entregue"/"lido" só chegam depois, via MetaStatusEvent.
+ */
+export interface MetaSendResult {
+  ok: boolean;
+  /** "accepted_by_api" é o único estado de sucesso possível aqui — nunca "delivered"/"read". */
+  status: "accepted_by_api" | "rejected" | "rate_limited" | "timeout" | "network_error" | "channel_disabled" | "already_in_flight";
+  externalMessageId: string | null;
+  /** Código de erro normalizado — nunca stack trace/corpo cru da Meta. */
+  erro: string | null;
+}
