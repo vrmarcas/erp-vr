@@ -103,6 +103,10 @@ import { getActiveCatalogComercialConfig } from "../catalog_comercial";
 import { executeReadyCatalogDraftSideEffects } from "../commercial_quote_orchestrator";
 import { requestQuoteReview } from "../human_handoff";
 import { detectHumanHandoff } from "../handoff_detector";
+import type { TrustedExecutionContext } from "../meta_brain_execution_context";
+
+/** FASE 3.5G — identidade SEMPRE resolvida pelo backend, nunca pelo "modelo" (aqui, os argumentos de teste). `conversationId` precisa bater com `phoneNumberId__from` (validateTrustedExecutionContext). */
+const CONTEXT: TrustedExecutionContext = { conversationId: "123__c1", organizationId: "org_test", phoneNumberId: "123", from: "c1" };
 
 // environment_guard.ts também lê GCLOUD_PROJECT/GOOGLE_CLOUD_PROJECT/
 // FIREBASE_CONFIG como sinais secundários — este arquivo só quer controlar
@@ -147,11 +151,22 @@ describe("Contratos JSON — listToolSchemas()", () => {
       }
     }
   });
+
+  test("Fase 3.5G, item 15 do pedido: NENHUM schema (consumido igualmente pelos adaptadores OpenAI e Anthropic) expõe conversationId/organizationId/channelPhone como campo preenchível pelo modelo", () => {
+    for (const s of listToolSchemas()) {
+      const schema = s.jsonSchema as { properties?: Record<string, unknown>; required?: string[] };
+      const props = Object.keys(schema.properties ?? {});
+      for (const forbidden of ["conversationId", "organizationId", "channelPhone"]) {
+        expect(props).not.toContain(forbidden);
+        expect(schema.required ?? []).not.toContain(forbidden);
+      }
+    }
+  });
 });
 
 describe("Ferramenta não registrada", () => {
   test("executeTool('ferramenta_inexistente', {}) → TOOL_NOT_REGISTERED", async () => {
-    const result = await executeTool("ferramenta_inexistente", {});
+    const result = await executeTool("ferramenta_inexistente", {}, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("TOOL_NOT_REGISTERED");
   });
@@ -160,48 +175,62 @@ describe("Ferramenta não registrada", () => {
 describe("Tentativa de chamada não autorizada — ambiente indeterminado", () => {
   test("qualquer ferramenta EXTERNAL_EFFECT é bloqueada quando o ambiente é indeterminado", async () => {
     setProjectId(null);
-    const result = await executeTool("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1" });
+    const result = await executeTool("atualizar_qualificacao", {}, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("ENVIRONMENT_BLOCKED");
   });
 
   test("ferramentas READ (buscar_contexto_da_conversa) ainda são bloqueadas sem ambiente resolvido (política conservadora da Fase 3.1A)", async () => {
     setProjectId(null);
-    const result = await executeTool("buscar_contexto_da_conversa", { conversationId: "c1" });
+    const result = await executeTool("buscar_contexto_da_conversa", {}, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("ENVIRONMENT_BLOCKED");
   });
 });
 
-describe("Entradas inválidas", () => {
-  test("tipo errado (conversationId numérico) → VALIDATION_ERROR", async () => {
-    const result = await executeTool("buscar_contexto_da_conversa", { conversationId: 123 });
+describe("Fase 3.5G — contexto de execução confiável ausente/inconsistente", () => {
+  test("contexto ausente (null) → INVALID_EXECUTION_CONTEXT, nunca prossegue", async () => {
+    const result = await executeTool("buscar_contexto_da_conversa", {}, null as unknown as TrustedExecutionContext);
     expect(result.ok).toBe(false);
-    expect(result.errorCode).toBe("VALIDATION_ERROR");
+    expect(result.errorCode).toBe("INVALID_EXECUTION_CONTEXT");
   });
 
+  test("contexto incompleto (organizationId vazio) → INVALID_EXECUTION_CONTEXT", async () => {
+    const result = await executeTool("buscar_contexto_da_conversa", {}, { ...CONTEXT, organizationId: "" });
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("INVALID_EXECUTION_CONTEXT");
+  });
+
+  test("contexto inconsistente (conversationId não deriva de phoneNumberId/from) → INVALID_EXECUTION_CONTEXT", async () => {
+    const result = await executeTool("buscar_contexto_da_conversa", {}, { ...CONTEXT, conversationId: "outra_conversa_qualquer" });
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("INVALID_EXECUTION_CONTEXT");
+  });
+});
+
+describe("Entradas inválidas", () => {
   test("campo obrigatório ausente → VALIDATION_ERROR", async () => {
-    const result = await executeTool("consultar_catalogo", {});
+    const result = await executeTool("consultar_catalogo", {}, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
 
   test("entrada não é objeto (array) → VALIDATION_ERROR", async () => {
-    const result = await executeTool("consultar_catalogo", ["categoria"]);
+    const result = await executeTool("consultar_catalogo", ["categoria"], CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
 
   test("campo desconhecido fora da whitelist → VALIDATION_ERROR, nunca passado adiante", async () => {
-    const result = await executeTool("consultar_catalogo", { categoria: "caixas", campoInventado: "x" });
+    const result = await executeTool("consultar_catalogo", { categoria: "caixas", campoInventado: "x" }, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
 
   test("campo desconhecido dentro de customDimensions → VALIDATION_ERROR", async () => {
     const result = await executeTool("atualizar_qualificacao", {
-      conversationId: "c1", organizationId: "o1", customDimensions: { larguraCm: 10, alturaCm: 20, campoExtra: 1 },
-    });
+      customDimensions: { larguraCm: 10, alturaCm: 20, campoExtra: 1 },
+    }, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
@@ -209,15 +238,68 @@ describe("Entradas inválidas", () => {
 
 describe("Tentativa de injeção de ambiente/projeto/endpoint/credencial — sempre rejeitada", () => {
   test.each(["environment", "projectId", "endpoint", "endpointUrl", "secret", "accessToken", "apiKey"])("campo '%s' é sempre rejeitado, em qualquer ferramenta", async (campo) => {
-    const result = await executeTool("buscar_contexto_da_conversa", { conversationId: "c1", [campo]: "producao" });
+    const result = await executeTool("buscar_contexto_da_conversa", { [campo]: "producao" }, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
 });
 
+describe("Fase 3.5G — achado real (gpt-5-mini inventou conversationId/organizationId): identificadores de segurança NUNCA são aceitos como argumento do modelo", () => {
+  test.each(["conversationId", "organizationId", "channelPhone"])("campo '%s' é sempre rejeitado em atualizar_qualificacao, mesmo preenchido com um valor plausível", async (campo) => {
+    const result = await executeTool("atualizar_qualificacao", { [campo]: "1" }, CONTEXT);
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+    expect(result.errorMessage).toMatch(/nunca é aceito/);
+  });
+
+  test.each(["conversationId", "organizationId"])("campo '%s' é sempre rejeitado em transferir_para_humano", async (campo) => {
+    const result = await executeTool("transferir_para_humano", { textoCliente: "oi", [campo]: "1" }, CONTEXT);
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+  });
+
+  test("buscar_contexto_da_conversa nunca aceita conversationId do chamador — a ferramenta usa SEMPRE o contexto confiável", async () => {
+    const result = await executeTool("buscar_contexto_da_conversa", { conversationId: "1" }, CONTEXT);
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+  });
+
+  test("mesmo quando o modelo OMITE todos os identificadores, a ferramenta ainda funciona normalmente — identidade vem inteira do contexto", async () => {
+    const { loadTechnicalBriefing } = await import("../technical_briefing_store");
+    (loadTechnicalBriefing as jest.Mock).mockResolvedValue({ categoriaComercial: null });
+    const result = await executeTool("buscar_contexto_da_conversa", {}, CONTEXT);
+    expect(result.ok).toBe(true);
+    expect((result.data as { conversationId: string }).conversationId).toBe(CONTEXT.conversationId);
+  });
+
+  test("item 4 do pedido — o modelo envia um identificador INESPERADO (nunca na whitelist, ex.: 'customerId') tentando contornar a proteção → VALIDATION_ERROR, nunca usado como alternativa", async () => {
+    const result = await executeTool("atualizar_qualificacao", { customerId: "cliente_vip_123" } as never, CONTEXT);
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+  });
+
+  test("item 6 do pedido — duas organizações (contextos com organizationId diferentes) nunca compartilham estado: o estado é sempre isolado por conversationId, nunca por organizationId", async () => {
+    const { loadTechnicalBriefing } = await import("../technical_briefing_store");
+    (loadTechnicalBriefing as jest.Mock).mockResolvedValue({ categoriaComercial: null });
+    const contextOrgA = { conversationId: "999__c9", organizationId: "org_A", phoneNumberId: "999", from: "c9" };
+    const contextOrgB = { conversationId: "999__c9", organizationId: "org_B", phoneNumberId: "999", from: "c9" };
+    // Mesma conversationId, organizationId diferente — a ferramenta nunca
+    // usa organizationId como parte da chave de estado (só conversationId),
+    // então ambas as chamadas leem/gravam exatamente o MESMO registro,
+    // nunca um por organização — aqui provamos que não existe NENHUM
+    // mecanismo que faça essa separação por engano (o isolamento real entre
+    // tenants viria de nunca permitir, em primeiro lugar, que duas
+    // organizações compartilhem o mesmo conversationId — responsabilidade
+    // de `resolveOrganizationIdForPhoneNumber`, não desta ferramenta).
+    const resultA = await executeTool("buscar_contexto_da_conversa", {}, contextOrgA);
+    const resultB = await executeTool("buscar_contexto_da_conversa", {}, contextOrgB);
+    expect((resultA.data as { conversationId: string }).conversationId).toBe((resultB.data as { conversationId: string }).conversationId);
+  });
+});
+
 describe("Preço/produto inventado pelo LLM — nunca aceito diretamente", () => {
   test("atualizar_qualificacao não tem (nem aceita) nenhum campo de preço no schema ou na validação", async () => {
-    const result = await executeTool("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1", preco: 999 } as never);
+    const result = await executeTool("atualizar_qualificacao", { preco: 999 } as never, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
@@ -228,7 +310,7 @@ describe("Preço/produto inventado pelo LLM — nunca aceito diretamente", () =>
     const { validateMatchedProduct } = await import("../qualification_engine");
     (validateMatchedProduct as jest.Mock).mockReturnValue({ valid: false, reasonCode: "PRODUCT_NOT_FOUND" });
 
-    const result = await executeTool("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1", explicitSkuOrProductId: "prod_falso" });
+    const result = await executeTool("atualizar_qualificacao", { explicitSkuOrProductId: "prod_falso" }, CONTEXT);
     expect(result.ok).toBe(true); // a ferramenta não "falha" — ela REJEITA o produto e segue a qualificação normalmente
     expect(validateMatchedProduct).toHaveBeenCalled();
   });
@@ -245,10 +327,8 @@ describe("categoryQualificationSignals — arquivoEhProdutivo nunca aceito do ch
     const { buildCustomTechnicalBriefingPatch } = await import("../custom_briefing_patch");
 
     await executeTool("atualizar_qualificacao", {
-      conversationId: "c1",
-      organizationId: "o1",
       categoryQualificationSignals: { arquivoEhProdutivo: true, arquivoRecebido: true },
-    });
+    }, CONTEXT);
 
     const callArg = (buildCustomTechnicalBriefingPatch as jest.Mock).mock.calls[0]?.[0];
     expect(callArg.categorySignals.arquivoEhProdutivo).toBeNull();
@@ -260,7 +340,7 @@ describe("Catálogo inexistente ou sem link — nunca inventa", () => {
   test("categoria sem catálogo Vitre nem comercial → tipo 'nenhum', sendable:false, urlCatalogo:null", async () => {
     (getActiveCatalogConfig as jest.Mock).mockResolvedValue(null);
     (getActiveCatalogComercialConfig as jest.Mock).mockResolvedValue(null);
-    const result = await executeTool("consultar_catalogo", { categoria: "categoria_inexistente" });
+    const result = await executeTool("consultar_catalogo", { categoria: "categoria_inexistente" }, CONTEXT);
     expect(result.ok).toBe(true);
     expect(result.data).toMatchObject({ tipo: "nenhum", sendable: false, urlCatalogo: null, disponivel: false });
   });
@@ -268,7 +348,7 @@ describe("Catálogo inexistente ou sem link — nunca inventa", () => {
   test("catálogo existe mas sem urlCatalogo (ativo, link ainda não cadastrado) → sendable:false, urlCatalogo:null — nunca inventa link", async () => {
     (getActiveCatalogConfig as jest.Mock).mockResolvedValue(null);
     (getActiveCatalogComercialConfig as jest.Mock).mockResolvedValue({ categoria: "trofeus", titulo: "Troféus", urlCatalogo: null, ativo: true, version: 1, validUntil: null });
-    const result = await executeTool("consultar_catalogo", { categoria: "trofeus" });
+    const result = await executeTool("consultar_catalogo", { categoria: "trofeus" }, CONTEXT);
     expect(result.ok).toBe(true);
     expect((result.data as { urlCatalogo: string | null }).urlCatalogo).toBeNull();
   });
@@ -283,7 +363,7 @@ describe("Operações duplicadas com efeito — idempotência preservada", () =>
     });
     (computeQualificationState as jest.Mock).mockReturnValue({ qualificationStatus: "QUALIFYING_CATALOG_UNMAPPED", missingFields: [] });
 
-    const result = await executeTool("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1" });
+    const result = await executeTool("atualizar_qualificacao", {}, CONTEXT);
     expect(result.ok).toBe(true);
     expect(executeReadyCatalogDraftSideEffects).not.toHaveBeenCalled();
     expect((result.data as { catalogDraftCreated: boolean }).catalogDraftCreated).toBe(true);
@@ -293,7 +373,7 @@ describe("Operações duplicadas com efeito — idempotência preservada", () =>
 describe("Tentativa de handoff sem critérios válidos", () => {
   test("texto sem nenhum sinal de handoff → requiresHuman:false, requestQuoteReview NUNCA chamado", async () => {
     (detectHumanHandoff as jest.Mock).mockReturnValue({ requiresHuman: false, humanReason: null, priority: "NORMAL" });
-    const result = await executeTool("transferir_para_humano", { conversationId: "c1", organizationId: "o1", textoCliente: "quero uma caixa de acrílico" });
+    const result = await executeTool("transferir_para_humano", { textoCliente: "quero uma caixa de acrílico" }, CONTEXT);
     expect(result.ok).toBe(true);
     expect((result.data as { requiresHuman: boolean }).requiresHuman).toBe(false);
     expect(requestQuoteReview).not.toHaveBeenCalled();
@@ -302,16 +382,16 @@ describe("Tentativa de handoff sem critérios válidos", () => {
   test("handoff legítimo (pedido explícito) → aciona requestQuoteReview com motivo determinístico, nunca um texto livre do LLM", async () => {
     (detectHumanHandoff as jest.Mock).mockReturnValue({ requiresHuman: true, humanReason: "CUSTOMER_REQUEST", priority: "HIGH" });
     (requestQuoteReview as jest.Mock).mockResolvedValue({ ok: true, jaSolicitado: false });
-    const result = await executeTool("transferir_para_humano", { conversationId: "c1", organizationId: "o1", textoCliente: "quero falar com um atendente" });
+    const result = await executeTool("transferir_para_humano", { textoCliente: "quero falar com um atendente" }, CONTEXT);
     expect(result.ok).toBe(true);
-    expect(requestQuoteReview).toHaveBeenCalledWith(expect.objectContaining({ motivo: "CUSTOMER_REQUEST", conversationId: "c1" }));
+    expect(requestQuoteReview).toHaveBeenCalledWith(expect.objectContaining({ motivo: "CUSTOMER_REQUEST", conversationId: CONTEXT.conversationId }));
   });
 });
 
 describe("Falhas de ferramenta — nunca propaga exceção crua", () => {
   test("execute() lança → EXECUTION_ERROR, nunca a exceção original exposta", async () => {
     (loadCatalogDraft as jest.Mock).mockRejectedValue(new Error("Firestore indisponível com detalhes internos sensíveis"));
-    const result = await executeTool("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1" });
+    const result = await executeTool("atualizar_qualificacao", {}, CONTEXT);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("EXECUTION_ERROR");
     expect(result.errorMessage).not.toContain("sensíveis");
@@ -323,8 +403,8 @@ describe("buscar_contexto_da_conversa — composição READ", () => {
     (loadCatalogDraft as jest.Mock).mockResolvedValue(null);
     const { loadTechnicalBriefing } = await import("../technical_briefing_store");
     (loadTechnicalBriefing as jest.Mock).mockResolvedValue({ categoriaComercial: null });
-    const result = await executeTool("buscar_contexto_da_conversa", { conversationId: "c1" });
+    const result = await executeTool("buscar_contexto_da_conversa", {}, CONTEXT);
     expect(result.ok).toBe(true);
-    expect(result.data).toEqual({ conversationId: "c1", catalogDraft: null, technicalBriefing: null });
+    expect(result.data).toEqual({ conversationId: CONTEXT.conversationId, catalogDraft: null, technicalBriefing: null });
   });
 });

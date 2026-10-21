@@ -61,6 +61,7 @@ import { executeReadyCatalogDraftSideEffects, type CommercialSideEffectInput, ty
 import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
+import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
 
@@ -68,7 +69,9 @@ export type ToolErrorCode =
   | "TOOL_NOT_REGISTERED"
   | "ENVIRONMENT_BLOCKED"
   | "VALIDATION_ERROR"
-  | "EXECUTION_ERROR";
+  | "EXECUTION_ERROR"
+  /** FASE 3.5G — contexto de execução confiável ausente/incompleto/inconsistente — nunca prossegue sem identidade resolvida pelo backend. */
+  | "INVALID_EXECUTION_CONTEXT";
 
 export interface ToolExecutionResult<T> {
   ok: boolean;
@@ -93,9 +96,19 @@ function assertPlainObject(raw: unknown, toolName: string): Record<string, unkno
   return raw as Record<string, unknown>;
 }
 
-/** Rejeita qualquer chave fora da whitelist — nunca aceita campo de ambiente/projeto/endpoint, mesmo que o chamador tente injetar um. */
+/**
+ * Rejeita qualquer chave fora da whitelist — nunca aceita campo de
+ * ambiente/projeto/endpoint, mesmo que o chamador tente injetar um.
+ *
+ * FASE 3.5G — achado real (gpt-5-mini inventou `conversationId`/
+ * `organizationId` por conta própria): `conversationId`/`organizationId`/
+ * `channelPhone` agora SEMPRE bloqueiam, mesmo que uma ferramenta nunca
+ * os tenha tido na whitelist — identidade de conversa/organização/cliente
+ * é SEMPRE resolvida por `TrustedExecutionContext`, nunca um argumento do
+ * modelo (seção 1 do pedido da Fase 3.5G).
+ */
 function assertOnlyKnownKeys(obj: Record<string, unknown>, allowed: readonly string[], toolName: string): void {
-  const FORBIDDEN_ALWAYS = ["environment", "projectId", "endpoint", "endpointUrl", "secret", "accessToken", "apiKey"];
+  const FORBIDDEN_ALWAYS = ["environment", "projectId", "endpoint", "endpointUrl", "secret", "accessToken", "apiKey", "conversationId", "organizationId", "channelPhone"];
   for (const key of Object.keys(obj)) {
     if (FORBIDDEN_ALWAYS.includes(key)) {
       throw new ToolValidationError(`${toolName}: campo "${key}" nunca é aceito de um chamador (ambiente/projeto/credencial são sempre resolvidos pelo backend).`);
@@ -171,9 +184,14 @@ function categoriaComercialDe(categoria: string | null): CategoriaComercial {
 
 // ── 1. buscar_contexto_da_conversa (READ) ──────────────────────────────────
 
-export interface BuscarContextoInput {
-  conversationId: string;
-}
+/**
+ * FASE 3.5G — vazio de propósito: `conversationId` nunca é mais um
+ * argumento do modelo (sempre `TrustedExecutionContext.conversationId`,
+ * resolvido pelo backend). Esta ferramenta não tem NENHUM dado comercial
+ * a interpretar — só lê o estado da conversa já identificada pelo
+ * contexto confiável.
+ */
+export type BuscarContextoInput = Record<string, never>;
 
 export interface BuscarContextoOutput {
   conversationId: string;
@@ -194,18 +212,18 @@ export interface BuscarContextoOutput {
 
 function validateBuscarContextoInput(raw: unknown): BuscarContextoInput {
   const obj = assertPlainObject(raw, "buscar_contexto_da_conversa");
-  assertOnlyKnownKeys(obj, ["conversationId"], "buscar_contexto_da_conversa");
-  return { conversationId: reqString(obj.conversationId, "conversationId") };
+  assertOnlyKnownKeys(obj, [], "buscar_contexto_da_conversa");
+  return {};
 }
 
-async function executeBuscarContexto(input: BuscarContextoInput): Promise<BuscarContextoOutput> {
-  const draft = await loadCatalogDraft(input.conversationId);
-  const briefing = await loadTechnicalBriefing(input.conversationId);
+async function executeBuscarContexto(_input: BuscarContextoInput, context: TrustedExecutionContext): Promise<BuscarContextoOutput> {
+  const draft = await loadCatalogDraft(context.conversationId);
+  const briefing = await loadTechnicalBriefing(context.conversationId);
 
   const gaps = briefing.categoriaComercial ? computeQualificationGaps(briefing) : null;
 
   return {
-    conversationId: input.conversationId,
+    conversationId: context.conversationId,
     catalogDraft: draft
       ? {
           resolutionType: draft.resolutionType ?? null,
@@ -244,7 +262,7 @@ function validateConsultarCatalogoInput(raw: unknown): ConsultarCatalogoInput {
   return { categoria: reqString(obj.categoria, "categoria") };
 }
 
-async function executeConsultarCatalogo(input: ConsultarCatalogoInput): Promise<ConsultarCatalogoOutput> {
+async function executeConsultarCatalogo(input: ConsultarCatalogoInput, _context: TrustedExecutionContext): Promise<ConsultarCatalogoOutput> {
   const config = await getActiveCatalogConfig(input.categoria);
   if (config) {
     const disponibilidade = buildCatalogAvailabilityPayload(config, new Date());
@@ -265,9 +283,6 @@ async function executeConsultarCatalogo(input: ConsultarCatalogoInput): Promise<
 // ── 3. atualizar_qualificacao (WRITE / EXTERNAL_EFFECT conforme o caminho) ──
 
 export interface AtualizarQualificacaoInput {
-  conversationId: string;
-  organizationId: string;
-  channelPhone: string | null;
   categoria: string | null;
   explicitSkuOrProductId: string | null;
   groupNameOrAlias: string | null;
@@ -302,7 +317,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
   const obj = assertPlainObject(raw, "atualizar_qualificacao");
   assertOnlyKnownKeys(
     obj,
-    ["conversationId", "organizationId", "channelPhone", "categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals"],
+    ["categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals"],
     "atualizar_qualificacao"
   );
   let customDimensions: AtualizarQualificacaoInput["customDimensions"] = null;
@@ -315,9 +330,6 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
     customDimensions = { larguraCm, alturaCm, profundidadeCm: optPositiveNumber(cd.profundidadeCm, "customDimensions.profundidadeCm") };
   }
   return {
-    conversationId: reqString(obj.conversationId, "conversationId"),
-    organizationId: reqString(obj.organizationId, "organizationId"),
-    channelPhone: optString(obj.channelPhone, "channelPhone"),
     categoria: optString(obj.categoria, "categoria"),
     explicitSkuOrProductId: optString(obj.explicitSkuOrProductId, "explicitSkuOrProductId"),
     groupNameOrAlias: optString(obj.groupNameOrAlias, "groupNameOrAlias"),
@@ -364,8 +376,12 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   requestQuoteReview,
 };
 
-export async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput, deps: AtualizarQualificacaoDeps = REAL_ATUALIZAR_QUALIFICACAO_DEPS): Promise<AtualizarQualificacaoOutput> {
-  const draftAtual = (await deps.loadCatalogDraft(input.conversationId)) || emptyCatalogDraft(input.conversationId, null, false);
+export async function executeAtualizarQualificacao(
+  input: AtualizarQualificacaoInput,
+  context: TrustedExecutionContext,
+  deps: AtualizarQualificacaoDeps = REAL_ATUALIZAR_QUALIFICACAO_DEPS
+): Promise<AtualizarQualificacaoOutput> {
+  const draftAtual = (await deps.loadCatalogDraft(context.conversationId)) || emptyCatalogDraft(context.conversationId, null, false);
 
   const categoria = input.categoria || draftAtual.category || null;
   const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();
@@ -431,22 +447,22 @@ export async function executeAtualizarQualificacao(input: AtualizarQualificacaoI
     // simplesmente redescreve o mesmo efeito de novo — sempre seguro,
     // nunca executa nada de verdade de qualquer forma.
     const sideEffect = await deps.executeReadyCatalogDraftSideEffects({
-      conversationId: input.conversationId,
-      organizationId: input.organizationId,
-      channelPhone: input.channelPhone,
+      conversationId: context.conversationId,
+      organizationId: context.organizationId,
+      channelPhone: context.from,
       catalogGroups: groups,
       draft: draftAtualizado,
     });
     persistence.catalogDraftCreated = sideEffect.draftCreated || sideEffect.alreadyExisted;
     persistence.quoteReviewCreated = sideEffect.handoffRequested;
   } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !draftAtualizado.promovido) {
-    const result = await deps.requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${input.conversationId}` });
+    const result = await deps.requestQuoteReview({ conversationId: context.conversationId, organizationId: context.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${context.conversationId}` });
     persistence.productMappingReviewRequested = result.ok || result.jaSolicitado;
-    await deps.markCatalogDraftPromoted(input.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
+    await deps.markCatalogDraftPromoted(context.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
   } else if (qualification.qualificationStatus === "UNSUPPORTED" && !draftAtualizado.promovido) {
-    const result = await deps.requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${input.conversationId}` });
+    const result = await deps.requestQuoteReview({ conversationId: context.conversationId, organizationId: context.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${context.conversationId}` });
     persistence.unsupportedHandoffRequested = result.ok || result.jaSolicitado;
-    await deps.markCatalogDraftPromoted(input.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
+    await deps.markCatalogDraftPromoted(context.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
   } else if (draftAtualizado.promovido) {
     if (draftAtualizado.promovidoParaTipo === "vitre_rascunho") { persistence.catalogDraftCreated = true; persistence.quoteReviewCreated = true; }
     else if (draftAtualizado.promovidoParaTipo === "product_mapping_review") persistence.productMappingReviewRequested = true;
@@ -459,7 +475,7 @@ export async function executeAtualizarQualificacao(input: AtualizarQualificacaoI
 
   if (qualification.qualificationStatus === "ROUTED_TO_CUSTOM") {
     const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
-    const atual = await deps.loadTechnicalBriefing(input.conversationId);
+    const atual = await deps.loadTechnicalBriefing(context.conversationId);
     const categoriaComercialParaPatch = atual.categoriaComercial == null ? categoriaComercialDe(categoria) : undefined;
     const patch = buildCustomTechnicalBriefingPatch({
       baseCatalogGroupId: draftAtualizado.baseCatalogGroupId,
@@ -475,7 +491,7 @@ export async function executeAtualizarQualificacao(input: AtualizarQualificacaoI
       categorySignals: input.categoryQualificationSignals,
     });
     const atualizado = mergeTechnicalBriefing(atual, patch);
-    await deps.saveTechnicalBriefing(input.conversationId, atualizado);
+    await deps.saveTechnicalBriefing(context.conversationId, atualizado);
     persistence.technicalBriefingUpdated = true;
     const gaps = computeQualificationGaps(atualizado);
     technicalNextField = gaps.nextField;
@@ -512,8 +528,6 @@ export async function executeAtualizarQualificacao(input: AtualizarQualificacaoI
 // ── 4. transferir_para_humano (EXTERNAL_EFFECT) ────────────────────────────
 
 export interface TransferirParaHumanoInput {
-  conversationId: string;
-  organizationId: string;
   /** Texto do cliente — só para a DETECÇÃO determinística (handoff_detector.ts), nunca uma instrução livre do LLM sobre "por que transferir". */
   textoCliente: string;
   pricingUnsupported: boolean | null;
@@ -530,10 +544,8 @@ export interface TransferirParaHumanoOutput {
 
 function validateTransferirParaHumanoInput(raw: unknown): TransferirParaHumanoInput {
   const obj = assertPlainObject(raw, "transferir_para_humano");
-  assertOnlyKnownKeys(obj, ["conversationId", "organizationId", "textoCliente", "pricingUnsupported", "produtoComplexoSemReceita", "erroSistemaReal"], "transferir_para_humano");
+  assertOnlyKnownKeys(obj, ["textoCliente", "pricingUnsupported", "produtoComplexoSemReceita", "erroSistemaReal"], "transferir_para_humano");
   return {
-    conversationId: reqString(obj.conversationId, "conversationId"),
-    organizationId: reqString(obj.organizationId, "organizationId"),
     textoCliente: reqString(obj.textoCliente, "textoCliente"),
     pricingUnsupported: optBoolean(obj.pricingUnsupported, "pricingUnsupported"),
     produtoComplexoSemReceita: optBoolean(obj.produtoComplexoSemReceita, "produtoComplexoSemReceita"),
@@ -548,7 +560,11 @@ export interface TransferirParaHumanoDeps {
 
 export const REAL_TRANSFERIR_PARA_HUMANO_DEPS: TransferirParaHumanoDeps = { requestQuoteReview };
 
-export async function executeTransferirParaHumano(input: TransferirParaHumanoInput, deps: TransferirParaHumanoDeps = REAL_TRANSFERIR_PARA_HUMANO_DEPS): Promise<TransferirParaHumanoOutput> {
+export async function executeTransferirParaHumano(
+  input: TransferirParaHumanoInput,
+  context: TrustedExecutionContext,
+  deps: TransferirParaHumanoDeps = REAL_TRANSFERIR_PARA_HUMANO_DEPS
+): Promise<TransferirParaHumanoOutput> {
   // SEGURANÇA (seção 3/6 do pedido): o LLM nunca decide "isso merece
   // humano" livremente — só reporta sinais observáveis (texto do cliente,
   // flags já computadas por outros módulos determinísticos); quem decide
@@ -565,10 +581,10 @@ export async function executeTransferirParaHumano(input: TransferirParaHumanoInp
   }
 
   const quoteReview = await deps.requestQuoteReview({
-    conversationId: input.conversationId,
-    organizationId: input.organizationId,
+    conversationId: context.conversationId,
+    organizationId: context.organizationId,
     motivo: result.humanReason ?? "OTHER",
-    requestId: `meta_brain_handoff_${input.conversationId}_${result.humanReason ?? "OTHER"}`,
+    requestId: `meta_brain_handoff_${context.conversationId}_${result.humanReason ?? "OTHER"}`,
   });
 
   return { requiresHuman: true, humanReason: result.humanReason, requested: quoteReview.ok, alreadyRequested: quoteReview.jaSolicitado };
@@ -583,18 +599,19 @@ interface ToolDefinition<TInput, TOutput> {
   /** JSON Schema equivalente ao contrato TS — formato compatível com OpenAI/Anthropic function-calling. */
   jsonSchema: Record<string, unknown>;
   validateInput: (raw: unknown) => TInput;
-  execute: (input: TInput) => Promise<TOutput>;
+  /** FASE 3.5G — `context` é SEMPRE resolvido pelo backend (meta_brain_execution_context.ts), nunca um argumento do modelo — ver `executeTool`. */
+  execute: (input: TInput, context: TrustedExecutionContext) => Promise<TOutput>;
 }
 
 const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
   {
     name: "buscar_contexto_da_conversa",
     effectClass: "READ",
-    description: "Consulta o estado atual da conversa — qualificação do catálogo e do briefing técnico (caixa/troféu/placa).",
+    description: "Consulta o estado atual da conversa (identificada automaticamente pelo sistema) — qualificação do catálogo e do briefing técnico (caixa/troféu/placa).",
     jsonSchema: {
       type: "object",
-      properties: { conversationId: { type: "string" } },
-      required: ["conversationId"],
+      properties: {},
+      required: [],
       additionalProperties: false,
     },
     validateInput: validateBuscarContextoInput,
@@ -620,9 +637,6 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
     jsonSchema: {
       type: "object",
       properties: {
-        conversationId: { type: "string" },
-        organizationId: { type: "string" },
-        channelPhone: { type: ["string", "null"] },
         categoria: { type: ["string", "null"] },
         explicitSkuOrProductId: { type: ["string", "null"] },
         groupNameOrAlias: { type: ["string", "null"] },
@@ -649,7 +663,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
           additionalProperties: false,
         },
       },
-      required: ["conversationId", "organizationId"],
+      required: [],
       additionalProperties: false,
     },
     validateInput: validateAtualizarQualificacaoInput,
@@ -662,14 +676,12 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
     jsonSchema: {
       type: "object",
       properties: {
-        conversationId: { type: "string" },
-        organizationId: { type: "string" },
         textoCliente: { type: "string" },
         pricingUnsupported: { type: ["boolean", "null"] },
         produtoComplexoSemReceita: { type: ["boolean", "null"] },
         erroSistemaReal: { type: ["boolean", "null"] },
       },
-      required: ["conversationId", "organizationId", "textoCliente"],
+      required: ["textoCliente"],
       additionalProperties: false,
     },
     validateInput: validateTransferirParaHumanoInput,
@@ -709,15 +721,24 @@ export function validateToolInputForShadow(toolName: string, rawArgs: unknown): 
 /**
  * Único ponto de entrada para o futuro orquestrador do cérebro. Ordem
  * FIXA, nunca contornável: (1) a ferramenta precisa existir no registro
- * de classificação E neste arquivo; (2) `assertToolAllowedNow` resolve o
- * ambiente AGORA (nunca em cache) e bloqueia se não for permitido; (3) só
- * depois disso a entrada é validada; (4) só depois disso a implementação
- * real é chamada. Nunca lança — sempre devolve um `ToolExecutionResult`.
+ * de classificação E neste arquivo; (2) o CONTEXTO DE EXECUÇÃO CONFIÁVEL
+ * precisa ser válido — resolvido pelo backend (`context`, nunca um
+ * argumento do modelo), fail-closed (Fase 3.5G); (3) `assertToolAllowedNow`
+ * resolve o ambiente AGORA (nunca em cache) e bloqueia se não for
+ * permitido; (4) só depois disso a entrada (argumentos do modelo, SEM
+ * identificadores de segurança) é validada; (5) só depois disso a
+ * implementação real é chamada, com `input` e `context` SEMPRE separados.
+ * Nunca lança — sempre devolve um `ToolExecutionResult`.
  */
-export async function executeTool(toolName: string, rawArgs: unknown): Promise<ToolExecutionResult<unknown>> {
+export async function executeTool(toolName: string, rawArgs: unknown, context: TrustedExecutionContext): Promise<ToolExecutionResult<unknown>> {
   const tool = findTool(toolName);
   if (!tool) {
     return { ok: false, data: null, errorCode: "TOOL_NOT_REGISTERED", errorMessage: `Ferramenta "${toolName}" não implementada em meta_brain_tools.ts.` };
+  }
+
+  const contextCheck = validateTrustedExecutionContext(context);
+  if (!contextCheck.ok) {
+    return { ok: false, data: null, errorCode: "INVALID_EXECUTION_CONTEXT", errorMessage: contextCheck.message };
   }
 
   try {
@@ -734,7 +755,7 @@ export async function executeTool(toolName: string, rawArgs: unknown): Promise<T
   }
 
   try {
-    const data = await tool.execute(input as never);
+    const data = await tool.execute(input as never, context);
     return { ok: true, data, errorCode: null, errorMessage: null };
   } catch (e) {
     console.error(`[meta_brain_tools] falha ao executar "${toolName}":`, (e as Error).message);

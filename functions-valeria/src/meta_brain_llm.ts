@@ -44,6 +44,7 @@ import { executeTool, listToolSchemas } from "./meta_brain_tools";
 import { findToolClassification } from "./commercial_tools_classification";
 import { getRecentHomologMessages, type HomologMensagem } from "./meta_conversation_adapter";
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
+import { buildTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import type { ValeriaBrain, InboundConversationEvent, OutboundReplyRequest } from "./meta_brain_interface";
 import * as crypto from "crypto";
 
@@ -52,8 +53,14 @@ import * as crypto from "crypto";
  * precisa cumprir para alimentar o loop — `executeTool` (real) e
  * `executeToolInShadowMode` (sombra) são ambos compatíveis estruturalmente
  * (o campo `simulated` é opcional, ausente = nunca simulado).
+ *
+ * FASE 3.5G — `context` é SEMPRE o terceiro argumento, resolvido UMA VEZ
+ * por turno a partir do evento recebido (`buildTrustedExecutionContext`,
+ * nunca do modelo) — o mesmo contexto é usado em TODAS as chamadas de
+ * ferramenta deste turno, nunca recalculado a partir de algo que o
+ * modelo tenha dito.
  */
-export type BrainToolExecutor = (toolName: string, rawArgs: unknown) => Promise<{
+export type BrainToolExecutor = (toolName: string, rawArgs: unknown, context: TrustedExecutionContext) => Promise<{
   ok: boolean;
   data: unknown;
   errorCode: string | null;
@@ -233,6 +240,10 @@ export class ValeriaLlmBrain implements ValeriaBrain {
   }
 
   private async runTurn(evt: InboundConversationEvent, conversationKey: string, lockToken: string, startedAt: number): Promise<{ reply: OutboundReplyRequest | null; trace: BrainTurnTrace }> {
+    // FASE 3.5G — identidade de execução resolvida UMA VEZ pelo backend, a
+    // partir do evento recebido (nunca do modelo) — a MESMA instância é
+    // usada em toda chamada de ferramenta deste turno.
+    const executionContext = await buildTrustedExecutionContext(evt.message.phoneNumberId, evt.message.from);
     const history = await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit);
 
     const messages: LlmMessage[] = [
@@ -332,7 +343,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         // injeção de prompt que convença o modelo a "pedir" uma ferramenta
         // de efeito não contorna nada aqui: quem decide o efeito real é
         // sempre o executor, nunca este loop.
-        const toolResult = await this.toolExecutor(call.toolName, call.arguments);
+        const toolResult = await this.toolExecutor(call.toolName, call.arguments, executionContext);
         messages.push({ role: "tool", text: JSON.stringify(toolResult), toolCallId: call.id });
         toolCallTraces.push({
           toolName: call.toolName,

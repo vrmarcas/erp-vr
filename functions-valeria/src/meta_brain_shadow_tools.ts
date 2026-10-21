@@ -38,6 +38,7 @@ import { executeTool, validateToolInputForShadow, executeAtualizarQualificacao, 
 import { findToolClassification, type ToolEffectClass } from "./commercial_tools_classification";
 import { loadCatalogDraftShadow, saveCatalogDraftShadow, markCatalogDraftPromotedShadow, loadTechnicalBriefingShadow, saveTechnicalBriefingShadow } from "./meta_brain_shadow_commercial_state";
 import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow } from "./meta_brain_shadow_commercial_effects";
+import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 
 export type ShadowToolErrorCode = ToolErrorCode | "VALIDATION_ERROR";
 
@@ -78,12 +79,12 @@ export const __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS = { requestQuoteRevi
  * ferramenta nova fica fail-closed (bloco "senão" abaixo) até alguém
  * registrar aqui, deliberadamente, um caminho seguro para ela.
  */
-const SHADOW_TOOL_HANDLERS: Record<string, (validatedInput: unknown) => Promise<unknown>> = {
-  atualizar_qualificacao: (input) => executeAtualizarQualificacao(input as AtualizarQualificacaoInput, __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS),
-  transferir_para_humano: (input) => executeTransferirParaHumano(input as TransferirParaHumanoInput, __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS),
+const SHADOW_TOOL_HANDLERS: Record<string, (validatedInput: unknown, context: TrustedExecutionContext) => Promise<unknown>> = {
+  atualizar_qualificacao: (input, context) => executeAtualizarQualificacao(input as AtualizarQualificacaoInput, context, __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS),
+  transferir_para_humano: (input, context) => executeTransferirParaHumano(input as TransferirParaHumanoInput, context, __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS),
 };
 
-export async function executeToolInShadowMode(toolName: string, rawArgs: unknown): Promise<ShadowToolOutcome> {
+export async function executeToolInShadowMode(toolName: string, rawArgs: unknown, context: TrustedExecutionContext): Promise<ShadowToolOutcome> {
   const classification = findToolClassification(toolName);
   if (!classification) {
     return {
@@ -96,8 +97,14 @@ export async function executeToolInShadowMode(toolName: string, rawArgs: unknown
     };
   }
 
+  // FASE 3.5G — mesma checagem fail-closed do caminho real (nunca prossegue sem identidade resolvida pelo backend).
+  const contextCheck = validateTrustedExecutionContext(context);
+  if (!contextCheck.ok) {
+    return { ok: false, data: null, errorCode: "INVALID_EXECUTION_CONTEXT" as ShadowToolErrorCode, errorMessage: contextCheck.message, simulated: false, effectClass: classification.effectClass };
+  }
+
   if (classification.effectClass === "PURE" || classification.effectClass === "READ") {
-    const real = await executeTool(toolName, rawArgs);
+    const real = await executeTool(toolName, rawArgs, context);
     return { ok: real.ok, data: real.data, errorCode: real.errorCode, errorMessage: real.errorMessage, simulated: false, effectClass: classification.effectClass };
   }
 
@@ -129,7 +136,7 @@ export async function executeToolInShadowMode(toolName: string, rawArgs: unknown
   }
 
   try {
-    const data = await shadowHandler(validated.data);
+    const data = await shadowHandler(validated.data, context);
     return { ok: true, data, errorCode: null, errorMessage: null, simulated: true, effectClass: classification.effectClass };
   } catch (e) {
     console.error(`[meta_brain_shadow_tools] falha ao executar "${toolName}" em modo sombra:`, (e as Error).message);

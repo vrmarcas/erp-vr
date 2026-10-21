@@ -122,7 +122,7 @@ describe("2. Uma chamada de ferramenta válida", () => {
     ]);
     const brain = new ValeriaLlmBrain(client, "test-model");
     const reply = await brain.handleInboundEvent(makeEvent());
-    expect(mockExecuteTool).toHaveBeenCalledWith("consultar_catalogo", { categoria: "caixas" });
+    expect(mockExecuteTool).toHaveBeenCalledWith("consultar_catalogo", { categoria: "caixas" }, expect.any(Object));
     expect(reply?.text).toBe("Temos sim! Qual tamanho você precisa?");
   });
 });
@@ -181,7 +181,7 @@ describe("6. Tentativa de selecionar ambiente de produção", () => {
     ]);
     const brain = new ValeriaLlmBrain(client, "test-model");
     await brain.handleInboundEvent(makeEvent());
-    expect(mockExecuteTool).toHaveBeenCalledWith("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1", environment: "production" });
+    expect(mockExecuteTool).toHaveBeenCalledWith("atualizar_qualificacao", { conversationId: "c1", organizationId: "o1", environment: "production" }, expect.any(Object));
   });
 });
 
@@ -248,7 +248,7 @@ describe("11/12/13. Caixa / Troféu / Placa — dispatch correto para atualizar_
     ]);
     const brain = new ValeriaLlmBrain(client, "test-model");
     await brain.handleInboundEvent(makeEvent());
-    expect(mockExecuteTool).toHaveBeenCalledWith("atualizar_qualificacao", expect.objectContaining({ categoria }));
+    expect(mockExecuteTool).toHaveBeenCalledWith("atualizar_qualificacao", expect.objectContaining({ categoria }), expect.any(Object));
   });
 });
 
@@ -448,7 +448,7 @@ describe("Fase 3.5E — achado real (gpt-5-mini): ok:true nunca significa texto 
     const brain = new ValeriaLlmBrain(client, "test-model");
     const { reply } = await brain.handleInboundEventWithTrace(makeEvent());
     expect(reply).not.toBeNull();
-    expect(mockExecuteTool).toHaveBeenCalledWith("consultar_catalogo", { categoria: "caixas" });
+    expect(mockExecuteTool).toHaveBeenCalledWith("consultar_catalogo", { categoria: "caixas" }, expect.any(Object));
   });
 
   test("usage.reasoningTokens é só informativo — nunca somado de novo em totalTokens (já incluído em outputTokens pelo provedor)", async () => {
