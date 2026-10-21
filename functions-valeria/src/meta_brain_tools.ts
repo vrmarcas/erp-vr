@@ -1,0 +1,675 @@
+/**
+ * meta_brain_tools.ts — Fase 3.1B (2026-10-21).
+ *
+ * Registro NATIVO das ferramentas comerciais que o futuro cérebro de IA
+ * (OpenAI/Anthropic, Fase 3.2+) poderá invocar via tool-calling — contratos
+ * TypeScript tipados + JSON Schema equivalente, SEM NENHUMA dependência do
+ * Chatvolt (nenhuma Tool HTTP, nenhum `pipeline.ts`/Bearer auth, nenhuma
+ * feature flag `valeriaV2EnabledForPhone`/`test_phone_allowlist.ts` — essas
+ * são mecanismos de gate específicos do agente Chatvolt V2, substituídos
+ * aqui por `environment_guard.ts`/`assertToolAllowedNow`).
+ *
+ * NUNCA reimplementa lógica comercial — cada ferramenta é uma orquestração
+ * fina dos módulos já existentes e testados (`product_resolution.ts`,
+ * `qualification_engine.ts`, `technical_briefing.ts`, `catalog.ts`,
+ * `catalog_comercial.ts`, `commercial_quote_orchestrator.ts`,
+ * `human_handoff.ts`, `handoff_detector.ts`).
+ *
+ * `executeTool()` é o ÚNICO ponto de entrada para o futuro orquestrador —
+ * SEMPRE passa por `assertToolAllowedNow()` (Fase 3.1A) antes de validar
+ * entrada ou executar qualquer coisa. Nenhuma ferramenta aqui aceita um
+ * campo de ambiente/projeto/endpoint — estrutural (os tipos de entrada
+ * simplesmente não têm esses campos) e reforçado em runtime (whitelist
+ * estrita de chaves, qualquer chave desconhecida é rejeitada).
+ *
+ * LACUNA REGISTRADA (fail-closed, não implementada nesta fase — ver
+ * seção 6 do pedido): a criação do orçamento personalizado final
+ * (caixa/troféu/placa, "draft_valeria") quando `computeQualificationGaps`
+ * sinaliza qualificação completa depende hoje de `action_executor.ts`/
+ * `orchestrator.ts`, acionados pelo pipeline Chatvolt em
+ * `buscar_contexto_da_conversa` — ainda NÃO há equivalente nativo para o
+ * cérebro Meta. `atualizarQualificacao` detecta esse estado
+ * (`customBriefingReady: true`) mas NUNCA cria o orçamento sozinha nesta
+ * fase — fica expresso no resultado para a Fase 3.2 decidir o que fazer.
+ */
+import { assertToolAllowedNow, type ToolEffectClass } from "./commercial_tools_classification";
+import { resolveProductMatch, type CatalogGroup, type ResolutionSignals, type ResolutionResult } from "./product_resolution";
+import { validateMatchedProduct, computeNextAction, buildQualificationOutput, type QualificationPersistence } from "./qualification_engine";
+import {
+  loadCatalogDraft,
+  saveCatalogDraft,
+  mergeSignalsIntoDraft,
+  computeQualificationState,
+  emptyCatalogDraft,
+  markCatalogDraftPromoted,
+  formatPersonalizationForObservacoes,
+  type FieldUpdate,
+} from "./catalog_draft";
+import {
+  loadTechnicalBriefing,
+  saveTechnicalBriefing,
+  mergeTechnicalBriefing,
+} from "./technical_briefing_store";
+import { computeQualificationGaps, type CategoriaComercial } from "./technical_briefing";
+import type { CategoryQualificationSignals } from "./custom_briefing_patch";
+import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
+import { getActiveCatalogConfig, getAllActiveCatalogConfigs, catalogGroupsFromConfig } from "./catalog";
+import { getActiveCatalogComercialConfig } from "./catalog_comercial";
+import { buildCatalogAvailabilityPayload, loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
+import { executeReadyCatalogDraftSideEffects } from "./commercial_quote_orchestrator";
+import { requestQuoteReview } from "./human_handoff";
+import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
+
+// ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
+
+export type ToolErrorCode =
+  | "TOOL_NOT_REGISTERED"
+  | "ENVIRONMENT_BLOCKED"
+  | "VALIDATION_ERROR"
+  | "EXECUTION_ERROR";
+
+export interface ToolExecutionResult<T> {
+  ok: boolean;
+  data: T | null;
+  errorCode: ToolErrorCode | null;
+  errorMessage: string | null;
+}
+
+export class ToolValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ToolValidationError";
+  }
+}
+
+// ── Validação de entrada — whitelist estrita, nunca aceita chave desconhecida ──
+
+function assertPlainObject(raw: unknown, toolName: string): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ToolValidationError(`${toolName}: entrada precisa ser um objeto.`);
+  }
+  return raw as Record<string, unknown>;
+}
+
+/** Rejeita qualquer chave fora da whitelist — nunca aceita campo de ambiente/projeto/endpoint, mesmo que o chamador tente injetar um. */
+function assertOnlyKnownKeys(obj: Record<string, unknown>, allowed: readonly string[], toolName: string): void {
+  const FORBIDDEN_ALWAYS = ["environment", "projectId", "endpoint", "endpointUrl", "secret", "accessToken", "apiKey"];
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_ALWAYS.includes(key)) {
+      throw new ToolValidationError(`${toolName}: campo "${key}" nunca é aceito de um chamador (ambiente/projeto/credencial são sempre resolvidos pelo backend).`);
+    }
+    if (!allowed.includes(key)) {
+      throw new ToolValidationError(`${toolName}: campo desconhecido "${key}" — nunca aceito sem estar na whitelist.`);
+    }
+  }
+}
+
+function optString(v: unknown, field: string): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") throw new ToolValidationError(`${field}: esperado string ou ausente, recebido ${typeof v}.`);
+  const trimmed = v.trim();
+  if (trimmed.length > 2000) throw new ToolValidationError(`${field}: string excede o limite de 2000 caracteres.`);
+  return trimmed || null;
+}
+
+function reqString(v: unknown, field: string): string {
+  const s = optString(v, field);
+  if (!s) throw new ToolValidationError(`${field}: campo obrigatório ausente.`);
+  return s;
+}
+
+function optBoolean(v: unknown, field: string): boolean | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "boolean") throw new ToolValidationError(`${field}: esperado boolean, recebido ${typeof v}.`);
+  return v;
+}
+
+function optPositiveNumber(v: unknown, field: string): number | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw new ToolValidationError(`${field}: esperado número positivo finito.`);
+  return v;
+}
+
+/**
+ * Sinais category-specific — mesmas regras de `parseOptionalCategoryQualificationSignals`
+ * (http_field_parsers.ts), mas operando sobre JSON já tipado (tool-calling),
+ * não string HTTP. `arquivoEhProdutivo` NUNCA é aceito como `true` aqui —
+ * ver nota de segurança abaixo (lacuna fail-closed registrada).
+ */
+function parseCategorySignals(v: unknown, field: string): CategoryQualificationSignals | null {
+  if (v === undefined || v === null) return null;
+  const obj = assertPlainObject(v, field);
+  const allowed = ["finalidadeUso", "temTampa", "tampaModelo", "modeloReferencia", "arquivoRecebido", "arquivoEhProdutivo", "conteudoDesejado", "temArte", "catalogoReferenciaOferecido"];
+  assertOnlyKnownKeys(obj, allowed, field);
+  return {
+    finalidadeUso: optString(obj.finalidadeUso, `${field}.finalidadeUso`),
+    temTampa: optBoolean(obj.temTampa, `${field}.temTampa`),
+    tampaModelo: optString(obj.tampaModelo, `${field}.tampaModelo`),
+    modeloReferencia: optString(obj.modeloReferencia, `${field}.modeloReferencia`),
+    arquivoRecebido: optBoolean(obj.arquivoRecebido, `${field}.arquivoRecebido`),
+    // SEGURANÇA (seção 6 do pedido): o LLM nunca pode, sozinho, declarar um
+    // arquivo como pronto para produção — isso exigiria evidência real de
+    // mídia (meta_types.ts::MetaMediaRef) que esta ferramenta ainda não
+    // recebe como parâmetro (a integração com meta_media_client.ts é uma
+    // lacuna da Fase 3.2+). Fail-closed: `arquivoEhProdutivo` é SEMPRE
+    // forçado a `null` aqui, nunca repassado do input, mesmo que o
+    // chamador mande `true`.
+    arquivoEhProdutivo: null,
+    conteudoDesejado: optString(obj.conteudoDesejado, `${field}.conteudoDesejado`),
+    temArte: optBoolean(obj.temArte, `${field}.temArte`),
+    catalogoReferenciaOferecido: optBoolean(obj.catalogoReferenciaOferecido, `${field}.catalogoReferenciaOferecido`),
+  };
+}
+
+function categoriaComercialDe(categoria: string | null): CategoriaComercial {
+  if (categoria === "trofeus") return "trofeu";
+  if (categoria === "placas") return "placa";
+  return "caixa";
+}
+
+// ── 1. buscar_contexto_da_conversa (READ) ──────────────────────────────────
+
+export interface BuscarContextoInput {
+  conversationId: string;
+}
+
+export interface BuscarContextoOutput {
+  conversationId: string;
+  catalogDraft: {
+    resolutionType: string | null;
+    qualificationStatus: string | null;
+    matchedProductId: string | null;
+    category: string | null;
+    missingFields: string[];
+    promovido: boolean;
+  } | null;
+  technicalBriefing: {
+    categoriaComercial: CategoriaComercial | null;
+    qualificationGaps: string[];
+    nextField: string | null;
+  } | null;
+}
+
+function validateBuscarContextoInput(raw: unknown): BuscarContextoInput {
+  const obj = assertPlainObject(raw, "buscar_contexto_da_conversa");
+  assertOnlyKnownKeys(obj, ["conversationId"], "buscar_contexto_da_conversa");
+  return { conversationId: reqString(obj.conversationId, "conversationId") };
+}
+
+async function executeBuscarContexto(input: BuscarContextoInput): Promise<BuscarContextoOutput> {
+  const draft = await loadCatalogDraft(input.conversationId);
+  const briefing = await loadTechnicalBriefing(input.conversationId);
+
+  const gaps = briefing.categoriaComercial ? computeQualificationGaps(briefing) : null;
+
+  return {
+    conversationId: input.conversationId,
+    catalogDraft: draft
+      ? {
+          resolutionType: draft.resolutionType ?? null,
+          qualificationStatus: draft.qualificationStatus ?? null,
+          matchedProductId: draft.matchedProductId ?? null,
+          category: draft.category ?? null,
+          missingFields: draft.missingFields ?? [],
+          promovido: !!draft.promovido,
+        }
+      : null,
+    technicalBriefing: gaps
+      ? { categoriaComercial: gaps.category, qualificationGaps: gaps.missingQualificationFields, nextField: gaps.nextField }
+      : null,
+  };
+}
+
+// ── 2. consultar_catalogo (READ) ───────────────────────────────────────────
+
+export interface ConsultarCatalogoInput {
+  categoria: string;
+}
+
+export interface ConsultarCatalogoOutput {
+  categoria: string;
+  disponivel: boolean;
+  catalogKnown: boolean;
+  sendable: boolean;
+  urlCatalogo: string | null;
+  tipo: "produto_pronto" | "referencia" | "nenhum";
+  grupos: Array<{ catalogGroupId: string; nome: string; operationallyMapped: boolean }>;
+}
+
+function validateConsultarCatalogoInput(raw: unknown): ConsultarCatalogoInput {
+  const obj = assertPlainObject(raw, "consultar_catalogo");
+  assertOnlyKnownKeys(obj, ["categoria"], "consultar_catalogo");
+  return { categoria: reqString(obj.categoria, "categoria") };
+}
+
+async function executeConsultarCatalogo(input: ConsultarCatalogoInput): Promise<ConsultarCatalogoOutput> {
+  const config = await getActiveCatalogConfig(input.categoria);
+  if (config) {
+    const disponibilidade = buildCatalogAvailabilityPayload(config, new Date());
+    const grupos = catalogGroupsFromConfig(config).map((g) => ({ catalogGroupId: g.catalogGroupId, nome: g.nome, operationallyMapped: true }));
+    return { categoria: input.categoria, disponivel: grupos.length > 0, tipo: "produto_pronto", ...disponibilidade, grupos };
+  }
+
+  const comercial = await getActiveCatalogComercialConfig(input.categoria);
+  if (comercial) {
+    const disponibilidade = buildCatalogAvailabilityPayload(comercial, new Date());
+    return { categoria: input.categoria, disponivel: true, tipo: "referencia", ...disponibilidade, grupos: [] };
+  }
+
+  // Nunca inventa catálogo ausente — resposta explícita de "não encontrado".
+  return { categoria: input.categoria, disponivel: false, tipo: "nenhum", catalogKnown: false, sendable: false, urlCatalogo: null, grupos: [] };
+}
+
+// ── 3. atualizar_qualificacao (WRITE / EXTERNAL_EFFECT conforme o caminho) ──
+
+export interface AtualizarQualificacaoInput {
+  conversationId: string;
+  organizationId: string;
+  channelPhone: string | null;
+  categoria: string | null;
+  explicitSkuOrProductId: string | null;
+  groupNameOrAlias: string | null;
+  quantity: number | null;
+  customDimensions: { larguraCm: number; alturaCm: number; profundidadeCm?: number | null } | null;
+  /**
+   * Sinal EXTRAÍDO pelo LLM (nunca uma decisão) — "o cliente pediu
+   * personalizado explicitamente / rejeitou o catálogo". Categorias que
+   * nunca têm SKU Vitre (troféu, placa) são roteadas para personalizado
+   * de forma determinística pelo próprio backend (ver
+   * `forceCustomForCategory`), independentemente deste campo — ele só
+   * importa para categorias que TÊM catálogo (ex.: caixas) e o cliente
+   * mesmo assim quer fugir do padrão.
+   */
+  customerExplicitlyRequestsCustom: boolean;
+  categoryQualificationSignals: CategoryQualificationSignals | null;
+}
+
+export interface AtualizarQualificacaoOutput {
+  qualificationStatus: string;
+  nextAction: string;
+  questionContext: Record<string, unknown>;
+  catalogDraftCreated: boolean;
+  quoteReviewCreated: boolean;
+  productMappingReviewRequested: boolean;
+  unsupportedHandoffRequested: boolean;
+  /** true quando o personalizado (caixa/troféu/placa) está qualificado, mas o orçamento ainda NÃO foi criado — lacuna da Fase 3.1B, ver nota no topo do arquivo. */
+  customBriefingReady: boolean;
+}
+
+function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacaoInput {
+  const obj = assertPlainObject(raw, "atualizar_qualificacao");
+  assertOnlyKnownKeys(
+    obj,
+    ["conversationId", "organizationId", "channelPhone", "categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals"],
+    "atualizar_qualificacao"
+  );
+  let customDimensions: AtualizarQualificacaoInput["customDimensions"] = null;
+  if (obj.customDimensions !== undefined && obj.customDimensions !== null) {
+    const cd = assertPlainObject(obj.customDimensions, "customDimensions");
+    assertOnlyKnownKeys(cd, ["larguraCm", "alturaCm", "profundidadeCm"], "customDimensions");
+    const larguraCm = optPositiveNumber(cd.larguraCm, "customDimensions.larguraCm");
+    const alturaCm = optPositiveNumber(cd.alturaCm, "customDimensions.alturaCm");
+    if (larguraCm == null || alturaCm == null) throw new ToolValidationError("customDimensions: larguraCm e alturaCm são obrigatórios quando o objeto é informado.");
+    customDimensions = { larguraCm, alturaCm, profundidadeCm: optPositiveNumber(cd.profundidadeCm, "customDimensions.profundidadeCm") };
+  }
+  return {
+    conversationId: reqString(obj.conversationId, "conversationId"),
+    organizationId: reqString(obj.organizationId, "organizationId"),
+    channelPhone: optString(obj.channelPhone, "channelPhone"),
+    categoria: optString(obj.categoria, "categoria"),
+    explicitSkuOrProductId: optString(obj.explicitSkuOrProductId, "explicitSkuOrProductId"),
+    groupNameOrAlias: optString(obj.groupNameOrAlias, "groupNameOrAlias"),
+    quantity: optPositiveNumber(obj.quantity, "quantity"),
+    customDimensions,
+    customerExplicitlyRequestsCustom: optBoolean(obj.customerExplicitlyRequestsCustom, "customerExplicitlyRequestsCustom") === true,
+    categoryQualificationSignals: parseCategorySignals(obj.categoryQualificationSignals, "categoryQualificationSignals"),
+  };
+}
+
+/** Categorias que nunca têm SKU Vitre — roteadas para personalizado de forma determinística, nunca dependendo só do LLM reportar a intenção certa. */
+function forceCustomForCategory(categoria: string | null): boolean {
+  return categoria === "trofeus" || categoria === "placas";
+}
+
+async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): Promise<AtualizarQualificacaoOutput> {
+  const draftAtual = (await loadCatalogDraft(input.conversationId)) || emptyCatalogDraft(input.conversationId, null, false);
+
+  const categoria = input.categoria || draftAtual.category || null;
+  const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();
+  const groups: CatalogGroup[] = configs.flatMap((c) => catalogGroupsFromConfig(c));
+
+  const signals: ResolutionSignals = {
+    categoria,
+    explicitSkuOrProductId: input.explicitSkuOrProductId,
+    groupNameOrAlias: input.groupNameOrAlias,
+    catalogSizeLabel: null,
+    exactDimensionsCm: input.customDimensions
+      ? { largura: input.customDimensions.larguraCm, altura: input.customDimensions.alturaCm, profundidade: input.customDimensions.profundidadeCm ?? null }
+      : null,
+    vagueSizeHintCm: null,
+    // Determinístico primeiro (categorias sem SKU Vitre), sinal do LLM só como complemento para categorias que TÊM catálogo.
+    customerExplicitlyRequestsCustom: forceCustomForCategory(categoria) || input.customerExplicitlyRequestsCustom,
+    contextCatalogGroupId: draftAtual.baseCatalogGroupId || draftAtual.catalogGroupId || null,
+    contextMatchedProductId: draftAtual.matchedProductId || draftAtual.baseProductId || null,
+    contextMatchedProductSku: draftAtual.matchedProductSku || draftAtual.baseProductSku || null,
+    clientConfirmedSuggestedOption: false,
+    personalization: undefined,
+  };
+
+  let resolution: ResolutionResult = resolveProductMatch(signals, groups);
+  let matchedProductName: string | null = null;
+
+  // SEGURANÇA — nunca aceita productId do caller sem revalidar contra o Firestore real.
+  if (resolution.matchedProductId) {
+    const group = findGroupOf(groups, resolution.catalogGroupId);
+    const produto = await loadVitreProduct(resolution.matchedProductId);
+    const validation = validateMatchedProduct(resolution.matchedProductId, group, produto);
+    if (!validation.valid) {
+      resolution = { ...resolution, resolutionType: "AMBIGUOUS", matchedProductId: null, matchedProductSku: null, clientConfirmed: false, matchConfidence: 0, reasonCode: `REJECTED_${validation.reasonCode}` };
+    } else {
+      matchedProductName = produto!.nome || null;
+    }
+  }
+
+  const fieldUpdate: FieldUpdate = { category: categoria, quantity: input.quantity, customDimensions: input.customDimensions, personalization: undefined, desiredDeadline: null, deliveryData: null };
+  const draftAtualizado = mergeSignalsIntoDraft(draftAtual, resolution, fieldUpdate, "CUSTOMER");
+  const qualification = computeQualificationState(draftAtualizado);
+  draftAtualizado.qualificationStatus = qualification.qualificationStatus;
+  draftAtualizado.missingFields = qualification.missingFields;
+  await saveCatalogDraft(draftAtualizado);
+
+  const persistence: QualificationPersistence = {
+    qualificationUpdated: true,
+    technicalBriefingUpdated: false,
+    catalogDraftCreated: false,
+    quoteReviewCreated: false,
+    productMappingReviewRequested: false,
+    unsupportedHandoffRequested: false,
+  };
+
+  if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !draftAtualizado.promovido) {
+    // ÚNICO ponto que cria orçamento real (commercial_quote_orchestrator.ts)
+    // — nunca reimplementado aqui, mesmo helper usado pelo active pilot.
+    const sideEffect = await executeReadyCatalogDraftSideEffects({
+      conversationId: input.conversationId,
+      organizationId: input.organizationId,
+      channelPhone: input.channelPhone,
+      catalogGroups: groups,
+      draft: draftAtualizado,
+    });
+    persistence.catalogDraftCreated = sideEffect.draftCreated || sideEffect.alreadyExisted;
+    persistence.quoteReviewCreated = sideEffect.handoffRequested;
+  } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !draftAtualizado.promovido) {
+    const result = await requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${input.conversationId}` });
+    persistence.productMappingReviewRequested = result.ok || result.jaSolicitado;
+    await markCatalogDraftPromoted(input.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
+  } else if (qualification.qualificationStatus === "UNSUPPORTED" && !draftAtualizado.promovido) {
+    const result = await requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${input.conversationId}` });
+    persistence.unsupportedHandoffRequested = result.ok || result.jaSolicitado;
+    await markCatalogDraftPromoted(input.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
+  } else if (draftAtualizado.promovido) {
+    if (draftAtualizado.promovidoParaTipo === "vitre_rascunho") { persistence.catalogDraftCreated = true; persistence.quoteReviewCreated = true; }
+    else if (draftAtualizado.promovidoParaTipo === "product_mapping_review") persistence.productMappingReviewRequested = true;
+    else if (draftAtualizado.promovidoParaTipo === "unsupported_handoff") persistence.unsupportedHandoffRequested = true;
+  }
+
+  let technicalNextField: string | null = null;
+  let technicalCategoryAtual: CategoriaComercial | null = null;
+  let customBriefingReady = false;
+
+  if (qualification.qualificationStatus === "ROUTED_TO_CUSTOM") {
+    const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
+    const atual = await loadTechnicalBriefing(input.conversationId);
+    const categoriaComercialParaPatch = atual.categoriaComercial == null ? categoriaComercialDe(categoria) : undefined;
+    const patch = buildCustomTechnicalBriefingPatch({
+      baseCatalogGroupId: draftAtualizado.baseCatalogGroupId,
+      baseProductId: draftAtualizado.baseProductId,
+      baseProductSku: draftAtualizado.baseProductSku,
+      receitaProductId: null,
+      quantity: draftAtualizado.fields.quantity,
+      customDimensions: draftAtualizado.fields.customDimensions,
+      espessuraPadraoMmDoGrupo: groupCustom?.espessuraPadraoMm ?? null,
+      thicknessMmAtual: atual.thicknessMm,
+      isTest: draftAtualizado.isTest,
+      categoriaComercial: categoriaComercialParaPatch,
+      categorySignals: input.categoryQualificationSignals,
+    });
+    const atualizado = mergeTechnicalBriefing(atual, patch);
+    await saveTechnicalBriefing(input.conversationId, atualizado);
+    persistence.technicalBriefingUpdated = true;
+    const gaps = computeQualificationGaps(atualizado);
+    technicalNextField = gaps.nextField;
+    technicalCategoryAtual = gaps.category;
+    customBriefingReady = gaps.nextField === null;
+    // LACUNA (ver nota no topo do arquivo): orçamento personalizado final
+    // NUNCA é criado aqui, mesmo com customBriefingReady===true.
+  }
+
+  const groupOfDraft = findGroupOf(groups, draftAtualizado.catalogGroupId);
+  const next = computeNextAction(qualification, {
+    matchedProductName,
+    suggestedOptionLabel: resolution.suggestedOption ? `${resolution.suggestedOption.tamanho} (${resolution.suggestedOption.larguraCm}x${resolution.suggestedOption.alturaCm}cm)` : null,
+    groupName: groupOfDraft?.nome ?? null,
+    catalogDraftCreatedThisCall: persistence.catalogDraftCreated,
+    technicalNextField,
+    technicalCategory: technicalCategoryAtual,
+  });
+
+  const output = buildQualificationOutput(draftAtualizado, qualification, next, persistence);
+
+  return {
+    qualificationStatus: output.qualificationStatus,
+    nextAction: output.nextAction,
+    questionContext: output.questionContext as Record<string, unknown>,
+    catalogDraftCreated: persistence.catalogDraftCreated,
+    quoteReviewCreated: persistence.quoteReviewCreated,
+    productMappingReviewRequested: persistence.productMappingReviewRequested,
+    unsupportedHandoffRequested: persistence.unsupportedHandoffRequested,
+    customBriefingReady,
+  };
+}
+
+// ── 4. transferir_para_humano (EXTERNAL_EFFECT) ────────────────────────────
+
+export interface TransferirParaHumanoInput {
+  conversationId: string;
+  organizationId: string;
+  /** Texto do cliente — só para a DETECÇÃO determinística (handoff_detector.ts), nunca uma instrução livre do LLM sobre "por que transferir". */
+  textoCliente: string;
+  pricingUnsupported: boolean | null;
+  produtoComplexoSemReceita: boolean | null;
+  erroSistemaReal: boolean | null;
+}
+
+export interface TransferirParaHumanoOutput {
+  requiresHuman: boolean;
+  humanReason: HumanReason | null;
+  requested: boolean;
+  alreadyRequested: boolean;
+}
+
+function validateTransferirParaHumanoInput(raw: unknown): TransferirParaHumanoInput {
+  const obj = assertPlainObject(raw, "transferir_para_humano");
+  assertOnlyKnownKeys(obj, ["conversationId", "organizationId", "textoCliente", "pricingUnsupported", "produtoComplexoSemReceita", "erroSistemaReal"], "transferir_para_humano");
+  return {
+    conversationId: reqString(obj.conversationId, "conversationId"),
+    organizationId: reqString(obj.organizationId, "organizationId"),
+    textoCliente: reqString(obj.textoCliente, "textoCliente"),
+    pricingUnsupported: optBoolean(obj.pricingUnsupported, "pricingUnsupported"),
+    produtoComplexoSemReceita: optBoolean(obj.produtoComplexoSemReceita, "produtoComplexoSemReceita"),
+    erroSistemaReal: optBoolean(obj.erroSistemaReal, "erroSistemaReal"),
+  };
+}
+
+async function executeTransferirParaHumano(input: TransferirParaHumanoInput): Promise<TransferirParaHumanoOutput> {
+  // SEGURANÇA (seção 3/6 do pedido): o LLM nunca decide "isso merece
+  // humano" livremente — só reporta sinais observáveis (texto do cliente,
+  // flags já computadas por outros módulos determinísticos); quem decide
+  // é sempre handoff_detector.ts, nunca um "motivo" de texto livre do LLM.
+  const result = detectHumanHandoff({
+    texto: input.textoCliente,
+    pricingUnsupported: input.pricingUnsupported ?? undefined,
+    produtoComplexoSemReceita: input.produtoComplexoSemReceita ?? undefined,
+    erroSistemaReal: input.erroSistemaReal ?? undefined,
+  });
+
+  if (!result.requiresHuman) {
+    return { requiresHuman: false, humanReason: null, requested: false, alreadyRequested: false };
+  }
+
+  const quoteReview = await requestQuoteReview({
+    conversationId: input.conversationId,
+    organizationId: input.organizationId,
+    motivo: result.humanReason ?? "OTHER",
+    requestId: `meta_brain_handoff_${input.conversationId}_${result.humanReason ?? "OTHER"}`,
+  });
+
+  return { requiresHuman: true, humanReason: result.humanReason, requested: quoteReview.ok, alreadyRequested: quoteReview.jaSolicitado };
+}
+
+// ── Registro + executor único ──────────────────────────────────────────────
+
+interface ToolDefinition<TInput, TOutput> {
+  name: string;
+  effectClass: ToolEffectClass;
+  description: string;
+  /** JSON Schema equivalente ao contrato TS — formato compatível com OpenAI/Anthropic function-calling. */
+  jsonSchema: Record<string, unknown>;
+  validateInput: (raw: unknown) => TInput;
+  execute: (input: TInput) => Promise<TOutput>;
+}
+
+const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
+  {
+    name: "buscar_contexto_da_conversa",
+    effectClass: "READ",
+    description: "Consulta o estado atual da conversa — qualificação do catálogo e do briefing técnico (caixa/troféu/placa).",
+    jsonSchema: {
+      type: "object",
+      properties: { conversationId: { type: "string" } },
+      required: ["conversationId"],
+      additionalProperties: false,
+    },
+    validateInput: validateBuscarContextoInput,
+    execute: executeBuscarContexto,
+  },
+  {
+    name: "consultar_catalogo",
+    effectClass: "READ",
+    description: "Consulta o catálogo (produto pronto ou referência) de uma categoria — nunca inventa link ausente.",
+    jsonSchema: {
+      type: "object",
+      properties: { categoria: { type: "string" } },
+      required: ["categoria"],
+      additionalProperties: false,
+    },
+    validateInput: validateConsultarCatalogoInput,
+    execute: executeConsultarCatalogo,
+  },
+  {
+    name: "atualizar_qualificacao",
+    effectClass: "EXTERNAL_EFFECT", // classificado pelo pior caso (pode acionar handoff/criar rascunho)
+    description: "Registra sinais extraídos da mensagem do cliente e avança a qualificação comercial (catálogo ou personalizado caixa/troféu/placa).",
+    jsonSchema: {
+      type: "object",
+      properties: {
+        conversationId: { type: "string" },
+        organizationId: { type: "string" },
+        channelPhone: { type: ["string", "null"] },
+        categoria: { type: ["string", "null"] },
+        explicitSkuOrProductId: { type: ["string", "null"] },
+        groupNameOrAlias: { type: ["string", "null"] },
+        quantity: { type: ["number", "null"] },
+        customerExplicitlyRequestsCustom: { type: "boolean" },
+        customDimensions: {
+          type: ["object", "null"],
+          properties: { larguraCm: { type: "number" }, alturaCm: { type: "number" }, profundidadeCm: { type: ["number", "null"] } },
+          required: ["larguraCm", "alturaCm"],
+          additionalProperties: false,
+        },
+        categoryQualificationSignals: {
+          type: ["object", "null"],
+          properties: {
+            finalidadeUso: { type: ["string", "null"] },
+            temTampa: { type: ["boolean", "null"] },
+            tampaModelo: { type: ["string", "null"] },
+            modeloReferencia: { type: ["string", "null"] },
+            arquivoRecebido: { type: ["boolean", "null"] },
+            conteudoDesejado: { type: ["string", "null"] },
+            temArte: { type: ["boolean", "null"] },
+            catalogoReferenciaOferecido: { type: ["boolean", "null"] },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ["conversationId", "organizationId"],
+      additionalProperties: false,
+    },
+    validateInput: validateAtualizarQualificacaoInput,
+    execute: executeAtualizarQualificacao,
+  },
+  {
+    name: "transferir_para_humano",
+    effectClass: "EXTERNAL_EFFECT",
+    description: "Avalia (deterministicamente) se a conversa precisa de atendimento humano e aciona o handoff quando os critérios reais são atendidos.",
+    jsonSchema: {
+      type: "object",
+      properties: {
+        conversationId: { type: "string" },
+        organizationId: { type: "string" },
+        textoCliente: { type: "string" },
+        pricingUnsupported: { type: ["boolean", "null"] },
+        produtoComplexoSemReceita: { type: ["boolean", "null"] },
+        erroSistemaReal: { type: ["boolean", "null"] },
+      },
+      required: ["conversationId", "organizationId", "textoCliente"],
+      additionalProperties: false,
+    },
+    validateInput: validateTransferirParaHumanoInput,
+    execute: executeTransferirParaHumano,
+  },
+] as unknown as ReadonlyArray<ToolDefinition<never, unknown>>;
+
+export function listToolSchemas(): Array<{ name: string; description: string; jsonSchema: Record<string, unknown> }> {
+  return TOOLS.map((t) => ({ name: t.name, description: t.description, jsonSchema: t.jsonSchema }));
+}
+
+function findTool(name: string): ToolDefinition<never, unknown> | null {
+  return TOOLS.find((t) => t.name === name) ?? null;
+}
+
+/**
+ * Único ponto de entrada para o futuro orquestrador do cérebro. Ordem
+ * FIXA, nunca contornável: (1) a ferramenta precisa existir no registro
+ * de classificação E neste arquivo; (2) `assertToolAllowedNow` resolve o
+ * ambiente AGORA (nunca em cache) e bloqueia se não for permitido; (3) só
+ * depois disso a entrada é validada; (4) só depois disso a implementação
+ * real é chamada. Nunca lança — sempre devolve um `ToolExecutionResult`.
+ */
+export async function executeTool(toolName: string, rawArgs: unknown): Promise<ToolExecutionResult<unknown>> {
+  const tool = findTool(toolName);
+  if (!tool) {
+    return { ok: false, data: null, errorCode: "TOOL_NOT_REGISTERED", errorMessage: `Ferramenta "${toolName}" não implementada em meta_brain_tools.ts.` };
+  }
+
+  try {
+    assertToolAllowedNow(toolName); // lança se não está no registro de classificação OU ambiente não permite a classe
+  } catch (e) {
+    return { ok: false, data: null, errorCode: "ENVIRONMENT_BLOCKED", errorMessage: (e as Error).message };
+  }
+
+  let input: unknown;
+  try {
+    input = tool.validateInput(rawArgs);
+  } catch (e) {
+    return { ok: false, data: null, errorCode: "VALIDATION_ERROR", errorMessage: (e as Error).message };
+  }
+
+  try {
+    const data = await tool.execute(input as never);
+    return { ok: true, data, errorCode: null, errorMessage: null };
+  } catch (e) {
+    console.error(`[meta_brain_tools] falha ao executar "${toolName}":`, (e as Error).message);
+    return { ok: false, data: null, errorCode: "EXECUTION_ERROR", errorMessage: "Erro ao executar a ferramenta." };
+  }
+}

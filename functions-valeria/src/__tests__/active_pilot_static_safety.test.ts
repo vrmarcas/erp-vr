@@ -114,9 +114,9 @@ describe("Piloto ativo — side effect comercial real (Fase E.2.35)", () => {
     expect(runner).toMatch(/executeReadyCatalogDraftSideEffects/);
   });
 
-  test("commercial_quote_orchestrator.ts reusa os helpers de catalog_tools.ts — nunca duplica loadVitreProduct/findGroupOf/resolveClienteNome", () => {
+  test("commercial_quote_orchestrator.ts reusa os helpers de catalog_tools_helpers.ts (extraído de catalog_tools.ts na Fase 3.1B, mesma implementação) — nunca duplica loadVitreProduct/findGroupOf/resolveClienteNome", () => {
     const orchestrator = src("commercial_quote_orchestrator.ts");
-    expect(orchestrator).toMatch(/from\s+["']\.\/catalog_tools["']/);
+    expect(orchestrator).toMatch(/from\s+["']\.\/catalog_tools_helpers["']/);
     expect(orchestrator).not.toMatch(/async function loadVitreProduct|function findGroupOf|async function resolveClienteNome/);
   });
 });

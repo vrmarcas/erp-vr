@@ -29,7 +29,7 @@ import type { CatalogGroup } from "./product_resolution";
 import { validateMatchedProduct } from "./qualification_engine";
 import { createVitreDraftIfNotExists, type CreateVitreDraftResult } from "./vitre_draft_writer";
 import { requestQuoteReview } from "./human_handoff";
-import { loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools";
+import { loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
 
 export interface CommercialSideEffectInput {
   conversationId: string;

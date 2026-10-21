@@ -34,7 +34,7 @@ import { pipeline } from "./pipeline";
 import { ok, err } from "./response";
 import { getActiveCatalogConfig, getAllActiveCatalogConfigs, catalogGroupsFromConfig, CatalogConfig } from "./catalog";
 import { getActiveCatalogComercialConfig } from "./catalog_comercial";
-import { isCatalogSendable } from "./catalog_validity";
+import { buildCatalogAvailabilityPayload, loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
 import { computeQualificationGaps } from "./technical_briefing";
 import type { CategoriaComercial } from "./technical_briefing";
 import {
@@ -54,16 +54,12 @@ import { createVitreDraftIfNotExists, deriveIsTest } from "./vitre_draft_writer"
 import { requestQuoteReview } from "./human_handoff";
 import { loadTechnicalBriefing, saveTechnicalBriefing, mergeTechnicalBriefing } from "./technical_briefing_store";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
-import { fsRead } from "./kv_store";
-import { encontrarPorTelefone } from "./telefone";
-import type { Cliente } from "./types";
 import { valeriaV2EnabledForPhone } from "./feature_flags";
 import { parseUpdateQualificationBody } from "./qualification_body_parser";
 import { FieldParseError } from "./http_field_parsers";
 
 if (!admin.apps.length) admin.initializeApp();
 
-const VITRE_COL = "vitre_produtos";
 const SECRET_NAMES = ["VALERIA_BEARER_SECRET", "VALERIA_BEARER_SECRET_PREV"];
 const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES, timeoutSeconds: 30, memory: "256MB" });
 
@@ -109,54 +105,15 @@ function categoriaComercialDe(categoria: string | null): CategoriaComercial {
   return "caixa";
 }
 
-/** Exportada na Fase E.2.35 (antes privada) — reusada por commercial_quote_orchestrator.ts, mesma implementação, nenhuma mudança de comportamento. */
-export async function loadVitreProduct(productId: string): Promise<V2EligibilityProductInput | null> {
-  const snap = await admin.firestore().collection(VITRE_COL).doc(productId).get();
-  if (!snap.exists) return null;
-  return { id: snap.id, ...(snap.data() as Omit<V2EligibilityProductInput, "id">) };
-}
-
-/** Exportada na Fase E.2.35 (antes privada) — reusada por commercial_quote_orchestrator.ts, mesma implementação, nenhuma mudança de comportamento. */
-export function findGroupOf(groups: CatalogGroup[], catalogGroupId: string | null): CatalogGroup | null {
-  if (!catalogGroupId) return null;
-  return groups.find((g) => g.catalogGroupId === catalogGroupId) || null;
-}
-
 /**
- * Decide o que `valeriaGetCatalog` pode expor sobre disponibilidade de
- * envio — função PURA (relógio sempre injetado, nunca `new Date()` aqui
- * dentro), reusa `isCatalogSendable` (catalog_validity.ts) sem reimplementar
- * a regra. `catalogKnown` = o documento existe e está `ativo` (o backend já
- * pode reconhecer/qualificar o modelo); `sendable` = pode ser apresentado
- * como catálogo vigente ao cliente. Decisão mais segura (seção 6, Fase
- * E.1 checkpoint): quando `sendable===false`, `urlCatalogo` NUNCA é
- * devolvido, mesmo que esteja preenchido no documento — o LLM nunca recebe
- * uma URL de catálogo vencido para decidir sozinho se pode mandar.
+ * Fase 3.1B — as 4 funções abaixo foram REALOCADAS para
+ * `catalog_tools_helpers.ts` (sem nenhuma mudança de implementação) para
+ * que o cérebro Meta possa importá-las sem arrastar `./pipeline` (CORS/
+ * Bearer auth do Chatvolt) transitivamente — ver comentário no topo de
+ * `catalog_tools_helpers.ts`. Re-exportadas aqui para que nenhum import
+ * existente (`commercial_quote_orchestrator.ts`, testes) precise mudar.
  */
-export function buildCatalogAvailabilityPayload(
-  config: Pick<CatalogConfig, "ativo" | "urlCatalogo" | "validUntil">,
-  now: Date
-): { catalogKnown: boolean; sendable: boolean; urlCatalogo: string | null; validUntil: string | null } {
-  const sendable = isCatalogSendable({ ativo: config.ativo, urlCatalogo: config.urlCatalogo, validUntil: config.validUntil }, now);
-  return {
-    catalogKnown: true,
-    sendable,
-    urlCatalogo: sendable ? config.urlCatalogo : null,
-    validUntil: config.validUntil,
-  };
-}
-
-/** Exportada na Fase E.2.35 (antes privada) — reusada por commercial_quote_orchestrator.ts, mesma implementação, nenhuma mudança de comportamento. */
-export async function resolveClienteNome(channelPhone: string | null | undefined): Promise<string> {
-  if (!channelPhone) return "Cliente WhatsApp";
-  try {
-    const clientes = await fsRead<Cliente[]>("clientes");
-    const cliente = clientes ? encontrarPorTelefone(channelPhone, clientes, (c) => c.tel) : null;
-    return cliente?.nome || "Cliente WhatsApp";
-  } catch {
-    return "Cliente WhatsApp";
-  }
-}
+export { loadVitreProduct, findGroupOf, buildCatalogAvailabilityPayload, resolveClienteNome };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. VALERIA_GET_CATALOG — seção 10 do plano.

@@ -9,7 +9,7 @@
  * deliberada do fluxo real: só marca `promovido` quando o handoff
  * REALMENTE teve sucesso.
  */
-jest.mock("../catalog_tools", () => ({
+jest.mock("../catalog_tools_helpers", () => ({
   loadVitreProduct: jest.fn(),
   findGroupOf: jest.fn(),
   resolveClienteNome: jest.fn(async () => "Cliente WhatsApp"),
@@ -25,7 +25,7 @@ jest.mock("../catalog_draft", () => ({
   markCatalogDraftPromoted: jest.fn(async () => undefined),
 }));
 
-import { loadVitreProduct, findGroupOf } from "../catalog_tools";
+import { loadVitreProduct, findGroupOf } from "../catalog_tools_helpers";
 import { createVitreDraftIfNotExists } from "../vitre_draft_writer";
 import { requestQuoteReview } from "../human_handoff";
 import { markCatalogDraftPromoted } from "../catalog_draft";

@@ -53,6 +53,11 @@ export const COMMERCIAL_TOOLS_REGISTRY: readonly ToolClassificationEntry[] = [
   { tool: "saveTechnicalBriefing (merge)", file: "technical_briefing_store.ts", effectClass: "WRITE", description: "Grava o estado de qualificação no Firestore do projeto ativo." },
   { tool: "executeReadyCatalogDraftSideEffects", file: "commercial_quote_orchestrator.ts", effectClass: "EXTERNAL_EFFECT", description: "Cria rascunho Vitre (WRITE) E aciona handoff via requestQuoteReview (EXTERNAL_EFFECT) — classificado pelo pior caso." },
   { tool: "requestQuoteReview", file: "human_handoff.ts", effectClass: "EXTERNAL_EFFECT", description: "Aciona handoff humano — produção real via HTTP, ou simulado em homologação (commercial_effects_gateway.ts)." },
+  // Fase 3.1B — ferramentas nativas do cérebro (meta_brain_tools.ts), expostas ao tool-calling do LLM.
+  { tool: "buscar_contexto_da_conversa", file: "meta_brain_tools.ts", effectClass: "READ", description: "Lê o estado de qualificação (catálogo + briefing técnico) da conversa." },
+  { tool: "consultar_catalogo", file: "meta_brain_tools.ts", effectClass: "READ", description: "Consulta catálogo de produto pronto ou de referência — nunca inventa link ausente." },
+  { tool: "atualizar_qualificacao", file: "meta_brain_tools.ts", effectClass: "EXTERNAL_EFFECT", description: "Orquestra resolveProductMatch/validateMatchedProduct/computeQualificationGaps + aciona rascunho/handoff quando pronto — classificado pelo pior caso." },
+  { tool: "transferir_para_humano", file: "meta_brain_tools.ts", effectClass: "EXTERNAL_EFFECT", description: "Avalia handoff via handoff_detector.ts (nunca por decisão livre do LLM) e aciona requestQuoteReview quando legítimo." },
 ] as const;
 
 /** Política por ambiente — PURE/READ sempre liberados; WRITE liberado só dentro do próprio projeto (garantido por environment_guard já ter resolvido um ambiente válido); EXTERNAL_EFFECT sempre precisa passar pelo gateway (nunca liberado "diretamente", mesmo em produção — é sempre redirecionado). */
