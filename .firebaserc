@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "erp-vrmarcas"
+    "default": "erp-vrmarcas",
+    "homolog": "erp-vrmarcas-homolog"
   }
 }
