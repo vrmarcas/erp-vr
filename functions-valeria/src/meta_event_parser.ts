@@ -199,6 +199,24 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
         continue;
       }
       const field = (change as Record<string, unknown>).field;
+
+      // Campos de Coexistence (smb_message_echoes — mensagem enviada manualmente
+      // pelo app WhatsApp Business; smb_app_state_sync — sincronização de
+      // histórico/contatos) — Fase 2B, item A das lacunas da Fase 2. A
+      // documentação oficial consultada na Fase 1 só descreveu esses webhooks
+      // de forma resumida/não verbatim (ver relatório da auditoria), sem
+      // especificação suficiente para interpretar o payload com segurança.
+      // Decisão deliberada: reconhecer o campo PELO NOME (para nunca cair no
+      // genérico "CHANGE_FIELD_NAO_SUPORTADO" sem rastro), mas NUNCA tratá-lo
+      // como mensagem processável nem gerar qualquer resposta automática —
+      // ver meta_webhook.ts, que nunca encaminha um evento deste tipo ao
+      // "cérebro". Revisar quando a Coexistence for avaliada (Fase 5) e a
+      // especificação completa estiver confirmada com a Meta/suporte.
+      if (field === "smb_message_echoes" || field === "smb_app_state_sync") {
+        events.push({ kind: "unsupported", reason: `COEXISTENCE_NAO_IMPLEMENTADO:${String(field)}`, raw: change });
+        continue;
+      }
+
       const value = (change as Record<string, unknown>).value as Record<string, unknown> | undefined;
       if (field !== "messages" || !value || typeof value !== "object") {
         events.push({ kind: "unsupported", reason: `CHANGE_FIELD_NAO_SUPORTADO:${String(field)}`, raw: change });

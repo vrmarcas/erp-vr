@@ -32,7 +32,7 @@ type FnRequest = functions.https.Request;
 import { verifyMetaSignature, verifySubscriptionChallenge } from "./meta_signature";
 import { parseMetaWebhookPayload } from "./meta_event_parser";
 import { isMetaChannelActive, isMetaAutoSendEnabled, metaEligibilityForEvent } from "./meta_config";
-import { reserveInboundEvent } from "./meta_idempotency";
+import { reserveInboundEvent, releaseInboundEventReservation } from "./meta_idempotency";
 import {
   persistInboundHomolog,
   persistStatusHomolog,
@@ -168,16 +168,16 @@ export async function handleMetaWebhookPost(req: FnRequest, res: FnResponse): Pr
     try {
       await processEvent(evt);
     } catch (e) {
-      // Erro real de I/O (ex.: Firestore indisponível) — deixa a Meta
-      // reenviar depois (resposta 500 abaixo); o dedupe acima já reservou a
-      // chave, então um eventual reenvio desta MESMA chave seria tratado
-      // como duplicado — por isso, em caso de falha de processamento,
-      // marcamos para responder erro SEM ter reservado de forma definitiva
-      // uma chave que falhou. Nesta fase, a chave já reservada permanece
-      // (comportamento conservador: preferimos nunca reprocessar um evento
-      // duas vezes a arriscar duplicidade; falhas de processamento ficam
-      // visíveis em log para investigação manual).
-      console.error("[meta_webhook] falha ao processar evento:", (e as Error).message);
+      // Erro real de I/O (ex.: Firestore indisponível no meio do
+      // processamento) — libera a reserva (Fase 2B, achado da auditoria da
+      // seção 7: sem isso, o retry que a Meta faz ao receber nosso 500
+      // reenviaria o MESMO evento, que seria descartado como "duplicado"
+      // sem nunca ter sido processado de verdade — um sucesso enganoso na
+      // prática, mesmo respondendo 500 desta vez). Só um evento que
+      // termina de processar COM SUCESSO fica permanentemente marcado
+      // como dedupe.
+      await releaseInboundEventReservation(dedupeKey);
+      console.error("[meta_webhook] falha ao processar evento (reserva liberada para retry):", (e as Error).message);
       hadPersistenceFailure = true;
     }
   }

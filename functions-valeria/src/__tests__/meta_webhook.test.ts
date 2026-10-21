@@ -3,14 +3,16 @@
  * (GET challenge + POST eventos), ponta a ponta através dos módulos reais
  * (meta_signature → meta_config → meta_event_parser → meta_idempotency →
  * meta_conversation_adapter → meta_brain_interface → meta_message_sender),
- * só com firebase-admin (Firestore) e `fetch` mockados — TESTADO COM MOCK,
- * nunca contra a API real da Meta nem contra o Emulator Suite (Firestore
- * emulator indisponível neste ambiente por falta de Java — ver relatório,
- * seção R).
+ * só com firebase-admin (Firestore) e `fetch` mockados — TESTADO COM MOCK.
+ * A mesma cobertura de idempotência/concorrência/persistência também roda
+ * contra o Firestore Emulator REAL em `meta_firestore_emulator.test.ts`
+ * (Fase 2B — Java instalado via Homebrew, sem alterar configuração global
+ * do macOS; ver relatório da Fase 2B, seção E/F).
  *
  * Cobre os cenários de ponta a ponta do checklist: 1-6 (challenge/assinatura/
  * corpo malformado), 14 (duplicado), 17 (não autorizado), 18 (canal
- * desabilitado), 25 (modo humano).
+ * desabilitado), 25 (modo humano), e (Fase 2B) a correção de "falha de
+ * processamento nunca descarta permanentemente o evento".
  */
 import * as crypto from "crypto";
 
@@ -23,11 +25,17 @@ function colStore(name: string): FakeDocStore {
   return _cols[name];
 }
 
+let forceNextSubcollectionSetFailure = false;
+
 function makeFakeSubcollection(parentCol: string, parentId: string, subName: string) {
   const key = `${parentCol}/${parentId}/${subName}`;
   return {
     doc: (id: string) => ({
       set: jest.fn(async (data: unknown) => {
+        if (forceNextSubcollectionSetFailure) {
+          forceNextSubcollectionSetFailure = false;
+          throw new Error("FIRESTORE_INDISPONIVEL_SIMULADO");
+        }
         colStore(key)[id] = data as Record<string, unknown>;
       }),
       get: jest.fn(async () => ({ exists: !!colStore(key)[id], data: () => colStore(key)[id] })),
@@ -50,6 +58,9 @@ jest.mock("firebase-admin", () => ({
             const store = colStore(name);
             if (store[id] !== undefined) throw new Error("ALREADY_EXISTS");
             store[id] = data as Record<string, unknown>;
+          }),
+          delete: jest.fn(async () => {
+            delete colStore(name)[id];
           }),
           collection: (subName: string) => makeFakeSubcollection(name, id, subName),
         }),
@@ -264,6 +275,30 @@ describe("POST — modo humano bloqueia resposta automática — cenário 25", (
     );
 
     expect((global as unknown as { fetch: jest.Mock }).fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST — falha de I/O durante o processamento NUNCA descarta o evento permanentemente (Fase 2B, achado da auditoria da seção 7)", () => {
+  test("1ª entrega falha (Firestore indisponível simulado) → 500 e reserva liberada; reenvio da MESMA mensagem (mesmo wamid) é reprocessado com sucesso, não descartado como duplicado", async () => {
+    setMetaConfig({ provider: "homolog", autoSendEnabled: false, authorizedPhoneNumberIds: ["1"], authorizedTestNumbers: ["556299990006"] });
+    const payload = wrap({ metadata: { phone_number_id: "1" }, messages: [{ id: "wamid.FAILRETRY1", from: "556299990006", timestamp: "1700000008", type: "text", text: { body: "oi" } }] });
+
+    forceNextSubcollectionSetFailure = true;
+    const res1 = fakeRes();
+    await handleMetaWebhookPost(fakePostReq(payload), res1 as never);
+    expect(res1.statusCode).toBe(500); // nunca um 200 enganoso quando a persistência falhou de verdade
+
+    // a mensagem NÃO foi persistida na 1ª tentativa
+    const msgsAfterFail = colStore("valeria_meta_homolog_conversas/1__556299990006/mensagens");
+    expect(msgsAfterFail["wamid.FAILRETRY1"]).toBeUndefined();
+
+    // reenvio da Meta (mesmo payload, mesmo wamid) — desta vez sem falha simulada
+    const res2 = fakeRes();
+    await handleMetaWebhookPost(fakePostReq(payload), res2 as never);
+    expect(res2.statusCode).toBe(200);
+
+    const msgsAfterRetry = colStore("valeria_meta_homolog_conversas/1__556299990006/mensagens");
+    expect(msgsAfterRetry["wamid.FAILRETRY1"]).toBeDefined(); // reprocessado de verdade, não descartado como duplicado
   });
 });
 

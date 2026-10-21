@@ -52,6 +52,27 @@ export async function reserveInboundEvent(dedupeKey: string, meta: { kind: strin
   }
 }
 
+/**
+ * Libera a reserva de um evento que falhou DURANTE o processamento (depois
+ * de reservado, antes de concluído com sucesso) — Fase 2B, achado da
+ * auditoria da seção 7: sem isto, uma falha de I/O depois da reserva
+ * (ex.: Firestore indisponível no meio do processamento) faria o webhook
+ * responder 500 (pedindo retry da Meta, corretamente) mas o PRÓPRIO
+ * retry da Meta reenviaria o MESMO evento (mesmo `dedupeKey`), que seria
+ * then descartado como "duplicado" — nunca reprocessado de verdade.
+ * Chamar esta função garante que só um evento que terminou de processar
+ * COM SUCESSO fica permanentemente marcado como dedupe — nunca um que
+ * falhou no meio do caminho.
+ */
+export async function releaseInboundEventReservation(dedupeKey: string): Promise<void> {
+  await admin
+    .firestore()
+    .collection(EVENTS_COL)
+    .doc(sanitizeDocId(dedupeKey))
+    .delete()
+    .catch(() => undefined); // liberar é best-effort — se falhar, o pior caso é um evento não reprocessado (mesmo comportamento de antes desta correção), nunca um crash novo.
+}
+
 function sanitizeDocId(key: string): string {
   // Ids de documento Firestore não podem conter "/" nem ficar vazios.
   const cleaned = key.replace(/\//g, "_");

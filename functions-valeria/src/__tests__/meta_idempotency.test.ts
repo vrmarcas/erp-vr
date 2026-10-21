@@ -36,6 +36,10 @@ jest.mock("firebase-admin", () => ({
           const c = ensureCol(col);
           c[id] = opts?.merge ? { ...(c[id] as object ?? {}), ...(data as object) } : data;
         }),
+        delete: jest.fn(async () => {
+          const c = ensureCol(col);
+          delete c[id];
+        }),
       }),
     }),
   }),
@@ -43,6 +47,7 @@ jest.mock("firebase-admin", () => ({
 
 import {
   reserveInboundEvent,
+  releaseInboundEventReservation,
   reserveOutboundSend,
   markOutboundSent,
   markOutboundFailed,
@@ -60,6 +65,14 @@ describe("reserveInboundEvent — dedupe de evento recebido", () => {
     const second = await reserveInboundEvent("wamid.DUP1", { kind: "inbound_message", phoneNumberId: "123" });
     expect(second.reserved).toBe(false);
     if (!second.reserved) expect(second.reason).toBe("DUPLICATE_EVENT");
+  });
+
+  test("releaseInboundEventReservation libera a chave — um evento liberado pode ser reservado de novo (retry seguro após falha de processamento, achado da Fase 2B)", async () => {
+    const first = await reserveInboundEvent("wamid.RELEASE1", { kind: "inbound_message", phoneNumberId: "123" });
+    expect(first.reserved).toBe(true);
+    await releaseInboundEventReservation("wamid.RELEASE1");
+    const second = await reserveInboundEvent("wamid.RELEASE1", { kind: "inbound_message", phoneNumberId: "123" });
+    expect(second.reserved).toBe(true); // reprocessado, não tratado como duplicado
   });
 
   test("dois eventos idênticos simultâneos (race condition) — só um reserva, o outro é tratado como duplicado — cenário 15", async () => {

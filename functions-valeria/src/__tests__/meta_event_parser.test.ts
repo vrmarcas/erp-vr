@@ -36,6 +36,22 @@ describe("parseMetaWebhookPayload — corpos malformados", () => {
     expect(events[0].kind).toBe("unsupported");
   });
 
+  test("smb_message_echoes (Coexistence — mensagem enviada manualmente pelo app) → unsupported rotulado explicitamente, nunca processado como mensagem — Fase 2B, lacuna A", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [{ id: "waba_123", changes: [{ field: "smb_message_echoes", value: { messages: [{ id: "echo1" }] } }] }],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].kind).toBe("unsupported");
+    expect((events[0] as { reason: string }).reason).toBe("COEXISTENCE_NAO_IMPLEMENTADO:smb_message_echoes");
+  });
+
+  test("smb_app_state_sync (Coexistence — sincronização de histórico) → unsupported rotulado explicitamente", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [{ id: "waba_123", changes: [{ field: "smb_app_state_sync", value: {} }] }],
+    });
+    expect((events[0] as { reason: string }).reason).toBe("COEXISTENCE_NAO_IMPLEMENTADO:smb_app_state_sync");
+  });
+
   test("change com field != 'messages' → unsupported, não processado como mensagem", () => {
     const events = parseMetaWebhookPayload({
       entry: [{ id: "waba_123", changes: [{ field: "account_update", value: { foo: 1 } }] }],
