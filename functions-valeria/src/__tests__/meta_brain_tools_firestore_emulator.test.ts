@@ -138,8 +138,21 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
       expect(result.data.requiresHuman).toBe(true);
       expect(fetchSpy).not.toHaveBeenCalled();
 
-      const doc = await admin.firestore().collection("valeria_meta_homolog_simulated_effects").doc(`meta_brain_handoff_${context.conversationId}_CUSTOMER_REQUEST`).get();
+      // FASE 3.6B — o requestId/conversationId enviado ao gateway agora usa
+      // o atendimentoId REAL resolvido pela ponte de identidade (nunca o
+      // conversationId cru da Meta — ver meta_identity_bridge.ts).
+      const { atendimentoIdForMeta } = require("../meta_identity_bridge");
+      const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+      const doc = await admin.firestore().collection("valeria_meta_homolog_simulated_effects").doc(`meta_brain_handoff_${atendimentoId}_CUSTOMER_REQUEST`).get();
       expect(doc.exists).toBe(true);
+      expect(doc.data()?.conversationId).toBe(atendimentoId);
+
+      // A ponte também deve ter criado (idempotentemente) o atendimento REAL
+      // correspondente, na MESMA coleção `atendimentos` do resto do ERP.
+      const atdDoc = await admin.firestore().collection("atendimentos").doc(atendimentoId).get();
+      expect(atdDoc.exists).toBe(true);
+      expect(atdDoc.data()?.providerConversationId).toBe(context.conversationId);
+      expect(atdDoc.data()?.channel).toBe("whatsapp_meta");
     } finally {
       (global as unknown as { fetch: unknown }).fetch = originalFetch;
     }

@@ -62,6 +62,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
+import { resolveAtendimentoIdForHandoff, type HandoffIdentityResolution } from "./meta_identity_bridge";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
 
@@ -364,6 +365,14 @@ export interface AtualizarQualificacaoDeps {
   saveTechnicalBriefing: (conversationId: string, b: TechnicalBriefing) => Promise<void>;
   executeReadyCatalogDraftSideEffects: (input: CommercialSideEffectInput) => Promise<CommercialSideEffectResult>;
   requestQuoteReview: (input: RequestQuoteReviewInput) => Promise<RequestQuoteReviewResult>;
+  /**
+   * FASE 3.6B — resolve o `atendimentoId` REAL (nunca o `conversationId`
+   * da Meta) antes de qualquer chamada de `requestQuoteReview` para
+   * REQUEST_PRODUCT_MAPPING_REVIEW/UNSUPPORTED_PRODUCT. Sem isso,
+   * `atdSolicitarHumanoValeria` receberia um identificador que nunca
+   * corresponde a um documento real (ver meta_identity_bridge.ts).
+   */
+  resolveHandoffIdentity: (context: TrustedExecutionContext) => Promise<HandoffIdentityResolution>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -374,6 +383,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   saveTechnicalBriefing,
   executeReadyCatalogDraftSideEffects,
   requestQuoteReview,
+  resolveHandoffIdentity: resolveAtendimentoIdForHandoff,
 };
 
 export async function executeAtualizarQualificacao(
@@ -456,12 +466,24 @@ export async function executeAtualizarQualificacao(
     persistence.catalogDraftCreated = sideEffect.draftCreated || sideEffect.alreadyExisted;
     persistence.quoteReviewCreated = sideEffect.handoffRequested;
   } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !draftAtualizado.promovido) {
-    const result = await deps.requestQuoteReview({ conversationId: context.conversationId, organizationId: context.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${context.conversationId}` });
-    persistence.productMappingReviewRequested = result.ok || result.jaSolicitado;
+    // FASE 3.6B — nunca envia context.conversationId (Meta) direto para
+    // atdSolicitarHumanoValeria: resolve primeiro o atendimentoId real.
+    const identity = await deps.resolveHandoffIdentity(context);
+    if (identity.ok) {
+      const result = await deps.requestQuoteReview({ conversationId: identity.atendimentoId, organizationId: identity.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${identity.atendimentoId}` });
+      persistence.productMappingReviewRequested = result.ok || result.jaSolicitado;
+    } else {
+      console.warn(`[meta_brain_tools] handoff PRODUCT_MAPPING_REQUIRED bloqueado — identidade não resolvida (${identity.reason}).`);
+    }
     await deps.markCatalogDraftPromoted(context.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
   } else if (qualification.qualificationStatus === "UNSUPPORTED" && !draftAtualizado.promovido) {
-    const result = await deps.requestQuoteReview({ conversationId: context.conversationId, organizationId: context.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${context.conversationId}` });
-    persistence.unsupportedHandoffRequested = result.ok || result.jaSolicitado;
+    const identity = await deps.resolveHandoffIdentity(context);
+    if (identity.ok) {
+      const result = await deps.requestQuoteReview({ conversationId: identity.atendimentoId, organizationId: identity.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${identity.atendimentoId}` });
+      persistence.unsupportedHandoffRequested = result.ok || result.jaSolicitado;
+    } else {
+      console.warn(`[meta_brain_tools] handoff UNSUPPORTED_PRODUCT bloqueado — identidade não resolvida (${identity.reason}).`);
+    }
     await deps.markCatalogDraftPromoted(context.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
   } else if (draftAtualizado.promovido) {
     if (draftAtualizado.promovidoParaTipo === "vitre_rascunho") { persistence.catalogDraftCreated = true; persistence.quoteReviewCreated = true; }
@@ -540,6 +562,8 @@ export interface TransferirParaHumanoOutput {
   humanReason: HumanReason | null;
   requested: boolean;
   alreadyRequested: boolean;
+  /** FASE 3.6B — true quando o handoff era necessário mas não pôde ser solicitado por falta de identidade resolvida (ambiente indeterminado/contexto inválido) — nunca confundir com `requested:false` por o cliente não precisar de humano. */
+  handoffIdentityUnresolved: boolean;
 }
 
 function validateTransferirParaHumanoInput(raw: unknown): TransferirParaHumanoInput {
@@ -556,9 +580,11 @@ function validateTransferirParaHumanoInput(raw: unknown): TransferirParaHumanoIn
 /** FASE 3.4 — mesmo padrão de injeção de `AtualizarQualificacaoDeps` acima, aplicado à única chamada de efeito desta ferramenta. */
 export interface TransferirParaHumanoDeps {
   requestQuoteReview: (input: RequestQuoteReviewInput) => Promise<RequestQuoteReviewResult>;
+  /** FASE 3.6B — ver nota equivalente em AtualizarQualificacaoDeps. */
+  resolveHandoffIdentity: (context: TrustedExecutionContext) => Promise<HandoffIdentityResolution>;
 }
 
-export const REAL_TRANSFERIR_PARA_HUMANO_DEPS: TransferirParaHumanoDeps = { requestQuoteReview };
+export const REAL_TRANSFERIR_PARA_HUMANO_DEPS: TransferirParaHumanoDeps = { requestQuoteReview, resolveHandoffIdentity: resolveAtendimentoIdForHandoff };
 
 export async function executeTransferirParaHumano(
   input: TransferirParaHumanoInput,
@@ -577,17 +603,26 @@ export async function executeTransferirParaHumano(
   });
 
   if (!result.requiresHuman) {
-    return { requiresHuman: false, humanReason: null, requested: false, alreadyRequested: false };
+    return { requiresHuman: false, humanReason: null, requested: false, alreadyRequested: false, handoffIdentityUnresolved: false };
+  }
+
+  // FASE 3.6B — nunca envia context.conversationId (Meta) direto para
+  // atdSolicitarHumanoValeria: resolve primeiro o atendimentoId real
+  // (idempotente — garante, se preciso, que o atendimento real existe).
+  const identity = await deps.resolveHandoffIdentity(context);
+  if (!identity.ok) {
+    console.warn(`[meta_brain_tools] handoff humano bloqueado — identidade não resolvida (${identity.reason}).`);
+    return { requiresHuman: true, humanReason: result.humanReason, requested: false, alreadyRequested: false, handoffIdentityUnresolved: true };
   }
 
   const quoteReview = await deps.requestQuoteReview({
-    conversationId: context.conversationId,
-    organizationId: context.organizationId,
+    conversationId: identity.atendimentoId,
+    organizationId: identity.organizationId,
     motivo: result.humanReason ?? "OTHER",
-    requestId: `meta_brain_handoff_${context.conversationId}_${result.humanReason ?? "OTHER"}`,
+    requestId: `meta_brain_handoff_${identity.atendimentoId}_${result.humanReason ?? "OTHER"}`,
   });
 
-  return { requiresHuman: true, humanReason: result.humanReason, requested: quoteReview.ok, alreadyRequested: quoteReview.jaSolicitado };
+  return { requiresHuman: true, humanReason: result.humanReason, requested: quoteReview.ok, alreadyRequested: quoteReview.jaSolicitado, handoffIdentityUnresolved: false };
 }
 
 // ── Registro + executor único ──────────────────────────────────────────────

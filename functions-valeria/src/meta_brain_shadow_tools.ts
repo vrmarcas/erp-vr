@@ -37,7 +37,7 @@
 import { executeTool, validateToolInputForShadow, executeAtualizarQualificacao, executeTransferirParaHumano, type ToolErrorCode, type AtualizarQualificacaoInput, type TransferirParaHumanoInput } from "./meta_brain_tools";
 import { findToolClassification, type ToolEffectClass } from "./commercial_tools_classification";
 import { loadCatalogDraftShadow, saveCatalogDraftShadow, markCatalogDraftPromotedShadow, loadTechnicalBriefingShadow, saveTechnicalBriefingShadow } from "./meta_brain_shadow_commercial_state";
-import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow } from "./meta_brain_shadow_commercial_effects";
+import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow, describeAtendimentoIdentityForShadow } from "./meta_brain_shadow_commercial_effects";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 
 export type ShadowToolErrorCode = ToolErrorCode | "VALIDATION_ERROR";
@@ -68,10 +68,11 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   saveTechnicalBriefing: saveTechnicalBriefingShadow,
   executeReadyCatalogDraftSideEffects: describeReadyCatalogDraftEffectsForShadow,
   requestQuoteReview: describeQuoteReviewForShadow,
+  resolveHandoffIdentity: describeAtendimentoIdentityForShadow,
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */
-export const __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS = { requestQuoteReview: describeQuoteReviewForShadow };
+export const __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS = { requestQuoteReview: describeQuoteReviewForShadow, resolveHandoffIdentity: describeAtendimentoIdentityForShadow };
 
 /**
  * Registro explícito de quais ferramentas WRITE/EXTERNAL_EFFECT têm um

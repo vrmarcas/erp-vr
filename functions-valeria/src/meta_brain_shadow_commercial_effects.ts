@@ -64,3 +64,16 @@ export async function describeQuoteReviewForShadow(input: RequestQuoteReviewInpu
   void input;
   return { ok: true, jaSolicitado: false, simulated: true };
 }
+
+/**
+ * Drop-in sombra para `resolveAtendimentoIdForHandoff` (meta_identity_bridge.ts,
+ * Fase 3.6B) — NUNCA toca `meta_identity_bridges`/`atendimentos` de
+ * verdade (nem a coleção isolada de homologação de
+ * `meta_conversation_adapter.ts`): devolve um identificador sintético
+ * determinístico, só para que o caminho sombra de
+ * `atualizar_qualificacao`/`transferir_para_humano` continue exercitável
+ * sem nenhum efeito real — igual ao resto do modo sombra.
+ */
+export async function describeAtendimentoIdentityForShadow(context: { conversationId: string; organizationId: string }): Promise<{ ok: true; atendimentoId: string; organizationId: string }> {
+  return { ok: true, atendimentoId: `shadow_${context.conversationId}`, organizationId: context.organizationId };
+}

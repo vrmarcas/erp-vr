@@ -1,0 +1,395 @@
+/**
+ * meta_identity_bridge.ts — Fase 3.6B (2026-10-21).
+ *
+ * PROBLEMA ORIGINAL (achado da auditoria da Fase 3.6A, confirmado por
+ * leitura direta de `functions/src/atendimentos.ts::solicitarHumanoCore`):
+ * o canal Meta identifica uma conversa como `${phoneNumberId}__${from}`
+ * (`meta_brain_execution_context.ts::conversationIdFor`), mas
+ * `atdSolicitarHumanoValeria` usa o `conversationId` recebido DIRETO como
+ * doc-id de `atendimentos` (`db.collection("atendimentos").doc(atendimentoId)`,
+ * sem nenhuma indireção) — nenhum documento com essa chave jamais existe,
+ * então qualquer handoff real do canal Meta resultaria em 404
+ * ("Atendimento não encontrado"), hoje sem nenhum código tratando isso.
+ *
+ * ESTE MÓDULO é a ponte: resolve (e, de forma idempotente, garante que
+ * existe) um `atendimentoId` REAL — na MESMA coleção `atendimentos` que o
+ * resto do ERP já usa, nunca uma estrutura paralela — associado à
+ * conversa Meta, ao cliente (quando identificável com segurança) e à
+ * organização. Deliberadamente NÃO é o mesmo valor que `conversationId`
+ * (requisito explícito da rodada: "sem confundir esse identificador com o
+ * conversationId da Meta") — é uma chave PRÓPRIA, com prefixo e namespace
+ * de organização, para que nenhum código futuro possa usar um pelo outro
+ * por engano.
+ *
+ * REGRA DE OURO (igual à Fase 3.5G): nenhuma função aqui aceita
+ * `atendimentoId`/`clienteId`/`organizationId` como argumento vindo do
+ * LLM — a única entrada de identidade é sempre um `TrustedExecutionContext`
+ * já validado (`meta_brain_execution_context.ts`) mais dados observáveis
+ * (telefone, texto, anexo). Resolução de cliente é SEMPRE um lookup
+ * server-side contra `erp_vr/clientes` — nunca aceito como parâmetro.
+ *
+ * POLÍTICA "LEAD-FIRST" PRESERVADA: este módulo NUNCA cria um registro em
+ * `erp_vr/clientes` (mesma regra já aplicada por
+ * `valeria.ts::valeriaUpsertCliente` — "a Valéria NUNCA cria um cliente
+ * definitivo sozinha"). Quando não há match de telefone, o atendimento é
+ * criado com `clienteId: null` (exatamente como `upsertAtendimentoWhatsApp`
+ * já faz hoje para contatos desconhecidos no canal Chatvolt) — a promoção
+ * para cliente continua sendo decisão humana no ERP.
+ *
+ * AMBIGUIDADE NUNCA RESOLVIDA EM SILÊNCIO: o matcher legado do ERP
+ * (`atendimentos.ts::encontrarClienteDuplicado`) usa um teste de
+ * substring (não uma chave canônica) e devolve sempre o PRIMEIRO match,
+ * escondendo qualquer ambiguidade real. Este módulo usa a chave canônica
+ * de `telefone.ts` (DDD + últimos 8 dígitos — a mesma lógica correta já
+ * usada por `valeria.ts`/`findLeadByTelefone`) e, quando mais de um
+ * cliente bate com o mesmo telefone, marca `matchStatus:"ambiguous"` e
+ * NUNCA associa automaticamente — fica para revisão humana futura.
+ *
+ * LIMITAÇÃO DOCUMENTADA — MULTIEMPRESA (seção 3 da rodada): o sistema
+ * continua single-tenant hoje (`TrustedExecutionContext.organizationId`
+ * resolve sempre para a mesma constante, ver `meta_brain_execution_context.ts`).
+ * Este módulo não finge resolver isso — mas aplica o isolamento que É
+ * tecnicamente possível sem validação adicional: tanto a chave do
+ * documento-ponte quanto o `atendimentoId` gerado incluem `organizationId`
+ * (nunca só `phoneNumberId__from`), então duas organizações diferentes
+ * JAMAIS podem colidir na mesma chave Firestore, mesmo que o mesmo número
+ * de telefone apareça em ambas — isso é uma garantia estrutural, não uma
+ * simulação. O que continua NÃO validado (e é mantido desativado/não
+ * reivindicado): nenhuma query cross-collection filtra por
+ * `organizationId` hoje (porque só existe uma organização em produção) —
+ * se um dia houver mais de uma, os LOOKUPS de cliente/lead por telefone
+ * precisarão ganhar um filtro por organização antes de confiar neste
+ * módulo para mais de um tenant.
+ *
+ * ESCOPO DESTA FASE (restrições explícitas da rodada): este módulo nunca
+ * é chamado pelo webhook real em produção (não wired em `meta_webhook.ts`
+ * nesta fase — ver relatório final, item 10). Suas escritas em
+ * `atendimentos`/`meta_identity_bridges` só acontecem quando testado
+ * (mocks ou Firestore Emulator) — nunca contra o projeto de produção real,
+ * e nunca cria clientes/atendimentos na base real.
+ */
+import * as admin from "firebase-admin";
+import type { TrustedExecutionContext } from "./meta_brain_execution_context";
+import { resolveRuntimeEnvironment } from "./environment_guard";
+import { somenteDigitos, chaveCanonicaBR, paraE164BR } from "./telefone";
+import { fsRead } from "./kv_store";
+import type { Cliente } from "./types";
+
+export const BRIDGE_COL = "meta_identity_bridges";
+export const ATENDIMENTOS_COL = "atendimentos";
+export const MENSAGENS_SUBCOL = "mensagens";
+
+// ── Identificadores determinísticos, SEMPRE server-side ────────────────────
+
+/** Chave do documento-ponte — inclui organizationId (ver nota de isolamento no topo do arquivo). Nunca igual a `conversationId` da Meta (que não carrega organização). */
+export function bridgeDocId(organizationId: string, phoneNumberId: string, from: string): string {
+  return `${organizationId}__${phoneNumberId}__${from}`;
+}
+
+/**
+ * `atendimentoId` real, determinístico e idempotente — namespace "meta_"
+ * + organização torna este valor estruturalmente distinto de
+ * `conversationId` (que é só `phoneNumberId__from`, sem prefixo nem
+ * organização) mesmo quando ambos derivam dos mesmos dados brutos.
+ */
+export function atendimentoIdForMeta(organizationId: string, phoneNumberId: string, from: string): string {
+  return `meta_${organizationId}__${phoneNumberId}__${from}`;
+}
+
+// ── Resolução de cliente por telefone (nunca cria, nunca escolhe o primeiro em caso de ambiguidade real) ──
+
+export type ClientMatchResult =
+  | { status: "no_match" }
+  | { status: "single_match"; clienteId: string }
+  | { status: "ambiguous"; candidateClienteIds: string[] };
+
+/**
+ * Lê `erp_vr/clientes` (mesmo doc agregado que o resto do ERP usa —
+ * nunca uma cópia) e encontra TODOS os clientes cujo telefone é
+ * equivalente ao informado, usando a chave canônica de `telefone.ts`
+ * (DDD + últimos 8 dígitos — 9º dígito agnóstico), nunca o matcher legado
+ * de substring. Nunca escolhe "o primeiro" quando há mais de um match —
+ * isso é tratado explicitamente como ambiguidade.
+ */
+export async function findClientMatchesByPhone(fromPhone: string): Promise<ClientMatchResult> {
+  const digits = somenteDigitos(fromPhone);
+  if (!digits) return { status: "no_match" };
+
+  const clientes = (await fsRead<Cliente[]>("clientes")) || [];
+  const chaveAlvo = chaveCanonicaBR(fromPhone);
+
+  const matches = clientes.filter((c) => {
+    const telCliente = somenteDigitos(c.tel);
+    if (!telCliente) return false;
+    if (telCliente === digits) return true;
+    if (chaveAlvo === null) return false;
+    return chaveCanonicaBR(c.tel) === chaveAlvo;
+  });
+
+  const ids = Array.from(new Set(matches.map((c) => c.id).filter((id): id is string => !!id)));
+  if (ids.length === 0) return { status: "no_match" };
+  if (ids.length === 1) return { status: "single_match", clienteId: ids[0] };
+  return { status: "ambiguous", candidateClienteIds: ids };
+}
+
+// ── Reabertura após "resolvido" — mesmo princípio de decidirReaberturaAtendimento (atendimentos.ts/webhook.ts), reescrito aqui por convenção já estabelecida no projeto (nunca cross-import entre esses módulos) ──
+
+interface AtendimentoRealLike {
+  status?: string;
+  modoAtendimento?: string;
+  travaHumanaPermanente?: boolean;
+}
+
+interface ReaberturaDecision {
+  reabrir: boolean;
+  patch: Record<string, unknown>;
+}
+
+function decidirReaberturaAtendimentoMeta(atd: AtendimentoRealLike, isInboundCustomerMessage: boolean): ReaberturaDecision {
+  if (!isInboundCustomerMessage || atd.status !== "resolvido") return { reabrir: false, patch: {} };
+  const patch: Record<string, unknown> = { status: "aberto" };
+  const eraHumanoSemTrava = atd.modoAtendimento === "humano" && atd.travaHumanaPermanente !== true;
+  if (eraHumanoSemTrava) {
+    patch.modoAtendimento = "valeria";
+    patch.responsavelUid = null;
+    patch.responsavelNome = null;
+  }
+  return { reabrir: true, patch };
+}
+
+// ── Resolução/criação idempotente da identidade ─────────────────────────────
+
+export interface MetaIdentityBridgeRecord {
+  bridgeId: string;
+  conversationId: string;
+  organizationId: string;
+  phoneNumberId: string;
+  from: string;
+  atendimentoId: string;
+  clienteId: string | null;
+  matchStatus: ClientMatchResult["status"];
+  candidateClienteIds: string[] | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type IdentityResolutionReason = "ENVIRONMENT_INDETERMINATE" | "INVALID_CONTEXT";
+
+export type IdentityResolution =
+  | { ok: true; record: MetaIdentityBridgeRecord; created: boolean; reopened: boolean }
+  | { ok: false; reason: IdentityResolutionReason };
+
+/**
+ * Ponto único de resolução — idempotente (duas chamadas concorrentes para
+ * a MESMA conversa convergem para o MESMO `atendimentoId`, nunca criam
+ * dois atendimentos) e fail-closed (nunca escreve nada se o ambiente não
+ * puder ser determinado com certeza — mesma disciplina de
+ * `environment_guard.ts`).
+ *
+ * Caminho rápido: se o documento-ponte já existe, devolve direto (nenhuma
+ * transação paga por esse custo). Caminho de criação (raro — só na
+ * primeira mensagem de uma conversa nova) usa uma transação real para que
+ * "mensagens simultâneas" nunca produzam dois atendimentos para a mesma
+ * conversa.
+ */
+export async function resolveOrCreateIdentity(context: TrustedExecutionContext, opts: { isInboundCustomerMessage?: boolean } = {}): Promise<IdentityResolution> {
+  const env = resolveRuntimeEnvironment();
+  if (env === "indeterminado") {
+    return { ok: false, reason: "ENVIRONMENT_INDETERMINATE" };
+  }
+  if (!context.conversationId || !context.organizationId || !context.phoneNumberId || !context.from) {
+    return { ok: false, reason: "INVALID_CONTEXT" };
+  }
+
+  const db = admin.firestore();
+  const bId = bridgeDocId(context.organizationId, context.phoneNumberId, context.from);
+  const bridgeRef = db.collection(BRIDGE_COL).doc(bId);
+
+  const fastSnap = await bridgeRef.get();
+  if (fastSnap.exists) {
+    const existing = fastSnap.data() as MetaIdentityBridgeRecord;
+    const reopened = await applyReopeningIfNeeded(db, existing, !!opts.isInboundCustomerMessage);
+    return { ok: true, record: existing, created: false, reopened };
+  }
+
+  // Primeira vez para esta conversa — resolve cliente ANTES da transação
+  // (leitura de `erp_vr/clientes` não precisa estar dentro da transação:
+  // o pior caso de uma corrida é duas resoluções de cliente idênticas,
+  // nunca um atendimento duplicado, porque a CRIAÇÃO do atendimento/ponte
+  // abaixo é que é transacional).
+  const clientMatch = await findClientMatchesByPhone(context.from);
+  const clienteId = clientMatch.status === "single_match" ? clientMatch.clienteId : null;
+  const candidateClienteIds = clientMatch.status === "ambiguous" ? clientMatch.candidateClienteIds : null;
+  const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+  const telefoneE164 = paraE164BR(context.from);
+  const now = Date.now();
+
+  const atendimentoRef = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
+
+  const result = await db.runTransaction(async (tx) => {
+    const bridgeSnap = await tx.get(bridgeRef);
+    if (bridgeSnap.exists) {
+      // Outra execução concorrente venceu a corrida entre o fastSnap acima
+      // e agora — nunca cria um segundo registro, devolve o que já existe.
+      return { record: bridgeSnap.data() as MetaIdentityBridgeRecord, created: false };
+    }
+
+    const atdSnap = await tx.get(atendimentoRef);
+    if (!atdSnap.exists) {
+      tx.set(atendimentoRef, {
+        id: atendimentoId,
+        channel: "whatsapp_meta",
+        externalConversationId: null,
+        providerConversationId: context.conversationId,
+        contactId: null,
+        leadId: null,
+        clienteId,
+        telefoneE164,
+        nome: null,
+        empresa: null,
+        modoAtendimento: "valeria",
+        responsavelUid: null,
+        responsavelNome: null,
+        status: "aberto",
+        classificacao: clientMatch.status === "ambiguous" ? "nao_classificado" : "nao_classificado",
+        marca: "indefinido",
+        resumo: null,
+        briefingRef: null,
+        oportunidadeId: null,
+        orcamentoId: null,
+        naoLidas: 0,
+        ultimaMensagem: null,
+        ultimaInteracaoEm: now,
+        createdAt: now,
+        updatedAt: now,
+        isTeste: env !== "production",
+        requiresHuman: false,
+        humanReason: null,
+        priority: "NORMAL",
+        travaHumanaPermanente: false,
+        // Campos exclusivos da ponte Meta — nunca lidos pelo restante do
+        // ERP (que não conhece este conceito), só para auditoria/depuração.
+        metaIdentityMatchStatus: clientMatch.status,
+        metaIdentityCandidateClienteIds: candidateClienteIds,
+      });
+    }
+
+    const record: MetaIdentityBridgeRecord = {
+      bridgeId: bId,
+      conversationId: context.conversationId,
+      organizationId: context.organizationId,
+      phoneNumberId: context.phoneNumberId,
+      from: context.from,
+      atendimentoId,
+      clienteId,
+      matchStatus: clientMatch.status,
+      candidateClienteIds,
+      createdAt: now,
+      updatedAt: now,
+    };
+    tx.set(bridgeRef, record);
+    return { record, created: true };
+  });
+
+  return { ok: true, record: result.record, created: result.created, reopened: false };
+}
+
+/** Reaplica a reabertura (mesmo princípio de `decidirReaberturaAtendimento`) sobre o atendimento real já existente, se a mensagem for genuinamente do cliente e o atendimento estiver "resolvido". Idempotente — reler o estado dentro da transação evita reabrir duas vezes sob mensagens quase simultâneas. */
+async function applyReopeningIfNeeded(db: FirebaseFirestore.Firestore, record: MetaIdentityBridgeRecord, isInboundCustomerMessage: boolean): Promise<boolean> {
+  if (!isInboundCustomerMessage) return false;
+  const ref = db.collection(ATENDIMENTOS_COL).doc(record.atendimentoId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const atd = snap.data() as AtendimentoRealLike;
+    const decision = decidirReaberturaAtendimentoMeta(atd, true);
+    if (!decision.reabrir) return false;
+    tx.set(ref, { ...decision.patch, updatedAt: Date.now() }, { merge: true });
+    return true;
+  });
+}
+
+// ── Contrato corrigido de handoff — nunca envia o conversationId da Meta para atdSolicitarHumanoValeria ──
+
+export type HandoffIdentityResolution =
+  | { ok: true; atendimentoId: string; organizationId: string }
+  | { ok: false; reason: IdentityResolutionReason };
+
+/**
+ * Usado pelos pontos de chamada de `requestQuoteReview` dentro do cérebro
+ * Meta (`meta_brain_tools.ts`) — garante (de forma idempotente) que existe
+ * um `atendimentoId` real antes de qualquer tentativa de handoff, e
+ * devolve ESSE identificador para ser enviado a `atdSolicitarHumanoValeria`
+ * no lugar do `conversationId` bruto da Meta. Fail-closed: se o ambiente
+ * for indeterminado ou o contexto inválido, devolve `ok:false` — o
+ * chamador NUNCA deve, nesse caso, tentar o handoff com o conversationId
+ * cru como fallback (isso reintroduziria exatamente o bug original).
+ */
+export async function resolveAtendimentoIdForHandoff(context: TrustedExecutionContext): Promise<HandoffIdentityResolution> {
+  const resolution = await resolveOrCreateIdentity(context, { isInboundCustomerMessage: false });
+  if (!resolution.ok) return resolution;
+  return { ok: true, atendimentoId: resolution.record.atendimentoId, organizationId: resolution.record.organizationId };
+}
+
+// ── Histórico — preparado para a futura aba Atendimentos (não wired no webhook real nesta fase) ──
+
+export interface RealAtendimentoInboundMessage {
+  externalMessageId: string;
+  text: string | null;
+  attachments: Array<Record<string, unknown>>;
+  timestampMs: number;
+}
+
+/** Grava no MESMO formato real (`atendimentos/{id}/mensagens`) que o canal Chatvolt já usa — `actorType:"customer"`, `provider:"meta"` — para que uma futura tela de Atendimentos exiba as duas origens sem precisar de um caso especial. Idempotente pelo id da própria mensagem Meta. */
+export async function recordInboundMessageOnRealAtendimento(atendimentoId: string, msg: RealAtendimentoInboundMessage): Promise<void> {
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL).doc(msg.externalMessageId);
+  await ref.set(
+    {
+      id: msg.externalMessageId,
+      atendimentoId,
+      providerMessageId: msg.externalMessageId,
+      idempotencyKey: msg.externalMessageId,
+      actorType: "customer",
+      actorId: null,
+      actorName: null,
+      text: msg.text,
+      attachments: msg.attachments,
+      deliveryStatus: "sent",
+      provider: "meta",
+      createdAt: Date.now(),
+    },
+    { merge: false }
+  );
+  await db.collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ ultimaMensagem: msg.text, ultimaInteracaoEm: msg.timestampMs, updatedAt: Date.now() }, { merge: true });
+}
+
+export interface RealAtendimentoOutboundMessage {
+  idempotencyKey: string;
+  text: string;
+  origem: "valeria" | "humano";
+}
+
+/** Espelha `persistOutboundHomolog`, mas na coleção REAL — `actorType` reflete a origem real (nunca "customer"), nunca sobrescreve mensagens anteriores. */
+export async function recordOutboundMessageOnRealAtendimento(atendimentoId: string, organizationId: string, msg: RealAtendimentoOutboundMessage): Promise<void> {
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL).doc(`pending_${msg.idempotencyKey}`);
+  await ref.set(
+    {
+      id: `pending_${msg.idempotencyKey}`,
+      atendimentoId,
+      providerMessageId: null,
+      idempotencyKey: msg.idempotencyKey,
+      actorType: msg.origem === "humano" ? "human" : "valeria",
+      actorId: null,
+      actorName: null,
+      text: msg.text,
+      attachments: [],
+      deliveryStatus: "sent",
+      provider: "meta",
+      createdAt: Date.now(),
+    },
+    { merge: false }
+  );
+  await db.collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ ultimaMensagem: msg.text, ultimaInteracaoEm: Date.now(), updatedAt: Date.now(), organizationId }, { merge: true });
+}

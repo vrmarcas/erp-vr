@@ -96,6 +96,15 @@ jest.mock("../handoff_detector", () => ({
   detectHumanHandoff: jest.fn(),
 }));
 
+// FASE 3.6B — a ponte de identidade real (meta_identity_bridge.ts) depende
+// de admin.firestore()/environment_guard.ts; mockada aqui para que os
+// testes de `transferir_para_humano`/`atualizar_qualificacao` continuem
+// exercitando só a lógica desta ferramenta, não a resolução de identidade
+// (coberta à parte em meta_identity_bridge_firestore_emulator.test.ts).
+jest.mock("../meta_identity_bridge", () => ({
+  resolveAtendimentoIdForHandoff: jest.fn(),
+}));
+
 import { executeTool, listToolSchemas } from "../meta_brain_tools";
 import { loadCatalogDraft, computeQualificationState } from "../catalog_draft";
 import { getActiveCatalogConfig } from "../catalog";
@@ -103,6 +112,7 @@ import { getActiveCatalogComercialConfig } from "../catalog_comercial";
 import { executeReadyCatalogDraftSideEffects } from "../commercial_quote_orchestrator";
 import { requestQuoteReview } from "../human_handoff";
 import { detectHumanHandoff } from "../handoff_detector";
+import { resolveAtendimentoIdForHandoff } from "../meta_identity_bridge";
 import type { TrustedExecutionContext } from "../meta_brain_execution_context";
 
 /** FASE 3.5G — identidade SEMPRE resolvida pelo backend, nunca pelo "modelo" (aqui, os argumentos de teste). `conversationId` precisa bater com `phoneNumberId__from` (validateTrustedExecutionContext). */
@@ -379,12 +389,26 @@ describe("Tentativa de handoff sem critérios válidos", () => {
     expect(requestQuoteReview).not.toHaveBeenCalled();
   });
 
-  test("handoff legítimo (pedido explícito) → aciona requestQuoteReview com motivo determinístico, nunca um texto livre do LLM", async () => {
+  test("handoff legítimo (pedido explícito) → aciona requestQuoteReview com o atendimentoId REAL resolvido (nunca o conversationId da Meta), motivo determinístico, nunca um texto livre do LLM", async () => {
     (detectHumanHandoff as jest.Mock).mockReturnValue({ requiresHuman: true, humanReason: "CUSTOMER_REQUEST", priority: "HIGH" });
+    (resolveAtendimentoIdForHandoff as jest.Mock).mockResolvedValue({ ok: true, atendimentoId: "meta_org_test__123__c1", organizationId: CONTEXT.organizationId });
     (requestQuoteReview as jest.Mock).mockResolvedValue({ ok: true, jaSolicitado: false });
     const result = await executeTool("transferir_para_humano", { textoCliente: "quero falar com um atendente" }, CONTEXT);
     expect(result.ok).toBe(true);
-    expect(requestQuoteReview).toHaveBeenCalledWith(expect.objectContaining({ motivo: "CUSTOMER_REQUEST", conversationId: CONTEXT.conversationId }));
+    expect((result.data as { handoffIdentityUnresolved: boolean }).handoffIdentityUnresolved).toBe(false);
+    expect(requestQuoteReview).toHaveBeenCalledWith(expect.objectContaining({ motivo: "CUSTOMER_REQUEST", conversationId: "meta_org_test__123__c1" }));
+    // nunca o conversationId cru da Meta — é exatamente o bug corrigido na Fase 3.6B.
+    expect(requestQuoteReview).not.toHaveBeenCalledWith(expect.objectContaining({ conversationId: CONTEXT.conversationId }));
+  });
+
+  test("handoff legítimo, mas identidade não resolvida (ambiente indeterminado) → NUNCA chama requestQuoteReview com o conversationId cru, reporta handoffIdentityUnresolved:true", async () => {
+    (detectHumanHandoff as jest.Mock).mockReturnValue({ requiresHuman: true, humanReason: "CUSTOMER_REQUEST", priority: "HIGH" });
+    (resolveAtendimentoIdForHandoff as jest.Mock).mockResolvedValue({ ok: false, reason: "ENVIRONMENT_INDETERMINATE" });
+    const result = await executeTool("transferir_para_humano", { textoCliente: "quero falar com um atendente" }, CONTEXT);
+    expect(result.ok).toBe(true);
+    expect((result.data as { requested: boolean; handoffIdentityUnresolved: boolean }).requested).toBe(false);
+    expect((result.data as { handoffIdentityUnresolved: boolean }).handoffIdentityUnresolved).toBe(true);
+    expect(requestQuoteReview).not.toHaveBeenCalled();
   });
 });
 
