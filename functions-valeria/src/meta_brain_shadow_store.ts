@@ -81,17 +81,37 @@ export type PersistShadowResultInput = Omit<ShadowResultDoc, "id" | "createdAt" 
  * `REJECTED` com um motivo automático, nunca `PENDING` como se fosse uma
  * resposta válida para avaliação.
  */
+/**
+ * FASE 3.5E — achado real (gpt-5-mini, 2026-10-21): uma resposta sem
+ * texto utilizável (vazia ou truncada por limite de tokens) NUNCA pode
+ * nascer `PENDING` como se fosse uma candidata válida esperando revisão
+ * humana — isso é um estado TÉCNICO DE FALHA, nunca uma decisão de
+ * qualidade comercial a avaliar. `stopReason==="FINAL_TEXT"` com
+ * `candidateText` não vazio é a ÚNICA combinação que nasce `PENDING`.
+ */
+function computeInitialReview(input: PersistShadowResultInput, now: number): ShadowReview {
+  if (!input.lockStillOwnedAtEnd) {
+    return {
+      status: "REJECTED",
+      reviewedAt: now,
+      reviewerNote: "Descartado automaticamente: execução obsoleta — o lock de turno desta conversa já pertencia a outra execução quando este resultado terminou de ser gerado (nunca tratado como resposta atual).",
+    };
+  }
+  if (input.stopReason !== "FINAL_TEXT" || !input.candidateText || input.candidateText.trim().length === 0) {
+    return {
+      status: "REJECTED",
+      reviewedAt: now,
+      reviewerNote: `Descartado automaticamente: resultado técnico "${input.stopReason}" nunca é uma resposta candidata válida (texto ausente/vazio) — nunca aprovável como está, precisa de nova geração.`,
+    };
+  }
+  return { status: "PENDING", reviewedAt: null, reviewerNote: null };
+}
+
 export async function persistShadowResult(input: PersistShadowResultInput): Promise<string> {
   const ref = admin.firestore().collection(SHADOW_RESULTS_COL).doc();
   const now = Date.now();
 
-  const review: ShadowReview = input.lockStillOwnedAtEnd
-    ? { status: "PENDING", reviewedAt: null, reviewerNote: null }
-    : {
-        status: "REJECTED",
-        reviewedAt: now,
-        reviewerNote: "Descartado automaticamente: execução obsoleta — o lock de turno desta conversa já pertencia a outra execução quando este resultado terminou de ser gerado (nunca tratado como resposta atual).",
-      };
+  const review = computeInitialReview(input, now);
 
   const doc: ShadowResultDoc = { id: ref.id, createdAt: now, review, ...input };
   await ref.set(doc);
@@ -115,7 +135,7 @@ export async function listShadowResultsByConversation(conversationKey: string, l
 }
 
 export type ReviewDecision = Exclude<ShadowReviewStatus, "PENDING">;
-export type ReviewOutcome = { ok: true } | { ok: false; errorCode: "NOT_FOUND" | "STALE_CONTEXT"; errorMessage: string };
+export type ReviewOutcome = { ok: true } | { ok: false; errorCode: "NOT_FOUND" | "STALE_CONTEXT" | "INVALID_CANDIDATE"; errorMessage: string };
 
 /**
  * Registra uma decisão de revisão humana. NUNCA envia nada (ver nota de
@@ -137,6 +157,19 @@ export async function reviewShadowResult(id: string, decision: ReviewDecision, r
   const doc = snap.data() as ShadowResultDoc;
 
   if (decision === "APPROVED") {
+    // Fase 3.5E — item 11 do pedido ("proibição de aprovação de resposta
+    // inválida"): mesmo que um humano tente aprovar manualmente, uma
+    // resposta técnica de falha (vazia/truncada/stopReason!=="FINAL_TEXT")
+    // NUNCA é aprovável — ela já nasceu REJECTED (computeInitialReview),
+    // mas esta checagem é uma segunda barreira independente, nunca
+    // confiando só no estado inicial do documento.
+    if (doc.stopReason !== "FINAL_TEXT" || !doc.candidateText || doc.candidateText.trim().length === 0) {
+      return {
+        ok: false,
+        errorCode: "INVALID_CANDIDATE",
+        errorMessage: `Resultado técnico "${doc.stopReason}" nunca pode ser aprovado — não é uma resposta candidata válida (texto ausente/vazio).`,
+      };
+    }
     const latest = await getRecentHomologMessages(doc.phoneNumberId, doc.from, 1);
     const latestTimestamp = latest.length > 0 ? latest[latest.length - 1].timestampMs : 0;
     if (latestTimestamp > doc.conversationStateVersionAtGeneration) {

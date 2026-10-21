@@ -25,13 +25,39 @@
  *     cliente REAL, persiste o resultado em modo sombra, nunca envia
  *     nada, nunca aciona efeito comercial real.
  */
+import * as admin from "firebase-admin";
 import { assertRealCallPreconditions, buildLlmClientForLocalHarness, buildScenarioEvent, RECOMMENDED_MODEL } from "./local_shadow_harness";
 import { checkOpenAiModelAvailability } from "./meta_brain_model_availability";
 import { runShadowTurn } from "./meta_brain_shadow_runner";
+import { newCostGuardSessionState } from "./meta_brain_cost_guard";
+import { loadCatalogDraftShadow } from "./meta_brain_shadow_commercial_state";
+import { getShadowResult } from "./meta_brain_shadow_store";
 
 const CONFIRM_PAID_CALL_ENV_VAR = "VALERIA_CONFIRM_PAID_CALL";
 
+/**
+ * Achado da Fase 3.5D: toda operação de Firestore deste script (via
+ * admin.firestore()) precisa de um app inicializado — nenhum outro módulo
+ * deste repositório faz isso implicitamente por este script (os testes
+ * automatizados sempre chamam admin.initializeApp() no próprio arquivo de
+ * teste; este script, por ficar fora de __tests__/, nunca tinha esse
+ * `beforeAll` equivalente). SEMPRE usa o projectId demo do emulador —
+ * nunca um projeto real, mesmo que GCLOUD_PROJECT esteja setado para
+ * outra coisa (requireEmulatorOnly já garante que só o emulador é aceito
+ * nesta rodada).
+ */
+function ensureFirebaseAppInitialized(): void {
+  if (admin.apps.length === 0) {
+    admin.initializeApp({ projectId: "demo-erp-vrmarcas-meta" });
+  }
+}
+
+function logState(label: string, draft: unknown): void {
+  console.log(`[run_real_shadow_test_cli] estado comercial sombra ${label}: ${draft ? JSON.stringify(draft) : "null (nenhum estado ainda)"}`);
+}
+
 async function main(): Promise<void> {
+  ensureFirebaseAppInitialized();
   const model = process.env.VALERIA_MODEL_OVERRIDE || RECOMMENDED_MODEL;
   console.log(`[run_real_shadow_test_cli] modelo alvo: ${model}`);
 
@@ -62,11 +88,29 @@ async function main(): Promise<void> {
   }
 
   console.log("[run_real_shadow_test_cli] >>> prosseguindo para a CHAMADA PAGA REAL — cenário único autorizado (caixa de acrílico personalizada) <<<");
-  const client = buildLlmClientForLocalHarness({ useRealProvider: true, model, requireEmulatorOnly: true });
-  const evt = buildScenarioEvent("caixa_acrilico");
+  const session = newCostGuardSessionState();
+  const client = buildLlmClientForLocalHarness({ useRealProvider: true, model, requireEmulatorOnly: true, session });
+  const evt = buildScenarioEvent("caixa_acrilico", process.env.VALERIA_SCENARIO_CONVERSATION_SUFFIX);
+  console.log(`[run_real_shadow_test_cli] conversa sintética: phoneNumberId=${evt.message.phoneNumberId} from=${evt.message.from} texto="${evt.message.text}"`);
+
+  const estadoAntes = await loadCatalogDraftShadow(evt.message.from);
+  logState("ANTES da simulação", estadoAntes);
+
   const { trace, shadowResultId } = await runShadowTurn(client, model, evt);
-  console.log(`[run_real_shadow_test_cli] turno concluído — shadowResultId=${shadowResultId} stopReason=${trace.stopReason} tokensTotal=${trace.totalTokens}`);
-  console.log(`[run_real_shadow_test_cli] resposta candidata (revisar antes de qualquer aprovação — nunca enviada automaticamente): ${trace.finalText ?? "(nenhuma — ver stopReason)"}`);
+
+  const estadoDepois = await loadCatalogDraftShadow(evt.message.from);
+  logState("DEPOIS da simulação", estadoDepois);
+
+  console.log(`[run_real_shadow_test_cli] turno concluído — shadowResultId=${shadowResultId} stopReason=${trace.stopReason} iteracoes=${trace.iterationsUsed} tokensTotal=${trace.totalTokens} duracaoMs=${trace.durationMs}`);
+  console.log(`[run_real_shadow_test_cli] ferramentas chamadas neste turno: ${JSON.stringify(trace.toolCalls, null, 2)}`);
+  console.log(`[run_real_shadow_test_cli] resposta candidata EXATA (revisar antes de qualquer aprovação — nunca enviada automaticamente): ${JSON.stringify(trace.finalText)}`);
+
+  const sessionState = session;
+  console.log(`[run_real_shadow_test_cli] telemetria do cost guard: chamadas=${sessionState.callsTotal} custoAcumuladoSessaoUsd=${sessionState.costUsd.toFixed(6)}`);
+  console.log(`[run_real_shadow_test_cli] telemetria detalhada: ${JSON.stringify(sessionState.telemetry, null, 2)}`);
+
+  const persisted = await getShadowResult(shadowResultId);
+  console.log(`[run_real_shadow_test_cli] registro persistido no Firestore Emulator (valeria_meta_brain_shadow_results/${shadowResultId}): ${JSON.stringify(persisted, null, 2)}`);
 }
 
 main().catch((e) => {

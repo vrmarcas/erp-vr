@@ -8,7 +8,8 @@
     "build":     "tsc",
     "predeploy": "npm run build",
     "test":      "jest --config jest.config.js --forceExit",
-    "test:cov":  "jest --config jest.config.js --coverage --forceExit"
+    "test:cov":  "jest --config jest.config.js --coverage --forceExit",
+    "test:real-shadow": "tsc && node lib/run_real_shadow_test_cli.js"
   },
   "dependencies": {
     "firebase-admin":     "^12.1.0",

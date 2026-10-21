@@ -56,9 +56,28 @@ export interface LlmChatRequest {
 
 export type LlmErrorCode = "TIMEOUT" | "RATE_LIMITED" | "PROVIDER_UNAVAILABLE" | "AUTH_REJECTED" | "INVALID_RESPONSE" | "UNKNOWN_ERROR";
 
+/**
+ * FASE 3.5E — motivo de parada da resposta, normalizado entre provedores
+ * (OpenAI `finish_reason`, Anthropic `stop_reason`). `null` quando o
+ * provedor/adaptador não devolveu nada reconhecível. Existe para que
+ * `meta_brain_llm.ts` consiga distinguir "o modelo respondeu com texto
+ * vazio por decisão" de "o modelo foi cortado por `length` antes de
+ * produzir texto visível" — achado real da Fase 3.5D (gpt-5-mini
+ * consumiu os 1000 tokens de saída configurados inteiramente em
+ * raciocínio interno, sem sobrar nada para o texto visível).
+ */
+export type LlmFinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "unknown";
+
 export interface LlmUsage {
   inputTokens: number | null;
   outputTokens: number | null;
+  /**
+   * FASE 3.5E — tokens de raciocínio interno (modelos "reasoning", ex.:
+   * gpt-5-mini), já incluídos em `outputTokens` pelo provedor — nunca
+   * somados de novo aqui, só exposto para diagnóstico/auditoria. `null`
+   * quando o provedor não reporta essa métrica.
+   */
+  reasoningTokens?: number | null;
 }
 
 export interface LlmChatResult {
@@ -70,6 +89,8 @@ export interface LlmChatResult {
   latencyMs: number;
   errorCode: LlmErrorCode | null;
   errorMessage: string | null;
+  /** Opcional — campo novo (Fase 3.5E); ausente em implementações antigas nunca quebra o contrato, `meta_brain_llm.ts` trata ausência como "desconhecido", nunca como erro. */
+  finishReason?: LlmFinishReason | null;
 }
 
 /**

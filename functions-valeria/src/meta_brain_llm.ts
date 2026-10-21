@@ -114,14 +114,32 @@ export const DEFAULT_BRAIN_LIMITS: BrainLimits = {
 };
 
 export type BrainStopReason =
+  /** Texto visível NÃO VAZIO foi produzido — a única condição que vira uma resposta real. */
   | "FINAL_TEXT"
+  /**
+   * Fase 3.5E — achado real (gpt-5-mini, 2026-10-21): o modelo respondeu
+   * `ok:true`, sem chamar nenhuma ferramenta, mas sem texto visível (null
+   * ou string vazia) e SEM sinal de corte por limite de tokens
+   * (`finishReason !== "length"`). Nunca tratado como `FINAL_TEXT` — nunca
+   * vira uma resposta candidata aprovável.
+   */
+  | "EMPTY_RESPONSE"
+  /**
+   * Fase 3.5E — mesma situação de `EMPTY_RESPONSE`, mas com
+   * `finishReason === "length"`: o provedor sinalizou explicitamente que
+   * cortou a resposta por causa do teto de tokens (`maxOutputTokens`) —
+   * em modelos de raciocínio, frequentemente porque todo o orçamento foi
+   * consumido em tokens de raciocínio internos antes de produzir texto
+   * visível. Distinto de `EMPTY_RESPONSE` para diagnóstico (aponta
+   * diretamente para "aumentar o orçamento de tokens", não para um bug).
+   */
+  | "TRUNCATED_RESPONSE"
   | "MAX_ITERATIONS"
   | "MAX_WALL_CLOCK"
   | "MAX_TOKENS"
   | "PROVIDER_ERROR"
   | "LOCK_NOT_ACQUIRED"
-  | "HUMAN_MODE"
-  | "NO_TEXT_PRODUCED";
+  | "HUMAN_MODE";
 
 function conversationKeyOf(phoneNumberId: string, from: string): string {
   return `${phoneNumberId}__${from}`;
@@ -248,8 +266,19 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       }
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
-        finalText = result.text;
-        stopReason = "FINAL_TEXT";
+        // Fase 3.5E — achado real: `ok:true` nunca significa "texto
+        // utilizável". Um texto vazio/null nunca vira FINAL_TEXT, mesmo
+        // sem nenhum erro reportado pelo provedor — distingue ainda se o
+        // motivo foi corte por limite de tokens (`length`, mais acionável
+        // — aumentar orçamento) de um vazio sem explicação.
+        if (result.text && result.text.trim().length > 0) {
+          finalText = result.text;
+          stopReason = "FINAL_TEXT";
+        } else if (result.finishReason === "length") {
+          stopReason = "TRUNCATED_RESPONSE";
+        } else {
+          stopReason = "EMPTY_RESPONSE";
+        }
         break;
       }
 
@@ -258,6 +287,16 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       const toolCalls = result.toolCalls.slice(0, this.limits.maxToolCallsPerResponse);
       if (result.toolCalls.length > this.limits.maxToolCallsPerResponse) {
         console.warn(`[meta_brain_llm] modelo pediu ${result.toolCalls.length} ferramentas, processando só ${this.limits.maxToolCallsPerResponse}.`);
+      }
+      if (result.finishReason === "length") {
+        // Fase 3.5E, item 1.7 do pedido: uma chamada de ferramenta também
+        // pode vir truncada por limite de tokens — os argumentos JSON
+        // cortados no meio já são detectados por `parseToolCalls`
+        // (llm_provider_openai.ts) como `{__invalid_json__: ...}`, que o
+        // executor de ferramentas trata como VALIDATION_ERROR (nunca
+        // aceito silenciosamente) — aqui só registramos o sinal para
+        // diagnóstico, nunca bloqueamos a chamada por conta própria.
+        console.warn(`[meta_brain_llm] finishReason="length" com chamada(s) de ferramenta presente(s) — argumentos podem estar truncados (o executor de ferramentas já rejeita JSON inválido).`);
       }
 
       messages.push({ role: "assistant", text: result.text, toolCalls });
@@ -306,10 +345,15 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       lockToken,
     });
 
+    // Fase 3.5E — `stopReason` já é fixado corretamente em cada ponto de
+    // saída do loop (nunca mais um "efetivo" recalculado aqui); `finalText`
+    // só é verdadeiro quando `stopReason==="FINAL_TEXT"` foi definido com
+    // texto não vazio — esta checagem é só uma defesa redundante, nunca a
+    // fonte da decisão (o bug real da Fase 3.5D estava exatamente nesta
+    // linha, que antes recalculava "FINAL_TEXT" mesmo sem texto).
     if (stopReason !== "FINAL_TEXT" || !finalText) {
-      const effectiveReason = finalText ? "FINAL_TEXT" : stopReason;
-      this.logStop(evt, effectiveReason);
-      return { reply: null, trace: { ...baseTrace(), stopReason: effectiveReason, finalText: null, lockStillOwnedAtEnd: true } };
+      this.logStop(evt, stopReason);
+      return { reply: null, trace: { ...baseTrace(), stopReason, finalText: null, lockStillOwnedAtEnd: true } };
     }
 
     const text = finalText.length > this.limits.maxResponseChars ? finalText.slice(0, this.limits.maxResponseChars) : finalText;

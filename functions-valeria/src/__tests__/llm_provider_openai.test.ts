@@ -93,7 +93,55 @@ describe("OpenAiToolCallingClient — resposta com tool_calls", () => {
     const result = await client.chat(baseRequest());
     expect(result.ok).toBe(true);
     expect(result.toolCalls).toEqual([{ id: "call_1", toolName: "consultar_catalogo", arguments: { categoria: "caixas" } }]);
-    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
+    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20, reasoningTokens: null });
+  });
+
+  test("Fase 3.5E: finish_reason e reasoning_tokens são parseados e propagados — normalizados (stop/length/tool_calls/content_filter/unknown)", async () => {
+    mockFetchOnce(() => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: "Olá!" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 50, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 15 } },
+        model: "gpt-5-mini",
+      }),
+    }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.finishReason).toBe("stop");
+    expect(result.usage.reasoningTokens).toBe(15);
+  });
+
+  test("Fase 3.5E — achado real: finish_reason:'length' com content:null e sem tool_calls (orçamento de tokens esgotado em raciocínio) é parseado fielmente, nunca mascarado como 'stop'", async () => {
+    mockFetchOnce(() => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: null }, finish_reason: "length" }],
+        usage: { prompt_tokens: 1124, completion_tokens: 1000, completion_tokens_details: { reasoning_tokens: 1000 } },
+        model: "gpt-5-mini",
+      }),
+    }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.ok).toBe(true); // a chamada HTTP em si foi aceita — a invalidade é do CONTEÚDO, nunca um erro de transporte
+    expect(result.text).toBeNull();
+    expect(result.finishReason).toBe("length");
+    expect(result.usage.reasoningTokens).toBe(1000);
+  });
+
+  test("finish_reason desconhecido/não mapeado → 'unknown', nunca presumido como 'stop'", async () => {
+    mockFetchOnce(() => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "oi" }, finish_reason: "algo_novo_da_api" }] }) }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.finishReason).toBe("unknown");
+  });
+
+  test("finish_reason ausente → null, nunca um valor inventado", async () => {
+    mockFetchOnce(() => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "oi" } }] }) }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.finishReason).toBeNull();
   });
 
   test("argumentos não são JSON válido → nunca lança, marca como inválido para o chamador tratar", async () => {

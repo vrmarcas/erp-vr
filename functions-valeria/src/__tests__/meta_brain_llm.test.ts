@@ -396,3 +396,65 @@ describe("Modo humano — defesa em profundidade", () => {
     expect(client.calls).toHaveLength(0);
   });
 });
+
+describe("Fase 3.5E — achado real (gpt-5-mini): ok:true nunca significa texto utilizável", () => {
+  test("ok:true, sem ferramentas, text:null, finishReason ausente → EMPTY_RESPONSE, nunca FINAL_TEXT, nunca uma resposta inventada", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: null })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("EMPTY_RESPONSE");
+    expect(trace.finalText).toBeNull();
+  });
+
+  test("ok:true, sem ferramentas, text:'' (string vazia) → também EMPTY_RESPONSE, nunca tratado como texto válido", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("EMPTY_RESPONSE");
+  });
+
+  test("ok:true, sem ferramentas, text:'   ' (só espaços) → também EMPTY_RESPONSE", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "   " })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("EMPTY_RESPONSE");
+  });
+
+  test("ok:true, sem ferramentas, text:null, finishReason:'length' → TRUNCATED_RESPONSE (distinto de EMPTY_RESPONSE — aponta para orçamento de tokens, não para um bug)", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: null, finishReason: "length" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("TRUNCATED_RESPONSE");
+  });
+
+  test("texto não vazio + finishReason:'length' (coincidência de limite exato) ainda assim conta como FINAL_TEXT — finishReason só importa quando NÃO há texto", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "Olá! Para qual finalidade a caixa será utilizada?", finishReason: "length" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).not.toBeNull();
+    expect(trace.stopReason).toBe("FINAL_TEXT");
+  });
+
+  test("resposta com tool_calls válida e finishReason:'length' simultâneo → segue processando a ferramenta normalmente (o executor de ferramentas já rejeita JSON truncado, este loop nunca bloqueia sozinho)", async () => {
+    mockExecuteTool.mockResolvedValueOnce({ ok: true, data: {}, errorCode: null, errorMessage: null });
+    const client = new ScriptedLlmClient([
+      okResult({ text: null, finishReason: "length", toolCalls: [{ id: "c1", toolName: "consultar_catalogo", arguments: { categoria: "caixas" } }] }),
+      okResult({ text: "Entendi, só um momento." }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).not.toBeNull();
+    expect(mockExecuteTool).toHaveBeenCalledWith("consultar_catalogo", { categoria: "caixas" });
+  });
+
+  test("usage.reasoningTokens é só informativo — nunca somado de novo em totalTokens (já incluído em outputTokens pelo provedor)", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "Olá!", usage: { inputTokens: 50, outputTokens: 200, reasoningTokens: 180 } })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(trace.totalTokens).toBe(250); // 50 + 200, nunca 50 + 200 + 180
+  });
+});

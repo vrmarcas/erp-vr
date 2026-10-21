@@ -15,7 +15,25 @@
  *
  * NENHUMA chamada real acontece nesta fase.
  */
-import type { LlmChatRequest, LlmChatResult, LlmMessage, LlmToolCallingClient, LlmToolCallRequest } from "./llm_tool_calling_client";
+import type { LlmChatRequest, LlmChatResult, LlmFinishReason, LlmMessage, LlmToolCallingClient, LlmToolCallRequest } from "./llm_tool_calling_client";
+
+/** FASE 3.5E — normaliza `stop_reason` da Anthropic para o tipo neutro, mesmo espírito de mapOpenAiFinishReason (llm_provider_openai.ts). */
+function mapAnthropicStopReason(raw: string | undefined | null): LlmFinishReason | null {
+  switch (raw) {
+    case "end_turn":
+    case "stop_sequence":
+      return "stop";
+    case "max_tokens":
+      return "length";
+    case "tool_use":
+      return "tool_calls";
+    case undefined:
+    case null:
+      return null;
+    default:
+      return "unknown";
+  }
+}
 
 const ANTHROPIC_API_BASE = "https://api.anthropic.com/v1";
 const ANTHROPIC_API_VERSION = "2023-06-01"; // header obrigatório da Messages API, documentado e estável
@@ -123,6 +141,7 @@ export class AnthropicToolCallingClient implements LlmToolCallingClient {
         content?: AnthropicContentBlock[];
         usage?: { input_tokens?: number; output_tokens?: number };
         model?: string;
+        stop_reason?: string | null;
       };
 
       let text: string | null = null;
@@ -141,6 +160,7 @@ export class AnthropicToolCallingClient implements LlmToolCallingClient {
         latencyMs,
         errorCode: null,
         errorMessage: null,
+        finishReason: mapAnthropicStopReason(data.stop_reason),
       };
     } catch (e) {
       clearTimeout(timer);

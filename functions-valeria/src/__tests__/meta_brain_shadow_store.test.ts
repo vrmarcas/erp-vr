@@ -126,6 +126,43 @@ describe("13 (persistência de execução obsoleta) — nunca nasce PENDING quan
   });
 });
 
+describe("Fase 3.5E — achado real (gpt-5-mini): resposta vazia/truncada nunca nasce PENDING", () => {
+  test("stopReason diferente de FINAL_TEXT (ex.: EMPTY_RESPONSE) nasce REJECTED automaticamente, mesmo com lockStillOwnedAtEnd:true", async () => {
+    const id = await persistShadowResult(baseInput({ stopReason: "EMPTY_RESPONSE", candidateText: null }));
+    const doc = await getShadowResult(id);
+    expect(doc?.review.status).toBe("REJECTED");
+    expect(doc?.review.reviewerNote).toMatch(/EMPTY_RESPONSE/);
+  });
+
+  test("stopReason TRUNCATED_RESPONSE também nasce REJECTED, nunca PENDING", async () => {
+    const id = await persistShadowResult(baseInput({ stopReason: "TRUNCATED_RESPONSE", candidateText: null }));
+    const doc = await getShadowResult(id);
+    expect(doc?.review.status).toBe("REJECTED");
+    expect(doc?.review.reviewerNote).toMatch(/TRUNCATED_RESPONSE/);
+  });
+
+  test("stopReason:'FINAL_TEXT' mas candidateText vazio/só espaços (inconsistência defensiva) também nasce REJECTED, nunca PENDING", async () => {
+    const id = await persistShadowResult(baseInput({ stopReason: "FINAL_TEXT", candidateText: "   " }));
+    const doc = await getShadowResult(id);
+    expect(doc?.review.status).toBe("REJECTED");
+  });
+
+  test("stopReason:'FINAL_TEXT' com candidateText não vazio continua nascendo PENDING normalmente (nunca uma regressão do caminho feliz)", async () => {
+    const id = await persistShadowResult(baseInput({ stopReason: "FINAL_TEXT", candidateText: "Olá! Para qual finalidade a caixa será utilizada?" }));
+    const doc = await getShadowResult(id);
+    expect(doc?.review.status).toBe("PENDING");
+  });
+
+  test("tentativa de APROVAR manualmente um resultado técnico de falha é recusada (segunda barreira independente do nascimento REJECTED)", async () => {
+    const id = await persistShadowResult(baseInput({ stopReason: "EMPTY_RESPONSE", candidateText: null }));
+    const r = await reviewShadowResult(id, "APPROVED", "tentando aprovar mesmo assim");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errorCode).toBe("INVALID_CANDIDATE");
+    const doc = await getShadowResult(id);
+    expect(doc?.review.status).toBe("REJECTED"); // nunca mudou para APPROVED
+  });
+});
+
 describe("15/16. Aprovação e rejeição de resposta atual", () => {
   test("APROVAR uma resposta cuja conversa não recebeu nada mais novo → aceito", async () => {
     mockGetRecentHomologMessages.mockResolvedValue([{ externalMessageId: "wamid.1", direction: "inbound", type: "text", text: "oi", timestampMs: 1000 }]);

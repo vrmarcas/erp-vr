@@ -18,7 +18,7 @@
  * NENHUMA chamada real acontece nesta fase — este arquivo só é exercitado
  * por testes com `fetch` mockado.
  */
-import type { LlmChatRequest, LlmChatResult, LlmMessage, LlmToolCallingClient, LlmToolCallRequest } from "./llm_tool_calling_client";
+import type { LlmChatRequest, LlmChatResult, LlmFinishReason, LlmMessage, LlmToolCallingClient, LlmToolCallRequest } from "./llm_tool_calling_client";
 
 const OPENAI_API_BASE = "https://api.openai.com/v1";
 
@@ -53,6 +53,25 @@ function toOpenAiMessages(messages: LlmMessage[]): OpenAiChatMessage[] {
 
 function toOpenAiTools(tools: LlmChatRequest["tools"]): Array<Record<string, unknown>> {
   return tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.jsonSchema } }));
+}
+
+/** FASE 3.5E — normaliza `finish_reason` da OpenAI para o tipo neutro. Nunca lança nem assume "stop" quando o valor é desconhecido/ausente (fail-visible, nunca mascara um corte real como conclusão normal). */
+function mapOpenAiFinishReason(raw: string | undefined | null): LlmFinishReason | null {
+  switch (raw) {
+    case "stop":
+      return "stop";
+    case "length":
+      return "length";
+    case "tool_calls":
+      return "tool_calls";
+    case "content_filter":
+      return "content_filter";
+    case undefined:
+    case null:
+      return null;
+    default:
+      return "unknown";
+  }
 }
 
 function parseToolCalls(toolCalls: OpenAiToolCall[] | undefined): LlmToolCallRequest[] {
@@ -129,8 +148,8 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
       }
 
       const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null; tool_calls?: OpenAiToolCall[] } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        choices?: Array<{ message?: { content?: string | null; tool_calls?: OpenAiToolCall[] }; finish_reason?: string | null }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
         model?: string;
       };
       const choice = data.choices?.[0];
@@ -138,15 +157,27 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
         return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "INVALID_RESPONSE", errorMessage: "OPENAI_SEM_CHOICES" };
       }
 
+      const finishReason = mapOpenAiFinishReason(choice.finish_reason);
+      const reasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? null;
+      if (finishReason === "length" && !choice.message?.content && !(choice.message?.tool_calls?.length)) {
+        // Achado real da Fase 3.5D: modelos de raciocínio (ex.: gpt-5-mini)
+        // podem consumir todo o orçamento de max_completion_tokens em
+        // tokens de raciocínio internos, sem sobrar nada para o texto
+        // visível NEM para uma chamada de ferramenta — nunca mascarado
+        // como uma resposta "stop" normal.
+        console.warn(`[llm_provider_openai] finish_reason="length" sem texto nem tool_calls — orçamento de tokens provavelmente esgotado em raciocínio interno (reasoningTokens=${reasoningTokens ?? "desconhecido"}, maxOutputTokens=${request.maxOutputTokens}).`);
+      }
+
       return {
         ok: true,
         text: choice.message?.content ?? null,
         toolCalls: parseToolCalls(choice.message?.tool_calls),
-        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null },
+        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null, reasoningTokens },
         model: data.model ?? request.model,
         latencyMs,
         errorCode: null,
         errorMessage: null,
+        finishReason,
       };
     } catch (e) {
       clearTimeout(timer);
