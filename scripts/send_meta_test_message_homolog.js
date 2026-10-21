@@ -27,10 +27,21 @@ const { execFileSync } = require('child_process');
 
 const PROJECT_ID = 'erp-vrmarcas-homolog';
 const PHONE_NUMBER_ID = '1422716937597859';
-// Fixa e exclusiva deste teste — NUNCA reusar para outro envio (reusar a
+// Formato do destinatário a usar — Fase 2D, 2ª tentativa (2026-10-21):
+// a 1ª tentativa (12 dígitos, sem o 9º dígito — formato em que a Meta
+// ENTREGA o `from` no webhook de entrada) foi rejeitada pela Graph API
+// com 131030 "Recipient phone number not in allowed list". Confirmado
+// visualmente no painel da Meta: o destinatário de teste está cadastrado
+// lá com 13 dígitos (COM o 9º dígito) — formato diferente do que o
+// webhook de entrada normaliza. Os dois formatos já estavam preservados
+// em authorizedTestNumbers (Fase 2C); só o filtro abaixo muda.
+const RECIPIENT_DIGIT_LENGTH = 13;
+// Fixa e exclusiva desta tentativa — NUNCA reusar para outro envio (reusar a
 // mesma chave é exatamente o que garante, via meta_idempotency.ts, que
-// rodar este script duas vezes nunca manda a mensagem duas vezes).
-const IDEMPOTENCY_KEY = 'fase2d_manual_test_send_v1';
+// rodar este script duas vezes nunca manda a mensagem duas vezes). A
+// chave da 1ª tentativa (fase2d_manual_test_send_v1) fica definitivamente
+// aposentada — registrada como FAILED, nunca reutilizada.
+const IDEMPOTENCY_KEY = 'fase2d_manual_test_send_v2';
 const MESSAGE_TEXT =
   'Olá! Aqui é a Valéria da VR Marcas. Este é um teste da nossa nova integração oficial com o WhatsApp. Recebemos sua mensagem com sucesso!';
 
@@ -48,9 +59,9 @@ function checkEligibility(cfg, phoneNumberId) {
   if (!Array.isArray(cfg.authorizedPhoneNumberIds) || !cfg.authorizedPhoneNumberIds.includes(phoneNumberId)) {
     return { ok: false, reason: 'PHONE_NUMBER_ID_NAO_AUTORIZADO' };
   }
-  const candidates = (cfg.authorizedTestNumbers || []).filter((n) => String(n).length === 12);
+  const candidates = (cfg.authorizedTestNumbers || []).filter((n) => String(n).length === RECIPIENT_DIGIT_LENGTH);
   if (candidates.length !== 1) {
-    return { ok: false, reason: `ESPERAVA_1_NUMERO_DE_12_DIGITOS_ENCONTROU_${candidates.length}` };
+    return { ok: false, reason: `ESPERAVA_1_NUMERO_DE_${RECIPIENT_DIGIT_LENGTH}_DIGITOS_ENCONTROU_${candidates.length}` };
   }
   return { ok: true, to: candidates[0] };
 }
@@ -120,7 +131,7 @@ async function run(opts) {
   return result;
 }
 
-module.exports = { checkEligibility, run, mask, IDEMPOTENCY_KEY, PHONE_NUMBER_ID, MESSAGE_TEXT };
+module.exports = { checkEligibility, run, mask, IDEMPOTENCY_KEY, PHONE_NUMBER_ID, MESSAGE_TEXT, RECIPIENT_DIGIT_LENGTH };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

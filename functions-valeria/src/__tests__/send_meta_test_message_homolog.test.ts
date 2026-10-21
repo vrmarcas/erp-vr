@@ -17,7 +17,7 @@ const BASE_CFG = {
   provider: "homolog",
   autoSendEnabled: false,
   authorizedPhoneNumberIds: [PHONE_NUMBER_ID],
-  authorizedTestNumbers: ["556299990012"], // 12 dígitos fictícios para teste
+  authorizedTestNumbers: ["5562999900121"], // 13 dígitos fictícios para teste (com 9º dígito)
   environment: "dev",
 };
 
@@ -36,10 +36,10 @@ function noopLog() {
 }
 
 describe("checkEligibility — decisão pura", () => {
-  test("elegível: todas as condições batem, devolve o número de 12 dígitos", () => {
+  test("elegível: todas as condições batem, devolve o número de 13 dígitos", () => {
     const r = checkEligibility(BASE_CFG, PHONE_NUMBER_ID);
     expect(r.ok).toBe(true);
-    expect(r.to).toBe("556299990012");
+    expect(r.to).toBe("5562999900121");
   });
 
   test("autoSendEnabled != false → nunca elegível, mesmo se true por engano", () => {
@@ -60,10 +60,10 @@ describe("checkEligibility — decisão pura", () => {
     expect(r.reason).toBe("PHONE_NUMBER_ID_NAO_AUTORIZADO");
   });
 
-  test("destinatário não autorizado (nenhum número de 12 dígitos na allowlist) → não elegível — cenário pedido", () => {
-    const r = checkEligibility({ ...BASE_CFG, authorizedTestNumbers: ["5562999900121234"] }, PHONE_NUMBER_ID); // só 16 dígitos, nenhum de 12
+  test("destinatário não autorizado (nenhum número de 13 dígitos na allowlist) → não elegível — cenário pedido", () => {
+    const r = checkEligibility({ ...BASE_CFG, authorizedTestNumbers: ["556299990012"] }, PHONE_NUMBER_ID); // só 12 dígitos, nenhum de 13
     expect(r.ok).toBe(false);
-    expect(r.reason).toMatch(/ESPERAVA_1_NUMERO_DE_12_DIGITOS_ENCONTROU_0/);
+    expect(r.reason).toMatch(/ESPERAVA_1_NUMERO_DE_13_DIGITOS_ENCONTROU_0/);
   });
 
   test("allowlist vazia → não elegível", () => {
@@ -73,7 +73,7 @@ describe("checkEligibility — decisão pura", () => {
 });
 
 describe("run() — destinatário não autorizado nunca chega a chamar sendMetaMessage", () => {
-  test("config sem número de 12 dígitos → aborta ANTES de qualquer chamada de rede/Secret Manager", async () => {
+  test("config sem número de 13 dígitos → aborta ANTES de qualquer chamada de rede/Secret Manager", async () => {
     const sendMetaMessage = jest.fn();
     const getAccessToken = jest.fn();
     const result = await run({
