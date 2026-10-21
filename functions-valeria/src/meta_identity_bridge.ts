@@ -368,28 +368,67 @@ export interface RealAtendimentoOutboundMessage {
   idempotencyKey: string;
   text: string;
   origem: "valeria" | "humano";
+  actorId?: string | null;
+  actorName?: string | null;
+  /**
+   * FASE 3.6C — por padrão "pending": uma mensagem NUNCA é marcada como
+   * "sent" só porque foi gerada/aceita internamente — só depois que o
+   * provedor (Graph API da Meta, nesta fase sempre SIMULADO) confirmar o
+   * envio (`markOutboundMessageDeliveryStatus`). Passar "sent" aqui
+   * diretamente só é aceitável para canais que não têm essa confirmação
+   * assíncrona (nenhum caso real hoje).
+   */
+  deliveryStatus?: "pending" | "sent" | "failed";
 }
 
-/** Espelha `persistOutboundHomolog`, mas na coleção REAL — `actorType` reflete a origem real (nunca "customer"), nunca sobrescreve mensagens anteriores. */
-export async function recordOutboundMessageOnRealAtendimento(atendimentoId: string, organizationId: string, msg: RealAtendimentoOutboundMessage): Promise<void> {
+/** Espelha `persistOutboundHomolog`, mas na coleção REAL — `actorType` reflete a origem real (nunca "customer"), nunca sobrescreve mensagens anteriores. Idempotente pelo doc id (`pending_${idempotencyKey}`) — uma segunda chamada com a MESMA `idempotencyKey` nunca cria um segundo documento (escreve com `merge` no mesmo doc). Devolve o id do documento para uma eventual confirmação tardia do provedor via `markOutboundMessageDeliveryStatus`. */
+export async function recordOutboundMessageOnRealAtendimento(atendimentoId: string, organizationId: string, msg: RealAtendimentoOutboundMessage): Promise<{ messageDocId: string }> {
   const db = admin.firestore();
-  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL).doc(`pending_${msg.idempotencyKey}`);
+  const messageDocId = `pending_${msg.idempotencyKey}`;
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL).doc(messageDocId);
   await ref.set(
     {
-      id: `pending_${msg.idempotencyKey}`,
+      id: messageDocId,
       atendimentoId,
       providerMessageId: null,
       idempotencyKey: msg.idempotencyKey,
       actorType: msg.origem === "humano" ? "human" : "valeria",
-      actorId: null,
-      actorName: null,
+      actorId: msg.actorId ?? null,
+      actorName: msg.actorName ?? null,
       text: msg.text,
       attachments: [],
-      deliveryStatus: "sent",
+      deliveryStatus: msg.deliveryStatus ?? "pending",
       provider: "meta",
       createdAt: Date.now(),
     },
-    { merge: false }
+    { merge: true }
   );
-  await db.collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ ultimaMensagem: msg.text, ultimaInteracaoEm: Date.now(), updatedAt: Date.now(), organizationId }, { merge: true });
+  if ((msg.deliveryStatus ?? "pending") === "sent") {
+    await db.collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ ultimaMensagem: msg.text, ultimaInteracaoEm: Date.now(), updatedAt: Date.now(), organizationId }, { merge: true });
+  }
+  return { messageDocId };
+}
+
+/**
+ * Confirmação (tardia ou imediata) do provedor — SÓ aqui uma mensagem
+ * passa a "sent"/"failed". Nunca cria um documento novo (`merge:true`
+ * sobre o mesmo id criado por `recordOutboundMessageOnRealAtendimento`)
+ * — uma confirmação que chega depois de outra (fora de ordem) nunca
+ * regride um estado terminal já conhecido.
+ */
+export async function markOutboundMessageDeliveryStatus(
+  atendimentoId: string,
+  messageDocId: string,
+  result: { status: "sent" | "failed"; providerMessageId?: string | null; organizationId: string; text: string }
+): Promise<void> {
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL).doc(messageDocId);
+  const snap = await ref.get();
+  if (!snap.exists) return; // nunca cria a mensagem aqui — confirmação sem registro prévio é um erro de uso do chamador, não um estado válido.
+  const atual = snap.data() as { deliveryStatus?: string } | undefined;
+  if (atual?.deliveryStatus === "sent" || atual?.deliveryStatus === "failed") return; // estado terminal — nunca regredido por uma confirmação fora de ordem.
+  await ref.set({ deliveryStatus: result.status, providerMessageId: result.providerMessageId ?? null }, { merge: true });
+  if (result.status === "sent") {
+    await db.collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ ultimaMensagem: result.text, ultimaInteracaoEm: Date.now(), updatedAt: Date.now(), organizationId: result.organizationId }, { merge: true });
+  }
 }

@@ -74,7 +74,17 @@ d("meta_identity_bridge — Firestore Emulator real (Fase 3.6B)", () => {
 
   // 2. Cliente existente
   test("2. Cliente existente (telefone cadastrado) — associa clienteId real, nunca inventa um id", async () => {
-    const fromPhone = uniq("5516988880002").slice(0, 11); // mantém formato de telefone plausível
+    // FASE 3.6C — achado real: `uniq(prefix).slice(0, 11)` fatiava só o
+    // PREFIXO fixo (o timestamp/random ficava fora dos 11 caracteres),
+    // produzindo sempre o MESMO telefone em toda execução — como o
+    // Firestore Emulator é um processo de longa duração reaproveitado por
+    // várias invocações de teste nesta rodada, isso colidia com estado de
+    // uma execução anterior (a ponte de identidade é idempotente por
+    // telefone/organização, então a segunda execução via de regra
+    // devolvia o registro JÁ existente da vez anterior, com o cliente
+    // errado). Corrigido construindo um telefone único de verdade a cada
+    // execução (DDD fixo "16" + 9 dígitos derivados do timestamp atual).
+    const fromPhone = "55169" + String(Date.now()).slice(-8);
     await seedClientes([{ id: "cli_existente_1", nome: "Cliente Real", tel: fromPhone }]);
     const { resolveOrCreateIdentity } = require("../meta_identity_bridge");
     const context = ctxFor(fromPhone);
@@ -121,7 +131,7 @@ d("meta_identity_bridge — Firestore Emulator real (Fase 3.6B)", () => {
   // 5. Número com 12 e 13 dígitos
   test("5. Telefone com 12 dígitos (sem 9º) no cadastro casa com 13 dígitos (com 9º) vindos da Meta — mesmo cliente", async () => {
     const ddd = "16";
-    const numeroBase = "988880005";
+    const numeroBase = "9" + String(Date.now()).slice(-8); // único por execução — ver nota do cenário 2
     const telCadastro12 = `55${ddd}${numeroBase.slice(1)}`; // 12 dígitos, sem o 9
     const fromMeta13 = `55${ddd}${numeroBase}`; // 13 dígitos, com o 9 (o que a Meta manda)
     await seedClientes([{ id: "cli_12e13", nome: "Cliente Migrado", tel: telCadastro12 }]);
@@ -135,7 +145,7 @@ d("meta_identity_bridge — Firestore Emulator real (Fase 3.6B)", () => {
   // 6. Telefones ambíguos
   test("6. Telefones ambíguos (dois clientes com a mesma chave canônica) — NUNCA associa automaticamente, marca ambiguous", async () => {
     const ddd = "16";
-    const numero8 = "88880006";
+    const numero8 = String(Date.now()).slice(-8); // único por execução — ver nota do cenário 2
     await seedClientes([
       { id: "cli_ambiguo_a", nome: "Cliente A", tel: `55${ddd}9${numero8}` },
       { id: "cli_ambiguo_b", nome: "Cliente B (mesma chave canônica)", tel: `55${ddd}${numero8}` },
