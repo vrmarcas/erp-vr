@@ -23,11 +23,27 @@
  * (que nunca pede um envio) — ver seção 11/12 do pedido da Fase 2.
  */
 import * as functions from "firebase-functions";
+import * as admin from "firebase-admin";
 import type { Response as FnResponse } from "express";
 // `functions.https.Request` (não o `Request` puro do express) é o tipo que
 // o Firebase Functions Gen 1 realmente injeta — é o único que declara
 // `rawBody: Buffer`, essencial para a verificação de assinatura HMAC.
 type FnRequest = functions.https.Request;
+
+// Fase 2B/2C — achado real em produção (homologação): no codebase completo
+// `functions-valeria`, `admin.initializeApp()` roda como efeito colateral de
+// importar `valeria.ts`/`catalog_tools.ts` (padrão `if (!admin.apps.length)
+// admin.initializeApp();`). O pacote ISOLADO `functions-meta-homolog`
+// (gerado por scripts/prepare_meta_homolog_deploy_package.js) só contém os
+// módulos meta_*.ts e nunca importa esses dois arquivos — sem esta linha,
+// toda chamada a `admin.firestore()` falhava com "The default Firebase app
+// does not exist", capturada pelo fail-closed de `meta_config.ts` (o canal
+// ficava sempre silenciosamente "disabled", nunca processando nada de
+// verdade, mas também nunca quebrando nem gravando dado errado — o
+// fail-closed funcionou como desenhado, só não havia init nenhum para
+// funcionar de verdade). Mesmo padrão exato de `valeria.ts`/`catalog_tools.ts`,
+// replicado aqui porque este é o entrypoint real do pacote isolado.
+if (!admin.apps.length) admin.initializeApp();
 
 import { verifyMetaSignature, verifySubscriptionChallenge } from "./meta_signature";
 import { parseMetaWebhookPayload } from "./meta_event_parser";

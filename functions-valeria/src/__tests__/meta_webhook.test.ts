@@ -44,6 +44,8 @@ function makeFakeSubcollection(parentCol: string, parentId: string, subName: str
 }
 
 jest.mock("firebase-admin", () => ({
+  apps: [{}], // simula app já inicializado — meta_webhook.ts faz `if (!admin.apps.length) admin.initializeApp();` no load do módulo
+  initializeApp: jest.fn(),
   firestore: () => ({
     collection: (name: string) => {
       collectionCallLog.push(name);

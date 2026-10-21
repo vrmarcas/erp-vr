@@ -73,6 +73,13 @@ describe("meta_webhook.ts nunca chama meta_message_sender fora do bloco de autoS
   });
 });
 
+describe("meta_webhook.ts inicializa o Admin SDK (Fase 2C, achado real em homologação)", () => {
+  test("meta_webhook.ts contém o guard `if (!admin.apps.length) admin.initializeApp();` — sem ele, o pacote isolado functions-meta-homolog (que nunca importa valeria.ts/catalog_tools.ts) nunca inicializa o Firebase Admin, e todo acesso a Firestore falha silenciosamente via fail-closed", () => {
+    const content = src("meta_webhook.ts");
+    expect(content).toMatch(/if\s*\(\s*!admin\.apps\.length\s*\)\s*admin\.initializeApp\(\);/);
+  });
+});
+
 describe("meta_conversation_adapter.ts nunca referencia coleções operacionais reais", () => {
   test("nenhuma string literal de coleção operacional real aparece no arquivo", () => {
     const content = src("meta_conversation_adapter.ts");
