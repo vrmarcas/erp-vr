@@ -32,6 +32,7 @@ import { runShadowTurn } from "./meta_brain_shadow_runner";
 import { newCostGuardSessionState } from "./meta_brain_cost_guard";
 import { loadCatalogDraftShadow } from "./meta_brain_shadow_commercial_state";
 import { getShadowResult } from "./meta_brain_shadow_store";
+import { DEFAULT_BRAIN_LIMITS, type BrainLimits } from "./meta_brain_llm";
 
 const CONFIRM_PAID_CALL_ENV_VAR = "VALERIA_CONFIRM_PAID_CALL";
 
@@ -93,15 +94,32 @@ async function main(): Promise<void> {
   const evt = buildScenarioEvent("caixa_acrilico", process.env.VALERIA_SCENARIO_CONVERSATION_SUFFIX);
   console.log(`[run_real_shadow_test_cli] conversa sintética: phoneNumberId=${evt.message.phoneNumberId} from=${evt.message.from} texto="${evt.message.text}"`);
 
+  // Fase 3.5F — teto de saída configurável para este teste (achado da
+  // Fase 3.5D/E: modelos de raciocínio podem esgotar o orçamento de
+  // max_completion_tokens só em raciocínio interno; 4000 dá margem real
+  // para texto visível). `maxOutputTokens` deriva de `maxResponseChars`
+  // (meta_brain_llm.ts) — nenhum outro limite é alterado (maxToolIterations/
+  // maxWallClockMs/maxTotalTokens/maxToolCallsPerResponse/historyLimit
+  // continuam os padrões, "não aumente outros limites sem necessidade").
+  // `reasoning_effort` NÃO foi enviado nesta rodada: a documentação oficial
+  // confirma o parâmetro de forma genérica, mas nenhuma página específica
+  // de gpt-5-mini confirma quais valores de esforço ele aceita — decisão
+  // consciente de não enviar um parâmetro não confirmado para este modelo
+  // específico (ver relatório da Fase 3.5F).
+  const outputTokenBudget = Number(process.env.VALERIA_MAX_OUTPUT_TOKENS || 4000);
+  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxResponseChars: outputTokenBudget };
+  console.log(`[run_real_shadow_test_cli] orçamento de tokens de saída (maxOutputTokens): ${outputTokenBudget} | teto total do turno (maxTotalTokens, inalterado): ${limits.maxTotalTokens}`);
+
   const estadoAntes = await loadCatalogDraftShadow(evt.message.from);
   logState("ANTES da simulação", estadoAntes);
 
-  const { trace, shadowResultId } = await runShadowTurn(client, model, evt);
+  const { trace, shadowResultId } = await runShadowTurn(client, model, evt, limits);
 
   const estadoDepois = await loadCatalogDraftShadow(evt.message.from);
   logState("DEPOIS da simulação", estadoDepois);
 
   console.log(`[run_real_shadow_test_cli] turno concluído — shadowResultId=${shadowResultId} stopReason=${trace.stopReason} iteracoes=${trace.iterationsUsed} tokensTotal=${trace.totalTokens} duracaoMs=${trace.durationMs}`);
+  console.log(`[run_real_shadow_test_cli] chamadas ao modelo nesta execução (finish_reason/tokens por chamada): ${JSON.stringify(trace.llmCalls, null, 2)}`);
   console.log(`[run_real_shadow_test_cli] ferramentas chamadas neste turno: ${JSON.stringify(trace.toolCalls, null, 2)}`);
   console.log(`[run_real_shadow_test_cli] resposta candidata EXATA (revisar antes de qualquer aprovação — nunca enviada automaticamente): ${JSON.stringify(trace.finalText)}`);
 

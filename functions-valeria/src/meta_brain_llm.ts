@@ -70,6 +70,15 @@ export interface BrainTurnToolCallTrace {
   resultData: unknown;
 }
 
+/** FASE 3.5F — um registro por chamada real ao provedor nesta execução (nunca por tool call) — diagnóstico completo de cada resposta do modelo, pedido explicitamente na seção 4 do pedido ("finish_reason de cada chamada"). */
+export interface BrainTurnLlmCallTrace {
+  finishReason: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  reasoningTokens: number | null;
+  hadToolCalls: boolean;
+}
+
 export interface BrainTurnTrace {
   promptVersion: string;
   providerName: string;
@@ -81,6 +90,8 @@ export interface BrainTurnTrace {
   iterationsUsed: number;
   totalTokens: number;
   toolCalls: BrainTurnToolCallTrace[];
+  /** Uma entrada por chamada real ao provedor (distinta de `toolCalls`, que é por ferramenta executada). */
+  llmCalls: BrainTurnLlmCallTrace[];
   finalText: string | null;
   /** token de posse do lock durante este turno — `null` quando o lock nem chegou a ser adquirido (ex.: HUMAN_MODE). */
   lockToken: string | null;
@@ -231,6 +242,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     ];
 
     const toolCallTraces: BrainTurnToolCallTrace[] = [];
+    const llmCallTraces: BrainTurnLlmCallTrace[] = [];
     let totalTokens = 0;
     let effectToolFiredThisTurn = false;
     let finalText: string | null = null;
@@ -264,6 +276,14 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         stopReason = "PROVIDER_ERROR";
         break;
       }
+
+      llmCallTraces.push({
+        finishReason: result.finishReason ?? null,
+        inputTokens: result.usage.inputTokens ?? null,
+        outputTokens: result.usage.outputTokens ?? null,
+        reasoningTokens: result.usage.reasoningTokens ?? null,
+        hadToolCalls: !!result.toolCalls && result.toolCalls.length > 0,
+      });
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
         // Fase 3.5E — achado real: `ok:true` nunca significa "texto
@@ -342,6 +362,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       iterationsUsed,
       totalTokens,
       toolCalls: toolCallTraces,
+      llmCalls: llmCallTraces,
       lockToken,
     });
 
@@ -382,6 +403,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       iterationsUsed: 0,
       totalTokens: 0,
       toolCalls: [],
+      llmCalls: [],
       finalText: null,
       lockToken,
       lockStillOwnedAtEnd: true,
