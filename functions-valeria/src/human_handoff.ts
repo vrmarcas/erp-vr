@@ -1,5 +1,6 @@
 /**
  * human_handoff.ts — ValerIA 2.0, Fase C.1 (endurecimento operacional, 2026-09-19).
+ * Refatorado na Fase 3.1A (2026-10-21) — ver nota abaixo.
  *
  * QUOTE_REVIEW precisa acionar `requiresHuman`/`valeria_handoffs` no
  * atendimento — mecanismo que vive em `functions/src/atendimentos.ts`
@@ -19,65 +20,41 @@
  * chamada — ela acontece dentro da MESMA invocação de
  * valeriaUpdateCatalogQualification.
  *
- * NÃO testável end-to-end nesta sessão (exigiria ambiente real com as 2
- * Functions deployadas) — a lógica de composição (quando chamar, com qual
- * payload) é testada isoladamente; a chamada HTTP em si segue o mesmo
- * contrato já auditado de `atdSolicitarHumanoValeria`, mas precisa de
- * verificação em homologação real (Fase D) antes de qualquer ativação.
+ * FASE 3.1A — achado real da auditoria de integração com o futuro cérebro
+ * Meta: esta função tinha (e, via `ProductionQuoteReviewGateway`, ainda
+ * tem, SEM NENHUMA MUDANÇA DE COMPORTAMENTO) um endpoint de produção
+ * hardcoded. Reutilizar `executeReadyCatalogDraftSideEffects` (que chama
+ * esta função) em processo, dentro do pacote isolado de homologação,
+ * faria uma chamada HTTP REAL e autenticada à produção. Corrigido
+ * injetando a implementação via `commercial_effects_gateway.ts` —
+ * `getQuoteReviewGateway()` decide produção vs. homologação/simulado
+ * EXCLUSIVAMENTE a partir de `environment_guard.ts` (nunca de um
+ * parâmetro desta função, nunca de resposta do LLM). A assinatura pública
+ * `requestQuoteReview(input)` é EXATAMENTE a mesma de antes — nenhum
+ * chamador (`commercial_quote_orchestrator.ts` incluído) precisa mudar
+ * uma linha. Prova de compatibilidade: `commercial_effects_gateway.test.ts`
+ * confirma que, em ambiente "production", o comportamento (URL, payload,
+ * tratamento de erro) é byte-a-byte idêntico ao desta função antes da
+ * Fase 3.1A.
  */
-import * as admin from "firebase-admin";
+import { getQuoteReviewGateway } from "./commercial_effects_gateway";
+import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 
-const PROJECT_ID = "erp-vrmarcas";
-const REGION = "us-central1";
-const ENDPOINT_URL = `https://${REGION}-${PROJECT_ID}.cloudfunctions.net/atdSolicitarHumanoValeria`;
+export type { RequestQuoteReviewInput, RequestQuoteReviewResult };
 
-async function loadSharedSecret(): Promise<string | null> {
-  const doc = await admin.firestore().collection("erp_vr").doc("valeria_config").get();
-  if (!doc.exists) return null;
-  const raw = doc.data()?.data;
-  if (!raw) return null;
-  try {
-    return (JSON.parse(raw) as { secret?: string }).secret || null;
-  } catch {
-    return null;
-  }
-}
-
-export interface RequestQuoteReviewInput {
-  conversationId: string;
-  organizationId: string;
-  motivo: string;
-  requestId: string; // determinístico — idempotência do lado de atdSolicitarHumanoValeria
-}
-
-export interface RequestQuoteReviewResult {
-  ok: boolean;
-  jaSolicitado: boolean;
-  error?: string;
-}
-
+/**
+ * Preserva a garantia original (nunca lança — sempre devolve um
+ * `RequestQuoteReviewResult`): `getQuoteReviewGateway()` lança quando o
+ * ambiente é indeterminado (fail-closed, de propósito), mas essa exceção
+ * é capturada aqui e convertida num retorno seguro, exatamente como
+ * qualquer outra falha desta função já era tratada antes da Fase 3.1A.
+ */
 export async function requestQuoteReview(input: RequestQuoteReviewInput): Promise<RequestQuoteReviewResult> {
-  const secret = await loadSharedSecret();
-  if (!secret) {
-    console.error("[human_handoff] erp_vr/valeria_config sem secret — não foi possível solicitar QUOTE_REVIEW.");
-    return { ok: false, jaSolicitado: false, error: "SHARED_SECRET_NOT_CONFIGURED" };
-  }
-
   try {
-    const res = await fetch(ENDPOINT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },
-      body: JSON.stringify({
-        conversationId: input.conversationId,
-        organizationId: input.organizationId,
-        motivo: input.motivo,
-        requestId: input.requestId,
-      }),
-    });
-    const data = (await res.json()) as { ok?: boolean; jaSolicitado?: boolean; error?: string };
-    return { ok: !!data.ok, jaSolicitado: !!data.jaSolicitado, error: data.error };
+    const gateway = getQuoteReviewGateway();
+    return await gateway.requestQuoteReview(input);
   } catch (e) {
-    console.error("[human_handoff] falha ao chamar atdSolicitarHumanoValeria:", (e as Error).message);
-    return { ok: false, jaSolicitado: false, error: "REQUEST_FAILED" };
+    console.error("[human_handoff] bloqueado por ambiente indeterminado:", (e as Error).message);
+    return { ok: false, jaSolicitado: false, error: "ENVIRONMENT_INDETERMINATE" };
   }
 }
