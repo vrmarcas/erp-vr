@@ -1,0 +1,66 @@
+/**
+ * meta_brain_shadow_commercial_effects.ts — Fase 3.4 (2026-10-21).
+ *
+ * Descreve, sem executar, os efeitos que o caminho REAL produziria —
+ * reaproveitando as MESMAS verificações de elegibilidade do caminho real
+ * (`loadVitreProduct`, `findGroupOf`, `validateMatchedProduct`,
+ * `draftDocId`), nunca uma segunda implementação da regra de negócio
+ * (seção 2/4 do pedido). A única diferença do caminho real
+ * (`executeReadyCatalogDraftSideEffects`, commercial_quote_orchestrator.ts)
+ * é que este módulo NUNCA chama `createVitreDraftIfNotExists` (grava
+ * `vitre_orcamentos`) nem `requestQuoteReview` (handoff real/HTTP) — ambos
+ * ficam de fora por construção (nem são importados aqui).
+ *
+ * `CommercialSideEffectResult.simulated` (adicionado nesta fase,
+ * opcional, nunca setado pelo caminho real) marca explicitamente que o
+ * resultado veio deste descritor — nunca confundível com uma execução
+ * real, mesmo lendo o JSON do resultado fora de contexto.
+ */
+import type { CommercialSideEffectInput, CommercialSideEffectResult } from "./commercial_quote_orchestrator";
+import { validateMatchedProduct } from "./qualification_engine";
+import { loadVitreProduct, findGroupOf } from "./catalog_tools_helpers";
+import { draftDocId } from "./vitre_draft_writer";
+import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
+
+function simulatedFail(errorCode: string): CommercialSideEffectResult {
+  return { executed: false, draftCreated: false, alreadyExisted: false, quoteId: null, handoffRequested: false, errorCode, simulated: true };
+}
+
+/**
+ * Mesma cadeia de elegibilidade de `executeReadyCatalogDraftSideEffects`
+ * (produto revalidado contra o Firestore real, preço real, mesmos códigos
+ * de erro) — só não cria o rascunho Vitre nem aciona o handoff de
+ * verdade. `quoteId` é o id DETERMINÍSTICO que SERIA usado (nunca lido de
+ * um documento recém-criado, porque nenhum é criado).
+ */
+export async function describeReadyCatalogDraftEffectsForShadow(input: CommercialSideEffectInput): Promise<CommercialSideEffectResult> {
+  if (!input.draft.matchedProductId) return simulatedFail("PRODUCT_NOT_FOUND");
+  if (input.draft.fields.quantity == null || input.draft.fields.quantity <= 0) return simulatedFail("INVALID_QUANTITY");
+
+  const produtoFinal = await loadVitreProduct(input.draft.matchedProductId);
+  const groupFinal = findGroupOf(input.catalogGroups, input.draft.catalogGroupId);
+  const validacaoFinal = validateMatchedProduct(input.draft.matchedProductId, groupFinal, produtoFinal);
+  if (!validacaoFinal.valid) return simulatedFail(`INVALID_PRODUCT:${validacaoFinal.reasonCode}`);
+  if (!produtoFinal?.precoVenda) return simulatedFail("PRICE_UNAVAILABLE");
+
+  return {
+    executed: true,
+    draftCreated: true, // "seria criado" — ver `simulated:true`, nunca uma escrita real
+    alreadyExisted: false,
+    quoteId: draftDocId(input.conversationId),
+    handoffRequested: true,
+    errorCode: null,
+    simulated: true,
+  };
+}
+
+/**
+ * Drop-in para `requestQuoteReview` (mesma assinatura) — nunca chama o
+ * gateway real (`commercial_effects_gateway.ts`), nunca faz HTTP. Usado
+ * tanto pela variante sombra de `atualizar_qualificacao` quanto de
+ * `transferir_para_humano` (meta_brain_tools.ts).
+ */
+export async function describeQuoteReviewForShadow(input: RequestQuoteReviewInput): Promise<RequestQuoteReviewResult> {
+  void input;
+  return { ok: true, jaSolicitado: false, simulated: true };
+}

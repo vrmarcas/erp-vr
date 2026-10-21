@@ -43,6 +43,7 @@ import {
   emptyCatalogDraft,
   markCatalogDraftPromoted,
   formatPersonalizationForObservacoes,
+  type CatalogDraft,
   type FieldUpdate,
 } from "./catalog_draft";
 import {
@@ -50,14 +51,15 @@ import {
   saveTechnicalBriefing,
   mergeTechnicalBriefing,
 } from "./technical_briefing_store";
-import { computeQualificationGaps, type CategoriaComercial } from "./technical_briefing";
+import { computeQualificationGaps, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import type { CategoryQualificationSignals } from "./custom_briefing_patch";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
 import { getActiveCatalogConfig, getAllActiveCatalogConfigs, catalogGroupsFromConfig } from "./catalog";
 import { getActiveCatalogComercialConfig } from "./catalog_comercial";
 import { buildCatalogAvailabilityPayload, loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
-import { executeReadyCatalogDraftSideEffects } from "./commercial_quote_orchestrator";
+import { executeReadyCatalogDraftSideEffects, type CommercialSideEffectInput, type CommercialSideEffectResult } from "./commercial_quote_orchestrator";
 import { requestQuoteReview } from "./human_handoff";
+import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
@@ -331,8 +333,39 @@ function forceCustomForCategory(categoria: string | null): boolean {
   return categoria === "trofeus" || categoria === "placas";
 }
 
-async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): Promise<AtualizarQualificacaoOutput> {
-  const draftAtual = (await loadCatalogDraft(input.conversationId)) || emptyCatalogDraft(input.conversationId, null, false);
+/**
+ * FASE 3.4 — dependências de ESTADO/EFEITO injetáveis (seção 2 do pedido:
+ * "refatore apenas o necessário para permitir dois modos de execução").
+ * Default = exatamente as mesmas funções que esta função já chamava
+ * diretamente antes desta fase — zero mudança de comportamento para o
+ * único chamador real (`executeTool`, que nunca passa um segundo
+ * argumento). O MODO SOMBRA (`meta_brain_shadow_tools.ts`) é o único lugar
+ * que injeta algo diferente — sempre lendo/gravando só a coleção isolada
+ * `valeria_meta_brain_shadow_commercial_state` e nunca executando o
+ * efeito externo de verdade (`meta_brain_shadow_commercial_effects.ts`).
+ */
+export interface AtualizarQualificacaoDeps {
+  loadCatalogDraft: (conversationId: string) => Promise<CatalogDraft | null>;
+  saveCatalogDraft: (draft: CatalogDraft) => Promise<void>;
+  markCatalogDraftPromoted: (conversationId: string, tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff", id: string) => Promise<void>;
+  loadTechnicalBriefing: (conversationId: string) => Promise<TechnicalBriefing>;
+  saveTechnicalBriefing: (conversationId: string, b: TechnicalBriefing) => Promise<void>;
+  executeReadyCatalogDraftSideEffects: (input: CommercialSideEffectInput) => Promise<CommercialSideEffectResult>;
+  requestQuoteReview: (input: RequestQuoteReviewInput) => Promise<RequestQuoteReviewResult>;
+}
+
+export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
+  loadCatalogDraft,
+  saveCatalogDraft,
+  markCatalogDraftPromoted,
+  loadTechnicalBriefing,
+  saveTechnicalBriefing,
+  executeReadyCatalogDraftSideEffects,
+  requestQuoteReview,
+};
+
+export async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput, deps: AtualizarQualificacaoDeps = REAL_ATUALIZAR_QUALIFICACAO_DEPS): Promise<AtualizarQualificacaoOutput> {
+  const draftAtual = (await deps.loadCatalogDraft(input.conversationId)) || emptyCatalogDraft(input.conversationId, null, false);
 
   const categoria = input.categoria || draftAtual.category || null;
   const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();
@@ -376,7 +409,7 @@ async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): 
   const qualification = computeQualificationState(draftAtualizado);
   draftAtualizado.qualificationStatus = qualification.qualificationStatus;
   draftAtualizado.missingFields = qualification.missingFields;
-  await saveCatalogDraft(draftAtualizado);
+  await deps.saveCatalogDraft(draftAtualizado);
 
   const persistence: QualificationPersistence = {
     qualificationUpdated: true,
@@ -390,7 +423,14 @@ async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): 
   if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !draftAtualizado.promovido) {
     // ÚNICO ponto que cria orçamento real (commercial_quote_orchestrator.ts)
     // — nunca reimplementado aqui, mesmo helper usado pelo active pilot.
-    const sideEffect = await executeReadyCatalogDraftSideEffects({
+    // Nota (Fase 3.4): `markCatalogDraftPromoted` para "vitre_rascunho" é
+    // responsabilidade da PRÓPRIA `executeReadyCatalogDraftSideEffects`
+    // real (ver commercial_quote_orchestrator.ts) — nunca duplicado aqui.
+    // O descritor sombra (`describeReadyCatalogDraftEffectsForShadow`) não
+    // marca o draft simulado como promovido; um turno sombra repetido
+    // simplesmente redescreve o mesmo efeito de novo — sempre seguro,
+    // nunca executa nada de verdade de qualquer forma.
+    const sideEffect = await deps.executeReadyCatalogDraftSideEffects({
       conversationId: input.conversationId,
       organizationId: input.organizationId,
       channelPhone: input.channelPhone,
@@ -400,13 +440,13 @@ async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): 
     persistence.catalogDraftCreated = sideEffect.draftCreated || sideEffect.alreadyExisted;
     persistence.quoteReviewCreated = sideEffect.handoffRequested;
   } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !draftAtualizado.promovido) {
-    const result = await requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${input.conversationId}` });
+    const result = await deps.requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "PRODUCT_MAPPING_REQUIRED", requestId: `meta_brain_product_mapping_${input.conversationId}` });
     persistence.productMappingReviewRequested = result.ok || result.jaSolicitado;
-    await markCatalogDraftPromoted(input.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
+    await deps.markCatalogDraftPromoted(input.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
   } else if (qualification.qualificationStatus === "UNSUPPORTED" && !draftAtualizado.promovido) {
-    const result = await requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${input.conversationId}` });
+    const result = await deps.requestQuoteReview({ conversationId: input.conversationId, organizationId: input.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${input.conversationId}` });
     persistence.unsupportedHandoffRequested = result.ok || result.jaSolicitado;
-    await markCatalogDraftPromoted(input.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
+    await deps.markCatalogDraftPromoted(input.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
   } else if (draftAtualizado.promovido) {
     if (draftAtualizado.promovidoParaTipo === "vitre_rascunho") { persistence.catalogDraftCreated = true; persistence.quoteReviewCreated = true; }
     else if (draftAtualizado.promovidoParaTipo === "product_mapping_review") persistence.productMappingReviewRequested = true;
@@ -419,7 +459,7 @@ async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): 
 
   if (qualification.qualificationStatus === "ROUTED_TO_CUSTOM") {
     const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
-    const atual = await loadTechnicalBriefing(input.conversationId);
+    const atual = await deps.loadTechnicalBriefing(input.conversationId);
     const categoriaComercialParaPatch = atual.categoriaComercial == null ? categoriaComercialDe(categoria) : undefined;
     const patch = buildCustomTechnicalBriefingPatch({
       baseCatalogGroupId: draftAtualizado.baseCatalogGroupId,
@@ -435,7 +475,7 @@ async function executeAtualizarQualificacao(input: AtualizarQualificacaoInput): 
       categorySignals: input.categoryQualificationSignals,
     });
     const atualizado = mergeTechnicalBriefing(atual, patch);
-    await saveTechnicalBriefing(input.conversationId, atualizado);
+    await deps.saveTechnicalBriefing(input.conversationId, atualizado);
     persistence.technicalBriefingUpdated = true;
     const gaps = computeQualificationGaps(atualizado);
     technicalNextField = gaps.nextField;
@@ -501,7 +541,14 @@ function validateTransferirParaHumanoInput(raw: unknown): TransferirParaHumanoIn
   };
 }
 
-async function executeTransferirParaHumano(input: TransferirParaHumanoInput): Promise<TransferirParaHumanoOutput> {
+/** FASE 3.4 — mesmo padrão de injeção de `AtualizarQualificacaoDeps` acima, aplicado à única chamada de efeito desta ferramenta. */
+export interface TransferirParaHumanoDeps {
+  requestQuoteReview: (input: RequestQuoteReviewInput) => Promise<RequestQuoteReviewResult>;
+}
+
+export const REAL_TRANSFERIR_PARA_HUMANO_DEPS: TransferirParaHumanoDeps = { requestQuoteReview };
+
+export async function executeTransferirParaHumano(input: TransferirParaHumanoInput, deps: TransferirParaHumanoDeps = REAL_TRANSFERIR_PARA_HUMANO_DEPS): Promise<TransferirParaHumanoOutput> {
   // SEGURANÇA (seção 3/6 do pedido): o LLM nunca decide "isso merece
   // humano" livremente — só reporta sinais observáveis (texto do cliente,
   // flags já computadas por outros módulos determinísticos); quem decide
@@ -517,7 +564,7 @@ async function executeTransferirParaHumano(input: TransferirParaHumanoInput): Pr
     return { requiresHuman: false, humanReason: null, requested: false, alreadyRequested: false };
   }
 
-  const quoteReview = await requestQuoteReview({
+  const quoteReview = await deps.requestQuoteReview({
     conversationId: input.conversationId,
     organizationId: input.organizationId,
     motivo: result.humanReason ?? "OTHER",

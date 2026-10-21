@@ -1,36 +1,43 @@
 /**
- * meta_brain_shadow_tools.ts — Fase 3.3 (2026-10-21).
+ * meta_brain_shadow_tools.ts — Fase 3.3 (2026-10-21), estendido na Fase 3.4
+ * (2026-10-21) para reproduzir fielmente a decisão comercial determinística
+ * de `atualizar_qualificacao`/`transferir_para_humano` sem nunca produzir
+ * o efeito real.
  *
- * Executor de ferramentas do MODO SOMBRA — a camada que garante (seção 3
- * do pedido) que o modo sombra nunca produz consequência comercial real,
- * mesmo que o modelo de IA (ou uma injeção de prompt) peça para isso
- * acontecer.
- *
- * Regra única e estrutural, nunca dependente de `environment_guard.ts`:
+ * Regra estrutural, nunca dependente de `environment_guard.ts`:
  *  - PURE / READ → delega para `executeTool()` real (já gated por
  *    `assertToolAllowedNow`, só leitura, nenhum efeito possível por
- *    definição de classe).
- *  - WRITE / EXTERNAL_EFFECT → NUNCA chama a implementação real. A entrada
- *    é validada com o MESMO validador da ferramenta real (reaproveitado
- *    via `validateToolInputForShadow`, nunca duplicado), e o resultado é
- *    sempre um registro estruturado da INTENÇÃO — nunca finge que uma
- *    escrita, um handoff ou um envio aconteceu de verdade.
- *
- * Isto cobre, por construção, toda a lista da seção 3 do pedido (criação
- * de orçamento real, alteração de cliente real, oportunidade real,
- * handoff real, envio de mensagem, escrita em produção, chamada HTTP de
- * produção) — nenhuma delas tem código-fonte algum para executar essas
- * ações fora de `atualizar_qualificacao`/`transferir_para_humano`
- * (EXTERNAL_EFFECT) e `saveTechnicalBriefing`/`saveCatalogDraft` (WRITE,
- * acionadas só de dentro de `atualizar_qualificacao`) — bloquear essas
- * duas ferramentas na raiz bloqueia toda a lista.
+ *    definição de classe) — dados REAIS (catálogo, produto), nunca
+ *    inventados.
+ *  - WRITE / EXTERNAL_EFFECT com um caminho sombra explícito registrado
+ *    (`SHADOW_TOOL_HANDLERS`, hoje: `atualizar_qualificacao` e
+ *    `transferir_para_humano`) → executa a MESMA função de decisão do
+ *    caminho real (`executeAtualizarQualificacao`/
+ *    `executeTransferirParaHumano`, meta_brain_tools.ts — nunca uma
+ *    segunda implementação), mas com DEPENDÊNCIAS injetadas que nunca
+ *    tocam o estado comercial real nem disparam um efeito externo de
+ *    verdade: estado lido/gravado só em
+ *    `valeria_meta_brain_shadow_commercial_state`
+ *    (meta_brain_shadow_commercial_state.ts) e todo efeito
+ *    (orçamento/handoff) substituído por uma DESCRIÇÃO estruturada
+ *    (meta_brain_shadow_commercial_effects.ts).
+ *  - WRITE / EXTERNAL_EFFECT SEM caminho sombra registrado → fail-closed,
+ *    exatamente como a Fase 3.3: só valida a entrada (reaproveitando o
+ *    MESMO validador da ferramenta real), nunca executa nada. Este é o
+ *    comportamento padrão para qualquer ferramenta nova que ainda não
+ *    tenha um caminho sombra explícito — "O executor shadow deve
+ *    continuar fail-closed" (seção 7 do pedido da Fase 3.4): registrar um
+ *    caminho sombra é sempre uma decisão explícita deste arquivo, nunca
+ *    implícita por "a ferramenta existe".
  *
  * A classificação usada para decidir é SEMPRE a de
  * `commercial_tools_classification.ts` — nunca o nome da ferramenta, nunca
  * um campo definido pelo próprio chamador.
  */
-import { executeTool, validateToolInputForShadow, type ToolErrorCode } from "./meta_brain_tools";
+import { executeTool, validateToolInputForShadow, executeAtualizarQualificacao, executeTransferirParaHumano, type ToolErrorCode, type AtualizarQualificacaoInput, type TransferirParaHumanoInput } from "./meta_brain_tools";
 import { findToolClassification, type ToolEffectClass } from "./commercial_tools_classification";
+import { loadCatalogDraftShadow, saveCatalogDraftShadow, markCatalogDraftPromotedShadow, loadTechnicalBriefingShadow, saveTechnicalBriefingShadow } from "./meta_brain_shadow_commercial_state";
+import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow } from "./meta_brain_shadow_commercial_effects";
 
 export type ShadowToolErrorCode = ToolErrorCode | "VALIDATION_ERROR";
 
@@ -43,6 +50,38 @@ export interface ShadowToolOutcome {
   simulated: boolean;
   effectClass: ToolEffectClass | null;
 }
+
+/**
+ * Dependências sombra de `atualizar_qualificacao` — mesmo estado
+ * (CatalogDraft/TechnicalBriefing) do caminho real, só que lido/gravado
+ * exclusivamente na coleção isolada do modo sombra, e os dois pontos de
+ * efeito externo (criar rascunho+handoff, ou só handoff) substituídos por
+ * descrições — nunca uma escrita real nem uma chamada HTTP real.
+ */
+/** Exportado só para teste de paridade (meta_brain_shadow_commercial_parity_firestore_emulator.test.ts) chamar executeAtualizarQualificacao diretamente com as MESMAS dependências que este executor usa internamente — nunca para uso em código de produção. */
+export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
+  loadCatalogDraft: loadCatalogDraftShadow,
+  saveCatalogDraft: saveCatalogDraftShadow,
+  markCatalogDraftPromoted: markCatalogDraftPromotedShadow,
+  loadTechnicalBriefing: loadTechnicalBriefingShadow,
+  saveTechnicalBriefing: saveTechnicalBriefingShadow,
+  executeReadyCatalogDraftSideEffects: describeReadyCatalogDraftEffectsForShadow,
+  requestQuoteReview: describeQuoteReviewForShadow,
+};
+
+/** Exportado só para teste de paridade — ver nota acima. */
+export const __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS = { requestQuoteReview: describeQuoteReviewForShadow };
+
+/**
+ * Registro explícito de quais ferramentas WRITE/EXTERNAL_EFFECT têm um
+ * caminho sombra fiel — nunca inferido de "a ferramenta existe". Qualquer
+ * ferramenta nova fica fail-closed (bloco "senão" abaixo) até alguém
+ * registrar aqui, deliberadamente, um caminho seguro para ela.
+ */
+const SHADOW_TOOL_HANDLERS: Record<string, (validatedInput: unknown) => Promise<unknown>> = {
+  atualizar_qualificacao: (input) => executeAtualizarQualificacao(input as AtualizarQualificacaoInput, __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS),
+  transferir_para_humano: (input) => executeTransferirParaHumano(input as TransferirParaHumanoInput, __TEST_ONLY_SHADOW_TRANSFERIR_PARA_HUMANO_DEPS),
+};
 
 export async function executeToolInShadowMode(toolName: string, rawArgs: unknown): Promise<ShadowToolOutcome> {
   const classification = findToolClassification(toolName);
@@ -62,24 +101,38 @@ export async function executeToolInShadowMode(toolName: string, rawArgs: unknown
     return { ok: real.ok, data: real.data, errorCode: real.errorCode, errorMessage: real.errorMessage, simulated: false, effectClass: classification.effectClass };
   }
 
-  // WRITE / EXTERNAL_EFFECT — NUNCA invoca a implementação real (seção 3: sem exceção).
+  // WRITE / EXTERNAL_EFFECT — entrada SEMPRE validada pelo MESMO validador da ferramenta real, nunca pulado.
   const validated = validateToolInputForShadow(toolName, rawArgs);
   if (!validated.ok) {
     return { ok: false, data: null, errorCode: "VALIDATION_ERROR", errorMessage: validated.errorMessage, simulated: true, effectClass: classification.effectClass };
   }
 
-  return {
-    ok: true,
-    simulated: true,
-    errorCode: null,
-    errorMessage: null,
-    effectClass: classification.effectClass,
-    data: {
-      shadowSimulated: true,
-      toolName,
+  const shadowHandler = SHADOW_TOOL_HANDLERS[toolName];
+  if (!shadowHandler) {
+    // Fail-closed (padrão da Fase 3.3, preservado): nenhum caminho sombra
+    // registrado para esta ferramenta — nunca executa nada, só confirma
+    // que a entrada seria válida.
+    return {
+      ok: true,
+      simulated: true,
+      errorCode: null,
+      errorMessage: null,
       effectClass: classification.effectClass,
-      validatedArguments: validated.data,
-      note: "EFEITO SIMULADO (modo sombra) — nenhuma escrita real, nenhuma chamada HTTP de produção/homologação e nenhum envio foram executados.",
-    },
-  };
+      data: {
+        shadowSimulated: true,
+        toolName,
+        effectClass: classification.effectClass,
+        validatedArguments: validated.data,
+        note: "EFEITO SIMULADO (modo sombra) — nenhuma escrita real, nenhuma chamada HTTP de produção/homologação e nenhum envio foram executados. Esta ferramenta ainda não tem um caminho sombra fiel registrado (ver SHADOW_TOOL_HANDLERS).",
+      },
+    };
+  }
+
+  try {
+    const data = await shadowHandler(validated.data);
+    return { ok: true, data, errorCode: null, errorMessage: null, simulated: true, effectClass: classification.effectClass };
+  } catch (e) {
+    console.error(`[meta_brain_shadow_tools] falha ao executar "${toolName}" em modo sombra:`, (e as Error).message);
+    return { ok: false, data: null, errorCode: "EXECUTION_ERROR", errorMessage: "Erro ao executar a ferramenta em modo sombra.", simulated: true, effectClass: classification.effectClass };
+  }
 }

@@ -46,6 +46,8 @@ export interface CommercialSideEffectResult {
   quoteId: string | null;
   handoffRequested: boolean;
   errorCode: string | null;
+  /** Fase 3.4 — true só quando este resultado veio do descritor do MODO SOMBRA (meta_brain_shadow_commercial_effects.ts), nunca de uma execução real desta função. Ausente/undefined aqui sempre, por construção — esta função nunca simula nada sozinha. */
+  simulated?: boolean;
 }
 
 function fail(errorCode: string, overrides: Partial<CommercialSideEffectResult> = {}): CommercialSideEffectResult {

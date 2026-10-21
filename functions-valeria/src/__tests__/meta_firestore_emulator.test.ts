@@ -239,11 +239,34 @@ d("meta_idempotency / meta_conversation_adapter / meta_webhook — Firestore Emu
   });
 
   describe("14. Isolamento das coleções de homologação (Firestore real)", () => {
-    test("nenhuma coleção operacional real (atendimentos/clientes/...) é criada no projeto demo durante todo este arquivo", async () => {
+    test("o código do CANAL META exercitado neste arquivo (webhook/idempotência/conversation adapter) nunca cria nenhuma coleção operacional real (atendimentos/clientes/...)", async () => {
+      // NOTA (Fase 3.4): este projeto demo compartilhado do Firestore
+      // Emulator também é usado por testes de OUTRA fase que
+      // deliberadamente exercitam a lógica comercial REAL (não o canal
+      // Meta) contra `vitre_produtos`/`vitre_orcamentos`/`valeria_catalogos`
+      // — ver meta_brain_shadow_commercial_parity_firestore_emulator.test.ts,
+      // que precisa fazer isso de propósito para provar paridade entre o
+      // modo sombra e o modo efetivo (nunca uma segunda implementação da
+      // regra de negócio). Checar "a coleção inteira está vazia" deixou de
+      // ser um sinal confiável assim que esse outro uso autorizado passou
+      // a existir — não é mais possível distinguir "o canal Meta vazou
+      // para uma coleção real" de "outro teste autorizado e sem relação
+      // está usando a MESMA coleção para seu próprio propósito legítimo",
+      // numa suíte que roda arquivos em paralelo contra o MESMO emulador.
+      //
+      // Fix: em vez de checar vazio, verifica que NENHUM documento destas
+      // coleções contém qualquer identificador que ESTE arquivo mesmo
+      // tenha gerado (todo phoneNumberId/conversationId exercitado aqui
+      // usa o prefixo "emu" via `uniq()`, ver topo do arquivo) — o sinal
+      // real de vazamento do canal Meta, nunca confundível com dado de
+      // outro teste.
       const operationalNames = ["atendimentos", "clientes", "crm_leads", "orcamentos", "vitre_orcamentos", "vitre_produtos"];
       for (const name of operationalNames) {
-        const snap = await admin.firestore().collection(name).limit(1).get();
-        expect(snap.empty).toBe(true);
+        const snap = await admin.firestore().collection(name).limit(200).get();
+        for (const doc of snap.docs) {
+          const serialized = `${doc.id} ${JSON.stringify(doc.data())}`;
+          expect(serialized).not.toMatch(/emu[a-z_]*\d/); // qualquer id gerado por uniq("emu...") deste arquivo
+        }
       }
     });
   });

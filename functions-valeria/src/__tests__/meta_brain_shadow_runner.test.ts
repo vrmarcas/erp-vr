@@ -25,6 +25,17 @@ jest.mock("../meta_brain_tools", () => ({
     { name: "transferir_para_humano", description: "transfere", jsonSchema: { type: "object" } },
   ]),
   validateToolInputForShadow: jest.fn((toolName: string, rawArgs: unknown) => ({ ok: true, data: rawArgs })),
+  executeAtualizarQualificacao: jest.fn(async () => ({
+    qualificationStatus: "QUALIFYING_CATALOG",
+    nextAction: "ASK_CATEGORY_SIGNALS",
+    questionContext: {},
+    catalogDraftCreated: false,
+    quoteReviewCreated: false,
+    productMappingReviewRequested: false,
+    unsupportedHandoffRequested: false,
+    customBriefingReady: false,
+  })),
+  executeTransferirParaHumano: jest.fn(async () => ({ requiresHuman: false, humanReason: null, requested: false, alreadyRequested: false })),
 }));
 
 jest.mock("../commercial_tools_classification", () => ({
