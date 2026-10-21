@@ -130,7 +130,7 @@ if (require.main === module) {
     process.env.GOOGLE_APPLICATION_CREDENTIALS ||
     path.join(os.homedir(), '.config', 'gcloud', 'legacy_credentials', 'vrmarcasgithub@gmail.com', 'adc.json');
 
-  const admin = require(path.join(__dirname, '..', 'functions-valeria', 'node_modules', 'firebase-admin'));
+  const admin = require(path.join(__dirname, '..', 'functions-meta-homolog', 'node_modules', 'firebase-admin'));
   if (admin.apps.length === 0) {
     admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: PROJECT_ID });
   }
