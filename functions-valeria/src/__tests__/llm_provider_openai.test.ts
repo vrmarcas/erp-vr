@@ -1,0 +1,154 @@
+/**
+ * llm_provider_openai.test.ts — Fase 3.2. Testa a tradução de/para o
+ * formato Chat Completions e a normalização de erros — 100% com `fetch`
+ * mockado, nenhuma chamada real à OpenAI.
+ */
+import { OpenAiToolCallingClient } from "../llm_provider_openai";
+import type { LlmChatRequest } from "../llm_tool_calling_client";
+
+function baseRequest(overrides: Partial<LlmChatRequest> = {}): LlmChatRequest {
+  return {
+    model: "gpt-6-luna",
+    messages: [
+      { role: "system", text: "Você é a Valéria." },
+      { role: "user", text: "Olá, quero um orçamento" },
+    ],
+    tools: [],
+    toolChoice: "auto",
+    maxOutputTokens: 512,
+    ...overrides,
+  };
+}
+
+function mockFetchOnce(impl: () => Promise<Partial<Response>> | Partial<Response>) {
+  (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => impl());
+}
+
+describe("OpenAiToolCallingClient — request shape", () => {
+  test("monta messages/model/max_tokens corretamente, nunca fixa um modelo (usa o do request)", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    let capturedUrl = "";
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, init: RequestInit) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(init.body as string);
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "oi" } }], usage: { prompt_tokens: 10, completion_tokens: 5 }, model: "gpt-6-luna" }) };
+    });
+
+    const client = new OpenAiToolCallingClient("fake_key");
+    await client.chat(baseRequest({ model: "gpt-6.1-sol" }));
+
+    expect(capturedUrl).toBe("https://api.openai.com/v1/chat/completions");
+    expect(capturedBody.model).toBe("gpt-6.1-sol");
+    expect(capturedBody.messages).toEqual([
+      { role: "system", content: "Você é a Valéria." },
+      { role: "user", content: "Olá, quero um orçamento" },
+    ]);
+    expect(capturedBody.tools).toBeUndefined(); // sem tools no request → nunca manda o campo
+  });
+
+  test("tools presentes → monta o array no formato function-calling, com tool_choice", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (_url: string, init: RequestInit) => {
+      capturedBody = JSON.parse(init.body as string);
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "oi" } }] }) };
+    });
+
+    const client = new OpenAiToolCallingClient("fake_key");
+    await client.chat(
+      baseRequest({
+        tools: [{ name: "consultar_catalogo", description: "consulta catálogo", jsonSchema: { type: "object", properties: {}, additionalProperties: false } }],
+      })
+    );
+
+    expect(capturedBody.tools).toEqual([{ type: "function", function: { name: "consultar_catalogo", description: "consulta catálogo", parameters: { type: "object", properties: {}, additionalProperties: false } } }]);
+    expect(capturedBody.tool_choice).toBe("auto");
+  });
+
+  test("toolChoice:'none' é traduzido para 'none'", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (_url: string, init: RequestInit) => {
+      capturedBody = JSON.parse(init.body as string);
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "oi" } }] }) };
+    });
+    const client = new OpenAiToolCallingClient("fake_key");
+    await client.chat(baseRequest({ tools: [{ name: "x", description: "x", jsonSchema: {} }], toolChoice: "none" }));
+    expect(capturedBody.tool_choice).toBe("none");
+  });
+});
+
+describe("OpenAiToolCallingClient — resposta com tool_calls", () => {
+  test("parseia tool_calls com id/nome/argumentos (JSON desserializado)", async () => {
+    mockFetchOnce(() => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "consultar_catalogo", arguments: '{"categoria":"caixas"}' } }] } }],
+        usage: { prompt_tokens: 100, completion_tokens: 20 },
+        model: "gpt-6-luna",
+      }),
+    }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.ok).toBe(true);
+    expect(result.toolCalls).toEqual([{ id: "call_1", toolName: "consultar_catalogo", arguments: { categoria: "caixas" } }]);
+    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
+  });
+
+  test("argumentos não são JSON válido → nunca lança, marca como inválido para o chamador tratar", async () => {
+    mockFetchOnce(() => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { tool_calls: [{ id: "call_x", type: "function", function: { name: "t", arguments: "{isso nao e json" } }] } }] }),
+    }));
+    const client = new OpenAiToolCallingClient("fake_key");
+    const result = await client.chat(baseRequest());
+    expect(result.ok).toBe(true);
+    expect((result.toolCalls[0].arguments as Record<string, unknown>).__invalid_json__).toBeDefined();
+  });
+});
+
+describe("OpenAiToolCallingClient — erros normalizados", () => {
+  test("401 → AUTH_REJECTED", async () => {
+    mockFetchOnce(() => ({ ok: false, status: 401 }));
+    const r = await new OpenAiToolCallingClient("fake_key").chat(baseRequest());
+    expect(r.ok).toBe(false);
+    expect(r.errorCode).toBe("AUTH_REJECTED");
+  });
+
+  test("429 → RATE_LIMITED", async () => {
+    mockFetchOnce(() => ({ ok: false, status: 429 }));
+    const r = await new OpenAiToolCallingClient("fake_key").chat(baseRequest());
+    expect(r.errorCode).toBe("RATE_LIMITED");
+  });
+
+  test("500 → PROVIDER_UNAVAILABLE", async () => {
+    mockFetchOnce(() => ({ ok: false, status: 500 }));
+    const r = await new OpenAiToolCallingClient("fake_key").chat(baseRequest());
+    expect(r.errorCode).toBe("PROVIDER_UNAVAILABLE");
+  });
+
+  test("timeout (AbortError) → TIMEOUT", async () => {
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => {
+      const e = new Error("aborted");
+      e.name = "AbortError";
+      throw e;
+    });
+    const r = await new OpenAiToolCallingClient("fake_key", 10).chat(baseRequest());
+    expect(r.errorCode).toBe("TIMEOUT");
+  });
+
+  test("erro de rede genérico → PROVIDER_UNAVAILABLE, nunca lança", async () => {
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => {
+      throw new Error("ECONNRESET");
+    });
+    const r = await new OpenAiToolCallingClient("fake_key").chat(baseRequest());
+    expect(r.ok).toBe(false);
+    expect(r.errorCode).toBe("PROVIDER_UNAVAILABLE");
+  });
+
+  test("resposta sem choices → INVALID_RESPONSE", async () => {
+    mockFetchOnce(() => ({ ok: true, status: 200, json: async () => ({ choices: [] }) }));
+    const r = await new OpenAiToolCallingClient("fake_key").chat(baseRequest());
+    expect(r.errorCode).toBe("INVALID_RESPONSE");
+  });
+});

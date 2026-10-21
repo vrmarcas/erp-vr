@@ -52,6 +52,8 @@ import {
   markOutboundSent,
   markOutboundFailed,
   shouldApplyStatusTransition,
+  acquireBrainTurnLock,
+  releaseBrainTurnLock,
 } from "../meta_idempotency";
 
 describe("reserveInboundEvent — dedupe de evento recebido", () => {
@@ -134,5 +136,38 @@ describe("shouldApplyStatusTransition — eventos de status fora de ordem", () =
 
   test("mesmo status repetido → aplica (idempotente, sem efeito observável)", () => {
     expect(shouldApplyStatusTransition("delivered", "delivered")).toBe(true);
+  });
+});
+
+describe("acquireBrainTurnLock / releaseBrainTurnLock — Fase 3.2 (concorrência por conversa)", () => {
+  test("primeira chamada adquire o lock", async () => {
+    const r = await acquireBrainTurnLock("conv_lock_1");
+    expect(r.acquired).toBe(true);
+  });
+
+  test("segunda chamada concorrente para a MESMA conversa é rejeitada — cenário 22 (duas mensagens quase simultâneas)", async () => {
+    await acquireBrainTurnLock("conv_lock_2");
+    const second = await acquireBrainTurnLock("conv_lock_2");
+    expect(second.acquired).toBe(false);
+    if (!second.acquired) expect(second.reason).toBe("ALREADY_PROCESSING");
+  });
+
+  test("conversas DIFERENTES nunca se bloqueiam entre si", async () => {
+    const a = await acquireBrainTurnLock("conv_lock_3a");
+    const b = await acquireBrainTurnLock("conv_lock_3b");
+    expect(a.acquired).toBe(true);
+    expect(b.acquired).toBe(true);
+  });
+
+  test("após releaseBrainTurnLock, uma nova chamada para a mesma conversa consegue adquirir de novo", async () => {
+    await acquireBrainTurnLock("conv_lock_4");
+    await releaseBrainTurnLock("conv_lock_4");
+    const retry = await acquireBrainTurnLock("conv_lock_4");
+    expect(retry.acquired).toBe(true);
+  });
+
+  test("10 tentativas concorrentes na MESMA conversa — exatamente uma vence, nunca duas nem zero", async () => {
+    const results = await Promise.all(Array.from({ length: 10 }, () => acquireBrainTurnLock("conv_lock_race")));
+    expect(results.filter((r) => r.acquired).length).toBe(1);
   });
 });

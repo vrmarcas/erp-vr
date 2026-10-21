@@ -26,6 +26,26 @@ function makeFakeSubcollection(parentCol: string, parentId: string, subName: str
         return { exists: !!store[id], data: () => store[id] };
       }),
     }),
+    // Suporte mínimo a query (orderBy + limit + get) — usado por
+    // getRecentHomologMessages (Fase 3.2). Ordena em memória pelo campo
+    // pedido, mesma semântica observável de uma query real do Firestore.
+    orderBy: (field: string, direction: "asc" | "desc" = "asc") => ({
+      limit: (n: number) => ({
+        get: jest.fn(async () => {
+          const store = colStore(key);
+          const docs = Object.values(store)
+            .slice()
+            .sort((a, b) => {
+              const av = (a as Record<string, number>)[field] ?? 0;
+              const bv = (b as Record<string, number>)[field] ?? 0;
+              return direction === "asc" ? av - bv : bv - av;
+            })
+            .slice(0, n)
+            .map((data) => ({ data: () => data }));
+          return { docs };
+        }),
+      }),
+    }),
   };
 }
 
@@ -65,6 +85,7 @@ import {
   setModoAtendimentoHomolog,
   HOMOLOG_CONVERSAS_COL,
   HOMOLOG_REJEITADOS_COL,
+  getRecentHomologMessages,
 } from "../meta_conversation_adapter";
 import type { MetaInboundMessage, MetaStatusEvent } from "../meta_types";
 
@@ -191,5 +212,26 @@ describe("status fora de ordem — nunca regride (reusa shouldApplyStatusTransit
     await persistStatusHomolog(makeStatus({ status: "sent" }));
     const store = colStore("valeria_meta_homolog_status");
     expect((store["wamid.STX"] as Record<string, unknown>).status).toBe("read");
+  });
+});
+
+describe("getRecentHomologMessages — Fase 3.2 (leitura de histórico para o cérebro)", () => {
+  test("devolve mensagens em ordem cronológica (mais antiga primeiro), respeitando o limite", async () => {
+    const phoneNumberId = "hist1";
+    const from = "556200009999";
+    for (let i = 0; i < 5; i++) {
+      await persistInboundHomolog(
+        makeInbound({ phoneNumberId, from, externalMessageId: `wamid.H${i}`, dedupeKey: `d${i}`, text: `mensagem ${i}`, timestampMs: 1000 + i })
+      );
+    }
+    const recent = await getRecentHomologMessages(phoneNumberId, from, 3);
+    expect(recent).toHaveLength(3);
+    // as 3 mais recentes (índices 2,3,4), em ordem cronológica
+    expect(recent.map((m) => m.text)).toEqual(["mensagem 2", "mensagem 3", "mensagem 4"]);
+  });
+
+  test("conversa sem mensagens devolve array vazio, nunca inventa histórico", async () => {
+    const recent = await getRecentHomologMessages("hist_vazio", "556200001111", 10);
+    expect(recent).toEqual([]);
   });
 });

@@ -1,0 +1,159 @@
+/**
+ * llm_provider_openai.ts — Fase 3.2 (2026-10-21).
+ *
+ * Adaptador OpenAI para `LlmToolCallingClient` — usa o endpoint Chat
+ * Completions (`POST /v1/chat/completions`) com tool-calling, o contrato
+ * estável e documentado publicamente para isso. Nenhum nome de modelo é
+ * fixado aqui — `model` vem sempre de `LlmChatRequest.model` (resolvido
+ * por configuração, nunca hardcoded — requisito explícito da Fase 3.2:
+ * "não presumir disponibilidade de um modelo sem verificação").
+ *
+ * Decisão deliberada: `fetch` nativo (Node 22, já usado para a Graph API
+ * da Meta neste mesmo codebase) em vez do pacote `openai` oficial — evita
+ * uma dependência nova, sua própria superfície de versionamento/breaking
+ * changes, e nada aqui precisa de recursos além de tool-calling via REST
+ * (já coberto pelo contrato documentado). Reavaliar só se uma necessidade
+ * real (streaming, Assistants API, etc.) justificar o SDK completo.
+ *
+ * NENHUMA chamada real acontece nesta fase — este arquivo só é exercitado
+ * por testes com `fetch` mockado.
+ */
+import type { LlmChatRequest, LlmChatResult, LlmMessage, LlmToolCallingClient, LlmToolCallRequest } from "./llm_tool_calling_client";
+
+const OPENAI_API_BASE = "https://api.openai.com/v1";
+
+interface OpenAiToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+interface OpenAiChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: OpenAiToolCall[];
+  tool_call_id?: string;
+}
+
+function toOpenAiMessages(messages: LlmMessage[]): OpenAiChatMessage[] {
+  return messages.map((m) => {
+    if (m.role === "tool") {
+      return { role: "tool", content: m.text ?? "", tool_call_id: m.toolCallId ?? "" };
+    }
+    if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
+      return {
+        role: "assistant",
+        content: m.text,
+        tool_calls: m.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.toolName, arguments: JSON.stringify(tc.arguments) } })),
+      };
+    }
+    return { role: m.role, content: m.text ?? "" };
+  });
+}
+
+function toOpenAiTools(tools: LlmChatRequest["tools"]): Array<Record<string, unknown>> {
+  return tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.jsonSchema } }));
+}
+
+function parseToolCalls(toolCalls: OpenAiToolCall[] | undefined): LlmToolCallRequest[] {
+  if (!toolCalls) return [];
+  const parsed: LlmToolCallRequest[] = [];
+  for (const tc of toolCalls) {
+    let args: unknown;
+    try {
+      args = JSON.parse(tc.function.arguments);
+    } catch {
+      // Argumentos não são JSON válido — nunca lança; meta_brain_llm.ts trata
+      // isso como uma chamada de ferramenta inválida (igual argumentos errados).
+      args = { __invalid_json__: tc.function.arguments };
+    }
+    parsed.push({ id: tc.id, toolName: tc.function.name, arguments: args });
+  }
+  return parsed;
+}
+
+export class OpenAiToolCallingClient implements LlmToolCallingClient {
+  readonly providerName = "openai";
+  private readonly apiKey: string;
+  private readonly timeoutMs: number;
+
+  constructor(apiKey: string, timeoutMs = 30_000) {
+    this.apiKey = apiKey;
+    this.timeoutMs = timeoutMs;
+  }
+
+  async chat(request: LlmChatRequest): Promise<LlmChatResult> {
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    const body: Record<string, unknown> = {
+      model: request.model,
+      messages: toOpenAiMessages(request.messages),
+      max_tokens: request.maxOutputTokens,
+    };
+    if (request.tools.length > 0) {
+      body.tools = toOpenAiTools(request.tools);
+      body.tool_choice = request.toolChoice === "none" ? "none" : "auto";
+    }
+
+    try {
+      const res = await fetch(`${OPENAI_API_BASE}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const latencyMs = Date.now() - startedAt;
+
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "AUTH_REJECTED", errorMessage: "OPENAI_AUTH_REJECTED" };
+      }
+      if (res.status === 429) {
+        return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "RATE_LIMITED", errorMessage: "OPENAI_RATE_LIMITED" };
+      }
+      if (res.status >= 500) {
+        return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "PROVIDER_UNAVAILABLE", errorMessage: `OPENAI_SERVER_ERROR:${res.status}` };
+      }
+      if (!res.ok) {
+        const bodyText = await res.text().catch(() => "");
+        return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "INVALID_RESPONSE", errorMessage: `OPENAI_REJECTED:${res.status}:${bodyText.slice(0, 200)}` };
+      }
+
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string | null; tool_calls?: OpenAiToolCall[] } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        model?: string;
+      };
+      const choice = data.choices?.[0];
+      if (!choice) {
+        return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs, errorCode: "INVALID_RESPONSE", errorMessage: "OPENAI_SEM_CHOICES" };
+      }
+
+      return {
+        ok: true,
+        text: choice.message?.content ?? null,
+        toolCalls: parseToolCalls(choice.message?.tool_calls),
+        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null },
+        model: data.model ?? request.model,
+        latencyMs,
+        errorCode: null,
+        errorMessage: null,
+      };
+    } catch (e) {
+      clearTimeout(timer);
+      const isAbort = (e as Error)?.name === "AbortError";
+      return {
+        ok: false,
+        text: null,
+        toolCalls: [],
+        usage: { inputTokens: null, outputTokens: null },
+        model: request.model,
+        latencyMs: Date.now() - startedAt,
+        errorCode: isAbort ? "TIMEOUT" : "PROVIDER_UNAVAILABLE",
+        errorMessage: isAbort ? "OPENAI_TIMEOUT" : "OPENAI_NETWORK_ERROR",
+      };
+    }
+  }
+}

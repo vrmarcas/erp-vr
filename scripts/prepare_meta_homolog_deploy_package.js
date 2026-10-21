@@ -59,6 +59,13 @@ const ENTRY_MODULES = [
   'human_handoff.ts',
   // Fase 3.1B — ferramentas nativas do cérebro
   'meta_brain_tools.ts',
+  // Fase 3.2 — estrutura do cérebro de IA (desacoplado de provedor)
+  'llm_tool_calling_client.ts',
+  'llm_provider_openai.ts',
+  'llm_provider_anthropic.ts',
+  'meta_brain_prompt.ts',
+  'meta_brain_config.ts',
+  'meta_brain_llm.ts',
 ];
 
 // Módulos do Chatvolt — NUNCA podem aparecer no fecho transitivo. Se

@@ -43,6 +43,36 @@ export async function getHomologConversaState(phoneNumberId: string, from: strin
   return snap.exists ? (snap.data() as HomologConversaState) : null;
 }
 
+export interface HomologMensagem {
+  externalMessageId: string;
+  direction: "inbound" | "outbound";
+  type: string | null;
+  text: string | null;
+  timestampMs: number;
+  origem?: "backend" | "humano";
+}
+
+/**
+ * Fase 3.2 — leitura do histórico para o cérebro montar o contexto do
+ * prompt. Só leitura, nunca cria nem altera nada. Ordenado do mais antigo
+ * para o mais recente (ordem de conversa), limitado a `limit` mensagens
+ * mais recentes (nunca o histórico inteiro — ver meta_brain_llm.ts para o
+ * limite padrão e a justificativa de custo/contexto).
+ */
+export async function getRecentHomologMessages(phoneNumberId: string, from: string, limit: number): Promise<HomologMensagem[]> {
+  const conversaId = conversaDocId(phoneNumberId, from);
+  const snap = await admin
+    .firestore()
+    .collection(HOMOLOG_CONVERSAS_COL)
+    .doc(conversaId)
+    .collection(HOMOLOG_MENSAGENS_SUBCOL)
+    .orderBy("timestampMs", "desc")
+    .limit(limit)
+    .get();
+  const mensagens = snap.docs.map((d) => d.data() as HomologMensagem);
+  return mensagens.reverse(); // devolve em ordem cronológica (mais antiga primeiro)
+}
+
 /**
  * Persiste uma mensagem inbound na camada isolada de homologação.
  * Reabre automaticamente uma conversa marcada como `resolvido:true` quando

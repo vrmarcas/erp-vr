@@ -135,6 +135,58 @@ export async function markOutboundFailed(idempotencyKey: string, reason: string)
     .set({ status: "FAILED", externalMessageId: null, reason, updatedAt: Date.now() }, { merge: true });
 }
 
+// ── Lock de turno do cérebro — Fase 3.2 ────────────────────────────────────
+
+const BRAIN_TURN_LOCKS_COL = "valeria_meta_brain_turn_locks";
+/** Lock "travado" por mais tempo que isso é tratado como abandonado (crash/timeout do processo anterior) — nunca um deadlock permanente. */
+const BRAIN_TURN_LOCK_STALE_MS = 60_000;
+
+export type BrainTurnLockResult = { acquired: true } | { acquired: false; reason: "ALREADY_PROCESSING" };
+
+/**
+ * Lock otimista por conversa — garante que duas mensagens quase
+ * simultâneas na MESMA conversa nunca disparam duas chamadas de IA
+ * concorrentes (que poderiam gerar duas respostas conflitantes, ou duas
+ * ferramentas de efeito disputando o mesmo estado). Reserva atômica via
+ * `.create()` (mesmo padrão do resto deste arquivo) — nunca depende de
+ * variável em memória, sobrevive a múltiplas instâncias.
+ *
+ * Conversas DIFERENTES nunca se bloqueiam entre si (chave é só a
+ * conversa) — este lock não serializa o sistema inteiro, só uma conversa
+ * de cada vez contra ela mesma.
+ */
+export async function acquireBrainTurnLock(conversationKey: string): Promise<BrainTurnLockResult> {
+  const ref = admin.firestore().collection(BRAIN_TURN_LOCKS_COL).doc(sanitizeDocId(conversationKey));
+  const now = Date.now();
+  try {
+    await ref.create({ conversationKey, acquiredAt: now });
+    return { acquired: true };
+  } catch {
+    const snap = await ref.get();
+    const data = snap.data() as { acquiredAt?: number } | undefined;
+    if (data?.acquiredAt && now - data.acquiredAt > BRAIN_TURN_LOCK_STALE_MS) {
+      // Lock abandonado (processo anterior crashou/travou) — libera e tenta de novo, uma única vez.
+      await ref.delete().catch(() => undefined);
+      try {
+        await ref.create({ conversationKey, acquiredAt: now });
+        return { acquired: true };
+      } catch {
+        return { acquired: false, reason: "ALREADY_PROCESSING" };
+      }
+    }
+    return { acquired: false, reason: "ALREADY_PROCESSING" };
+  }
+}
+
+export async function releaseBrainTurnLock(conversationKey: string): Promise<void> {
+  await admin
+    .firestore()
+    .collection(BRAIN_TURN_LOCKS_COL)
+    .doc(sanitizeDocId(conversationKey))
+    .delete()
+    .catch(() => undefined); // liberar é best-effort — se falhar, o lock expira sozinho via BRAIN_TURN_LOCK_STALE_MS.
+}
+
 /** Ordem de prioridade para nunca deixar um status fora de ordem regredir o estado já conhecido (ex.: "read" chegando antes de "delivered" por reordenação de rede). */
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
 
