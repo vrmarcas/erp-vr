@@ -1,0 +1,176 @@
+/**
+ * local_shadow_harness.ts — Fase 3.5 (2026-10-21).
+ *
+ * Mecanismo LOCAL, seguro e reproduzível para testar uma conversa com
+ * `ValeriaLlmBrain` em MODO SOMBRA — sem jamais conectar ao webhook
+ * publicado, sem `autoSendEnabled`, sem enviar WhatsApp. Reaproveita 100%
+ * da infraestrutura já construída (nunca uma segunda implementação):
+ * `ValeriaLlmBrain`, `LlmToolCallingClient`, o adaptador OpenAI
+ * (`llm_provider_openai.ts`), `meta_brain_shadow_runner.ts`, o estado
+ * comercial simulado (`meta_brain_shadow_commercial_state.ts`) e as
+ * ferramentas comerciais em modo sombra (`meta_brain_shadow_tools.ts`).
+ *
+ * GARANTIAS ESTRUTURAIS (seção 5 do pedido):
+ *  - Nunca importa `meta_message_sender.ts` — ver teste estático em
+ *    `local_shadow_harness.test.ts`.
+ *  - Nunca instancia/importa `meta_webhook.ts` — roda inteiramente fora do
+ *    caminho do webhook publicado.
+ *  - Toda chamada ao provedor real passa por `CostGuardedLlmClient`
+ *    (meta_brain_cost_guard.ts) — allowlist de modelo + teto de chamadas/
+ *    tokens/custo por execução e por sessão, bloqueio técnico real (nunca
+ *    meramente informativo).
+ *  - `assertRealCallPreconditions()` é a ÚNICA porta de entrada para uma
+ *    chamada real — falha de forma segura (bloqueia, nunca prossegue
+ *    silenciosamente com um fallback) se qualquer condição obrigatória
+ *    não puder ser verificada.
+ *  - O lock de turno e a qualificação comercial continuam as MESMAS
+ *    implementações reais (idempotência/concorrência preservadas) — só o
+ *    estado comercial e os efeitos são substituídos pelos gateways sombra,
+ *    exatamente como na Fase 3.4.
+ */
+import type { LlmToolCallingClient } from "./llm_tool_calling_client";
+import { OpenAiToolCallingClient } from "./llm_provider_openai";
+import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardLimits, type CostGuardSessionState } from "./meta_brain_cost_guard";
+import type { InboundConversationEvent } from "./meta_brain_interface";
+
+/**
+ * Modelo RECOMENDADO para o primeiro teste real (Fase 3.5, ver relatório):
+ * `gpt-5-mini` — confirmado pela documentação oficial da OpenAI
+ * (developers.openai.com, 21/10/2026) como disponível via `/v1/chat/completions`
+ * (o endpoint que `llm_provider_openai.ts` já implementa), com suporte a
+ * `function_calling` documentado explicitamente, e SEM a exigência de
+ * Responses API que os modelos mais novos (GPT-6 Astra/Sol) já têm
+ * documentada. Preço: US$0,25/1M tokens de entrada, US$2,00/1M de saída.
+ *
+ * NUNCA fixado permanentemente na lógica do ERP — é só o valor padrão
+ * deste script de teste local, sempre overridable.
+ */
+export const RECOMMENDED_MODEL = "gpt-5-mini";
+
+/** Nome do secret no Secret Manager (ver relatório da Fase 3.5, seção 2) — nunca lido por nenhuma Function publicada nesta fase, só por este harness local. */
+export const OPENAI_API_KEY_SECRET_NAME = "VALERIA_META_BRAIN_OPENAI_API_KEY";
+/** Variável de ambiente LOCAL que este harness lê (nunca commitada — ver .env.local no relatório). */
+export const OPENAI_API_KEY_ENV_VAR = "VALERIA_META_BRAIN_OPENAI_API_KEY";
+/** Interruptor explícito — sem ele, NENHUMA chamada real é feita, mesmo com credencial presente. */
+export const ALLOW_REAL_CALLS_ENV_VAR = "VALERIA_ALLOW_REAL_LLM_CALLS";
+
+export type RealCallPreconditionFailureReason =
+  | "FLAG_NOT_SET"
+  | "CREDENTIAL_MISSING"
+  | "MODEL_NOT_ALLOWED"
+  | "FIRESTORE_TARGET_UNCONFIRMED";
+
+export type RealCallPreconditionResult = { ok: true; apiKey: string } | { ok: false; reason: RealCallPreconditionFailureReason; message: string };
+
+/**
+ * ÚNICA porta de entrada para decidir se uma chamada REAL pode acontecer.
+ * Fail-closed: qualquer condição não verificável bloqueia, nunca
+ * prossegue com um "modo degradado" silencioso. Chamado SEMPRE antes de
+ * `buildLlmClientForLocalHarness({ useRealProvider: true, ... })`.
+ */
+export function assertRealCallPreconditions(opts: { model: string; limits?: CostGuardLimits }): RealCallPreconditionResult {
+  const limits = opts.limits ?? DEFAULT_COST_GUARD_LIMITS;
+
+  if (process.env[ALLOW_REAL_CALLS_ENV_VAR] !== "true") {
+    return { ok: false, reason: "FLAG_NOT_SET", message: `defina ${ALLOW_REAL_CALLS_ENV_VAR}=true explicitamente para autorizar uma chamada real — nunca o padrão.` };
+  }
+  const apiKey = process.env[OPENAI_API_KEY_ENV_VAR];
+  if (!apiKey) {
+    return { ok: false, reason: "CREDENTIAL_MISSING", message: `variável de ambiente ${OPENAI_API_KEY_ENV_VAR} ausente — nunca solicitada/exibida por este harness, só lida do ambiente local.` };
+  }
+  if (!limits.allowedModels.includes(opts.model)) {
+    return { ok: false, reason: "MODEL_NOT_ALLOWED", message: `modelo "${opts.model}" fora da allowlist (${limits.allowedModels.join(", ")}).` };
+  }
+  // Nunca aponta para produção — o harness local só persiste no Firestore Emulator (FIRESTORE_EMULATOR_HOST) OU no projeto de homologação explicitamente confirmado pelo chamador via GCLOUD_PROJECT=erp-vrmarcas-homolog; qualquer outro valor (incl. ausente) é tratado como não confirmado.
+  const target = process.env.FIRESTORE_EMULATOR_HOST ? "emulator" : process.env.GCLOUD_PROJECT === "erp-vrmarcas-homolog" ? "homolog" : null;
+  if (!target) {
+    return { ok: false, reason: "FIRESTORE_TARGET_UNCONFIRMED", message: "nem FIRESTORE_EMULATOR_HOST nem GCLOUD_PROJECT=erp-vrmarcas-homolog estão configurados — nunca assume um destino de escrita por omissão." };
+  }
+  return { ok: true, apiKey };
+}
+
+/**
+ * Cliente MOCK padrão — determinístico, zero custo, zero chamada externa.
+ * Usado sempre que `useRealProvider` não for explicitamente `true` E as
+ * precondições de `assertRealCallPreconditions` passarem — nunca o
+ * contrário (nunca cai silenciosamente para mock quando o chamador pediu
+ * real e uma precondição falhou: nesse caso, lança).
+ */
+export class ScriptedMockLlmClient implements LlmToolCallingClient {
+  readonly providerName = "mock_local_harness";
+  constructor(private readonly reply: string = "Oi! Que legal, caixa de acrílico personalizada é com a gente. Pra eu te ajudar certinho, qual tamanho (largura x altura) você precisa?") {}
+  async chat() {
+    return { ok: true, text: this.reply, toolCalls: [], usage: { inputTokens: 42, outputTokens: 18 }, model: "mock", latencyMs: 1, errorCode: null, errorMessage: null };
+  }
+}
+
+export interface BuildLlmClientOpts {
+  useRealProvider: boolean;
+  model?: string;
+  limits?: CostGuardLimits;
+  session?: CostGuardSessionState;
+}
+
+/**
+ * Único ponto de construção do cliente usado pelo harness — SEMPRE
+ * envolvido por `CostGuardedLlmClient`, mesmo o mock (consistência de
+ * telemetria, nunca um caminho que escapa do guard por engano).
+ */
+export function buildLlmClientForLocalHarness(opts: BuildLlmClientOpts): LlmToolCallingClient {
+  const model = opts.model ?? RECOMMENDED_MODEL;
+  const limits = opts.limits ?? DEFAULT_COST_GUARD_LIMITS;
+  const session = opts.session ?? newCostGuardSessionState();
+
+  if (!opts.useRealProvider) {
+    return new CostGuardedLlmClient(new ScriptedMockLlmClient(), limits, session);
+  }
+
+  const precondition = assertRealCallPreconditions({ model, limits });
+  if (!precondition.ok) {
+    throw new Error(`[local_shadow_harness] bloqueado antes de instanciar o provedor real (${precondition.reason}): ${precondition.message}`);
+  }
+  return new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), limits, session);
+}
+
+// ── Cenários comerciais de teste (seção 4 do pedido) ───────────────────────
+
+export type ScenarioKey = "caixa_acrilico" | "trofeu_referencia" | "placa_conteudo";
+
+/** Mensagens de abertura dos 3 cenários — ainda NUNCA executadas contra uma API real nesta fase (seção 4: "prepare... ainda sem executá-los"). */
+export const SCENARIO_FIXTURES: Record<ScenarioKey, { text: string; description: string }> = {
+  caixa_acrilico: { text: "Olá! Gostaria de fazer uma caixa de acrílico personalizada.", description: "Cenário 1 (seção 4) — caixa personalizada, saudação + identificação de categoria." },
+  trofeu_referencia: { text: "Oi, queria um orçamento de troféu, vocês têm algum modelo parecido com os que eu já vi em outras premiações?", description: "Cenário 2 — troféu com pedido de referência visual." },
+  placa_conteudo: { text: "Bom dia, preciso de uma placa de homenagem, ainda não sei o conteúdo exato mas quero entender os tamanhos disponíveis.", description: "Cenário 3 — placa com conteúdo/tamanho em aberto." },
+};
+
+function uniqueId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Monta o evento de entrada de um cenário — `phoneNumberId`/`from`
+ * SEMPRE sintéticos (prefixo `local_harness_`), nunca um número real de
+ * cliente ou do canal oficial.
+ */
+export function buildScenarioEvent(scenario: ScenarioKey, conversationSuffix: string = uniqueId("conv")): InboundConversationEvent {
+  const fixture = SCENARIO_FIXTURES[scenario];
+  return {
+    message: {
+      kind: "inbound_message",
+      provider: "meta_whatsapp",
+      phoneNumberId: "local_harness_phone",
+      wabaId: null,
+      externalMessageId: uniqueId("wamid_local"),
+      from: `local_harness_${conversationSuffix}`,
+      timestampMs: Date.now(),
+      direction: "inbound",
+      type: "text",
+      text: fixture.text,
+      mediaRef: null,
+      contextMessageId: null,
+      dedupeKey: uniqueId("dedupe_local"),
+      raw: {},
+    },
+    conversationState: { modoAtendimento: "ia", resolvido: false },
+  };
+}
