@@ -90,7 +90,14 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
     const body: Record<string, unknown> = {
       model: request.model,
       messages: toOpenAiMessages(request.messages),
-      max_tokens: request.maxOutputTokens,
+      // Fase 3.5B (2026-10-21) — achado de compatibilidade confirmado pela
+      // documentação oficial (developers.openai.com/api/docs/api-reference/chat/create):
+      // `max_tokens` está DEPRECIADO em favor de `max_completion_tokens`
+      // para modelos de raciocínio (gpt-5-mini é um deles — tem
+      // `reasoning_effort`/tokens de raciocínio). Nunca usar o nome antigo
+      // aqui, mesmo que ainda seja aceito por modelos mais antigos — este
+      // adaptador já assume a nomenclatura atual.
+      max_completion_tokens: request.maxOutputTokens,
     };
     if (request.tools.length > 0) {
       body.tools = toOpenAiTools(request.tools);

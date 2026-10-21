@@ -25,7 +25,7 @@ function mockFetchOnce(impl: () => Promise<Partial<Response>> | Partial<Response
 }
 
 describe("OpenAiToolCallingClient — request shape", () => {
-  test("monta messages/model/max_tokens corretamente, nunca fixa um modelo (usa o do request)", async () => {
+  test("monta messages/model/max_completion_tokens corretamente, nunca fixa um modelo (usa o do request)", async () => {
     let capturedBody: Record<string, unknown> = {};
     let capturedUrl = "";
     (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, init: RequestInit) => {
@@ -44,6 +44,8 @@ describe("OpenAiToolCallingClient — request shape", () => {
       { role: "user", content: "Olá, quero um orçamento" },
     ]);
     expect(capturedBody.tools).toBeUndefined(); // sem tools no request → nunca manda o campo
+    expect(capturedBody.max_completion_tokens).toBe(baseRequest().maxOutputTokens);
+    expect(capturedBody.max_tokens).toBeUndefined(); // nunca o nome depreciado — ver nota da Fase 3.5B em llm_provider_openai.ts
   });
 
   test("tools presentes → monta o array no formato function-calling, com tool_choice", async () => {

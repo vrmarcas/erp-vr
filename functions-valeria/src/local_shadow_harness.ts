@@ -58,7 +58,8 @@ export type RealCallPreconditionFailureReason =
   | "FLAG_NOT_SET"
   | "CREDENTIAL_MISSING"
   | "MODEL_NOT_ALLOWED"
-  | "FIRESTORE_TARGET_UNCONFIRMED";
+  | "FIRESTORE_TARGET_UNCONFIRMED"
+  | "HOMOLOG_REAL_NOT_ALLOWED_THIS_ROUND";
 
 export type RealCallPreconditionResult = { ok: true; apiKey: string } | { ok: false; reason: RealCallPreconditionFailureReason; message: string };
 
@@ -67,8 +68,15 @@ export type RealCallPreconditionResult = { ok: true; apiKey: string } | { ok: fa
  * Fail-closed: qualquer condição não verificável bloqueia, nunca
  * prossegue com um "modo degradado" silencioso. Chamado SEMPRE antes de
  * `buildLlmClientForLocalHarness({ useRealProvider: true, ... })`.
+ *
+ * `requireEmulatorOnly` (Fase 3.5B, seção 1 do pedido: "não permita
+ * fallback para Firestore real, nem mesmo o de homologação, nesta
+ * primeira experiência") — quando `true`, SÓ `FIRESTORE_EMULATOR_HOST`
+ * conta como destino confirmado; `GCLOUD_PROJECT=erp-vrmarcas-homolog`
+ * sozinho (aceito pela Fase 3.5 para fases futuras) é explicitamente
+ * recusado. Default `false` preserva o comportamento da Fase 3.5.
  */
-export function assertRealCallPreconditions(opts: { model: string; limits?: CostGuardLimits }): RealCallPreconditionResult {
+export function assertRealCallPreconditions(opts: { model: string; limits?: CostGuardLimits; requireEmulatorOnly?: boolean }): RealCallPreconditionResult {
   const limits = opts.limits ?? DEFAULT_COST_GUARD_LIMITS;
 
   if (process.env[ALLOW_REAL_CALLS_ENV_VAR] !== "true") {
@@ -81,8 +89,23 @@ export function assertRealCallPreconditions(opts: { model: string; limits?: Cost
   if (!limits.allowedModels.includes(opts.model)) {
     return { ok: false, reason: "MODEL_NOT_ALLOWED", message: `modelo "${opts.model}" fora da allowlist (${limits.allowedModels.join(", ")}).` };
   }
-  // Nunca aponta para produção — o harness local só persiste no Firestore Emulator (FIRESTORE_EMULATOR_HOST) OU no projeto de homologação explicitamente confirmado pelo chamador via GCLOUD_PROJECT=erp-vrmarcas-homolog; qualquer outro valor (incl. ausente) é tratado como não confirmado.
-  const target = process.env.FIRESTORE_EMULATOR_HOST ? "emulator" : process.env.GCLOUD_PROJECT === "erp-vrmarcas-homolog" ? "homolog" : null;
+
+  const hasEmulator = !!process.env.FIRESTORE_EMULATOR_HOST;
+  const hasHomologReal = process.env.GCLOUD_PROJECT === "erp-vrmarcas-homolog";
+
+  if (opts.requireEmulatorOnly) {
+    if (!hasEmulator) {
+      return { ok: false, reason: "FIRESTORE_TARGET_UNCONFIRMED", message: "FIRESTORE_EMULATOR_HOST não configurado — esta rodada exige exclusivamente o Firestore Emulator, nunca o projeto de homologação real." };
+    }
+    if (hasHomologReal) {
+      // Sinal presente mas EXPLICITAMENTE recusado nesta rodada — nunca combinado silenciosamente com o emulador.
+      return { ok: false, reason: "HOMOLOG_REAL_NOT_ALLOWED_THIS_ROUND", message: "GCLOUD_PROJECT=erp-vrmarcas-homolog está setado junto com o emulador — nesta primeira experiência (Fase 3.5B) nenhum sinal de homologação real é aceito, remova a variável." };
+    }
+    return { ok: true, apiKey };
+  }
+
+  // Nunca aponta para produção — o harness local só persiste no Firestore Emulator OU no projeto de homologação explicitamente confirmado; qualquer outro valor (incl. ausente) é tratado como não confirmado.
+  const target = hasEmulator ? "emulator" : hasHomologReal ? "homolog" : null;
   if (!target) {
     return { ok: false, reason: "FIRESTORE_TARGET_UNCONFIRMED", message: "nem FIRESTORE_EMULATOR_HOST nem GCLOUD_PROJECT=erp-vrmarcas-homolog estão configurados — nunca assume um destino de escrita por omissão." };
   }
@@ -109,6 +132,7 @@ export interface BuildLlmClientOpts {
   model?: string;
   limits?: CostGuardLimits;
   session?: CostGuardSessionState;
+  requireEmulatorOnly?: boolean;
 }
 
 /**
@@ -125,7 +149,7 @@ export function buildLlmClientForLocalHarness(opts: BuildLlmClientOpts): LlmTool
     return new CostGuardedLlmClient(new ScriptedMockLlmClient(), limits, session);
   }
 
-  const precondition = assertRealCallPreconditions({ model, limits });
+  const precondition = assertRealCallPreconditions({ model, limits, requireEmulatorOnly: opts.requireEmulatorOnly });
   if (!precondition.ok) {
     throw new Error(`[local_shadow_harness] bloqueado antes de instanciar o provedor real (${precondition.reason}): ${precondition.message}`);
   }
