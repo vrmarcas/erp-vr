@@ -14,6 +14,13 @@ node_modules/
 functions/lib/
 functions-valeria/lib/
 
+# ── Relatórios de conversa (Fase 3.6G) ───────────────────────────────────────
+# Reproduzíveis via: npm run report:conversations (gera JSON + HTML a partir
+# dos cenários em meta_brain_real_test_scenarios.ts/meta_brain_pilot_scenarios.ts).
+# reports/real_runs/ também guarda resultados de execuções reais futuras do
+# piloto (run_real_pilot_cli.ts) — nunca versionado, mesmo sendo dado sintético.
+functions-valeria/reports/
+
 # ── Cache do Firebase CLI ─────────────────────────────────────────────────────
 # Gerado automaticamente pelo firebase CLI (não precisa versionar)
 .firebase/

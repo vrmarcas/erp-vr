@@ -9,7 +9,9 @@
     "predeploy": "npm run build",
     "test":      "jest --config jest.config.js --forceExit",
     "test:cov":  "jest --config jest.config.js --coverage --forceExit",
-    "test:real-shadow": "tsc && node lib/run_real_shadow_test_cli.js"
+    "test:real-shadow": "tsc && node lib/run_real_shadow_test_cli.js",
+    "report:conversations": "tsc && node lib/generate_conversation_report_cli.js",
+    "test:real-pilot": "tsc && node lib/run_real_pilot_cli.js"
   },
   "dependencies": {
     "firebase-admin":     "^12.1.0",
