@@ -63,7 +63,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
-import { resolveAtendimentoIdForHandoff, type HandoffIdentityResolution } from "./meta_identity_bridge";
+import { resolveAtendimentoIdForHandoff, recordNameSignal, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { prepareCustomQuote, type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
@@ -355,6 +355,15 @@ export interface AtualizarQualificacaoInput {
    */
   customerExplicitlyRequestsCustom: boolean;
   categoryQualificationSignals: CategoryQualificationSignals | null;
+  /**
+   * Fase 3.6G.1 — primeiro nome que o CLIENTE informou explicitamente
+   * nesta mensagem (nunca um nome que a Valéria "lembra" de um turno
+   * anterior — isso já está persistido no atendimento). Sinal EXTRAÍDO
+   * pelo LLM, nunca uma decisão: a validade (genérico/duvidoso) e a
+   * prioridade de fontes são sempre decididas pelo backend
+   * (meta_name_identification.ts), nunca aqui.
+   */
+  clientStatedFirstName: string | null;
 }
 
 export interface AtualizarQualificacaoOutput {
@@ -371,13 +380,22 @@ export interface AtualizarQualificacaoOutput {
   customQuoteDraftCreated: boolean;
   /** Fase 3.6D — true quando o personalizado foi encaminhado para revisão humana (troféu sempre; caixa/placa sem elegibilidade automática ou sem identidade de cliente confirmada). */
   customQuoteHandoffRequested: boolean;
+  /**
+   * Fase 3.6G.1 — estado de identificação por nome deste atendimento,
+   * sempre que a identidade pôde ser resolvida nesta chamada (nunca
+   * inventado — `null` quando a resolução falhou, ex.: ambiente
+   * indeterminado). O LLM nunca decide isto, só verbaliza.
+   */
+  nameIdentification: { firstName: string | null; origem: string; nivelConfianca: string; jaPerguntado: boolean; informadoEspontaneamente: boolean } | null;
+  /** Fase 3.6G.1 — true SÓ nesta chamada específica, quando o backend decidiu que é um bom momento para a Valéria sugerir "Como posso te chamar?" — nunca mais que uma vez por atendimento (ver meta_name_identification.ts::shouldSuggestAskName). Nunca bloqueia nextAction comercial. */
+  suggestAskName: boolean;
 }
 
 function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacaoInput {
   const obj = assertPlainObject(raw, "atualizar_qualificacao");
   assertOnlyKnownKeys(
     obj,
-    ["categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals"],
+    ["categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals", "clientStatedFirstName"],
     "atualizar_qualificacao"
   );
   let customDimensions: AtualizarQualificacaoInput["customDimensions"] = null;
@@ -397,6 +415,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
     customDimensions,
     customerExplicitlyRequestsCustom: optBoolean(obj.customerExplicitlyRequestsCustom, "customerExplicitlyRequestsCustom") === true,
     categoryQualificationSignals: parseCategorySignals(obj.categoryQualificationSignals, "categoryQualificationSignals"),
+    clientStatedFirstName: optString(obj.clientStatedFirstName, "clientStatedFirstName"),
   };
 }
 
@@ -458,6 +477,16 @@ export interface AtualizarQualificacaoDeps {
    * action_executor.ts/quote_core.ts/pricing.ts sem reimplementar nada.
    */
   prepareCustomQuote: (context: TrustedExecutionContext, briefing: TechnicalBriefing, category: CategoriaComercial, opts: { isTest: boolean }) => Promise<CustomQuoteResult>;
+  /**
+   * FASE 3.6G.1 — resolve/garante a identidade real (reaproveita
+   * `resolveHandoffIdentity`, mesma ponte) e atualiza o estado de
+   * identificação por nome deste atendimento. Nunca cria cliente, nunca
+   * altera `erp_vr/clientes` — só o campo `nome*` do atendimento.
+   */
+  recordNameSignal: (
+    atendimentoId: string,
+    opts: { conversationStatedName?: string | null; whatsappDisplayName?: string | null; erpConfirmedName?: string | null }
+  ) => Promise<NameSignalResult>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -470,6 +499,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   requestQuoteReview,
   resolveHandoffIdentity: resolveAtendimentoIdForHandoff,
   prepareCustomQuote,
+  recordNameSignal,
 };
 
 export async function executeAtualizarQualificacao(
@@ -477,6 +507,32 @@ export async function executeAtualizarQualificacao(
   context: TrustedExecutionContext,
   deps: AtualizarQualificacaoDeps = REAL_ATUALIZAR_QUALIFICACAO_DEPS
 ): Promise<AtualizarQualificacaoOutput> {
+  // Fase 3.6G.1 — identificação por nome: resolvida em TODA chamada
+  // (nunca só nos ramos de handoff/orçamento), porque é conversa-level,
+  // não produto-específica. Reaproveita a MESMA ponte de identidade
+  // (idempotente — nunca cria um segundo atendimento). Fail-closed:
+  // quando a identidade não resolve (ambiente indeterminado), o campo
+  // sai `null` no output — nunca inventado.
+  let nameIdentification: AtualizarQualificacaoOutput["nameIdentification"] = null;
+  let suggestAskName = false;
+  const identityForName = await deps.resolveHandoffIdentity(context);
+  if (identityForName.ok) {
+    const nameResult = await deps.recordNameSignal(identityForName.atendimentoId, {
+      conversationStatedName: input.clientStatedFirstName,
+      whatsappDisplayName: context.profileName ?? null,
+    });
+    if (nameResult.ok) {
+      nameIdentification = {
+        firstName: nameResult.state.firstName,
+        origem: nameResult.state.origem,
+        nivelConfianca: nameResult.state.nivelConfianca,
+        jaPerguntado: nameResult.state.jaPerguntado,
+        informadoEspontaneamente: nameResult.state.informadoEspontaneamente,
+      };
+      suggestAskName = nameResult.suggestAskNameNow;
+    }
+  }
+
   const draftAtual = (await deps.loadCatalogDraft(context.conversationId)) || emptyCatalogDraft(context.conversationId, null, false);
 
   const categoria = input.categoria || draftAtual.category || null;
@@ -670,6 +726,8 @@ export async function executeAtualizarQualificacao(
     customBriefingReady,
     customQuoteDraftCreated: persistence.customQuoteDraftCreated,
     customQuoteHandoffRequested: persistence.customQuoteHandoffRequested,
+    nameIdentification,
+    suggestAskName,
   };
 }
 
@@ -803,6 +861,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
         groupNameOrAlias: { type: ["string", "null"] },
         quantity: { type: ["number", "null"] },
         customerExplicitlyRequestsCustom: { type: "boolean" },
+        clientStatedFirstName: { type: ["string", "null"] },
         customDimensions: {
           type: ["object", "null"],
           properties: { larguraCm: { type: "number" }, alturaCm: { type: "number" }, profundidadeCm: { type: ["number", "null"] } },

@@ -56,10 +56,22 @@ function extractMediaRef(msg: Record<string, unknown>, type: MetaMessageType): M
   };
 }
 
+/** Fase 3.6G.1 — `contacts[].profile.name`, casado por `wa_id` (nunca por posição no array — a Meta não garante ordem correspondente a `messages[]`). */
+function findProfileName(contacts: Array<Record<string, unknown>>, from: string): string | null {
+  for (const c of contacts) {
+    if (typeof c.wa_id === "string" && c.wa_id === from) {
+      const profile = c.profile as Record<string, unknown> | undefined;
+      return typeof profile?.name === "string" && profile.name.trim() ? profile.name.trim() : null;
+    }
+  }
+  return null;
+}
+
 function parseOneMessage(
   msg: Record<string, unknown>,
   phoneNumberId: string,
-  wabaId: string | null
+  wabaId: string | null,
+  contacts: Array<Record<string, unknown>> = []
 ): MetaInboundMessage | MetaUnsupportedWrapped {
   const externalMessageId = typeof msg.id === "string" ? msg.id : null;
   const from = typeof msg.from === "string" ? msg.from : null;
@@ -106,6 +118,7 @@ function parseOneMessage(
     text,
     mediaRef: extractMediaRef(msg, type),
     contextMessageId,
+    profileName: findProfileName(contacts, from),
     dedupeKey,
     raw: msg,
   };
@@ -235,6 +248,7 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
 
       const messages = Array.isArray(value.messages) ? (value.messages as Array<Record<string, unknown>>) : [];
       const statuses = Array.isArray(value.statuses) ? (value.statuses as Array<Record<string, unknown>>) : [];
+      const contacts = Array.isArray(value.contacts) ? (value.contacts as Array<Record<string, unknown>>) : [];
 
       if (messages.length === 0 && statuses.length === 0) {
         events.push({ kind: "unsupported", reason: "VALUE_SEM_MESSAGES_NEM_STATUSES", raw: value });
@@ -242,7 +256,7 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
       }
 
       for (const msg of messages) {
-        const parsed = parseOneMessage(msg, phoneNumberId, wabaId);
+        const parsed = parseOneMessage(msg, phoneNumberId, wabaId, contacts);
         events.push(isUnsupportedWrapped(parsed) ? { kind: "unsupported", reason: parsed.reason, raw: parsed.raw } : parsed);
       }
       for (const st of statuses) {

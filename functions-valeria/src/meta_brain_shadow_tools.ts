@@ -37,7 +37,7 @@
 import { executeTool, validateToolInputForShadow, executeAtualizarQualificacao, executeTransferirParaHumano, type ToolErrorCode, type AtualizarQualificacaoInput, type TransferirParaHumanoInput } from "./meta_brain_tools";
 import { findToolClassification, type ToolEffectClass } from "./commercial_tools_classification";
 import { loadCatalogDraftShadow, saveCatalogDraftShadow, markCatalogDraftPromotedShadow, loadTechnicalBriefingShadow, saveTechnicalBriefingShadow } from "./meta_brain_shadow_commercial_state";
-import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow, describeAtendimentoIdentityForShadow, describeCustomQuoteForShadow } from "./meta_brain_shadow_commercial_effects";
+import { describeReadyCatalogDraftEffectsForShadow, describeQuoteReviewForShadow, describeAtendimentoIdentityForShadow, describeCustomQuoteForShadow, describeNameSignalForShadow } from "./meta_brain_shadow_commercial_effects";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 
 export type ShadowToolErrorCode = ToolErrorCode | "VALIDATION_ERROR";
@@ -70,6 +70,7 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   requestQuoteReview: describeQuoteReviewForShadow,
   resolveHandoffIdentity: describeAtendimentoIdentityForShadow,
   prepareCustomQuote: describeCustomQuoteForShadow,
+  recordNameSignal: describeNameSignalForShadow,
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */

@@ -70,6 +70,16 @@ export interface TrustedExecutionContext {
   phoneNumberId: string;
   /** Telefone do cliente (E.164 sem "+") — substitui o antigo campo `channelPhone` que o modelo preenchia; agora sempre o valor real do evento recebido. */
   from: string;
+  /**
+   * Fase 3.6G.1 — nome de exibição do perfil do WhatsApp
+   * (`MetaInboundMessage.profileName`), quando o evento o carregava.
+   * Opcional de propósito: contextos construídos antes desta fase (e a
+   * maioria dos testes) nunca o definem — `undefined`/`null` é tratado
+   * sempre como "sem nome de exibição disponível", nunca um erro. SEMPRE
+   * resolvido pelo backend a partir do payload real da Meta — nunca
+   * fornecido pelo modelo (mesma regra de ouro de todo este arquivo).
+   */
+  profileName?: string | null;
 }
 
 /** Mesma fórmula de `meta_conversation_adapter.ts::conversaDocId` — nunca duplicar a lógica, só reexportar o formato por um nome mais explícito neste módulo de segurança. */
@@ -107,9 +117,9 @@ export function validateTrustedExecutionContext(context: TrustedExecutionContext
 }
 
 /** Monta o contexto confiável a partir do evento recebido — único ponto de construção no caminho REAL (meta_brain_llm.ts). */
-export async function buildTrustedExecutionContext(phoneNumberId: string, from: string): Promise<TrustedExecutionContext> {
+export async function buildTrustedExecutionContext(phoneNumberId: string, from: string, profileName: string | null = null): Promise<TrustedExecutionContext> {
   const organizationId = await resolveOrganizationIdForPhoneNumber(phoneNumberId);
-  return { conversationId: conversationIdFor(phoneNumberId, from), organizationId, phoneNumberId, from };
+  return { conversationId: conversationIdFor(phoneNumberId, from), organizationId, phoneNumberId, from, profileName };
 }
 
 /**
@@ -121,6 +131,6 @@ export async function buildTrustedExecutionContext(phoneNumberId: string, from: 
  * próprio só para deixar explícito, no call site, que esta é a variante
  * usada por harnesses de teste/sombra.
  */
-export async function buildSyntheticTrustedExecutionContext(phoneNumberId: string, from: string): Promise<TrustedExecutionContext> {
-  return buildTrustedExecutionContext(phoneNumberId, from);
+export async function buildSyntheticTrustedExecutionContext(phoneNumberId: string, from: string, profileName: string | null = null): Promise<TrustedExecutionContext> {
+  return buildTrustedExecutionContext(phoneNumberId, from, profileName);
 }

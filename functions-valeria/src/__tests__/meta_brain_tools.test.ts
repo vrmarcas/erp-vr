@@ -103,6 +103,12 @@ jest.mock("../handoff_detector", () => ({
 // (coberta à parte em meta_identity_bridge_firestore_emulator.test.ts).
 jest.mock("../meta_identity_bridge", () => ({
   resolveAtendimentoIdForHandoff: jest.fn(),
+  // Fase 3.6G.1 — agora chamado em TODA chamada de atualizar_qualificacao
+  // (identificação por nome é conversa-level, nunca só nos ramos de
+  // handoff). Default fail-closed (ok:false) nos testes que não
+  // configuram isto explicitamente — nunca quebra os testes já
+  // existentes que não se importam com nome.
+  recordNameSignal: jest.fn(),
 }));
 
 import { executeTool, listToolSchemas } from "../meta_brain_tools";
@@ -112,7 +118,7 @@ import { getActiveCatalogComercialConfig } from "../catalog_comercial";
 import { executeReadyCatalogDraftSideEffects } from "../commercial_quote_orchestrator";
 import { requestQuoteReview } from "../human_handoff";
 import { detectHumanHandoff } from "../handoff_detector";
-import { resolveAtendimentoIdForHandoff } from "../meta_identity_bridge";
+import { resolveAtendimentoIdForHandoff, recordNameSignal } from "../meta_identity_bridge";
 import type { TrustedExecutionContext } from "../meta_brain_execution_context";
 
 /** FASE 3.5G — identidade SEMPRE resolvida pelo backend, nunca pelo "modelo" (aqui, os argumentos de teste). `conversationId` precisa bater com `phoneNumberId__from` (validateTrustedExecutionContext). */
@@ -134,6 +140,12 @@ beforeEach(() => {
   setProjectId("erp-vrmarcas-homolog");
   (loadCatalogDraft as jest.Mock).mockResolvedValue(null);
   (computeQualificationState as jest.Mock).mockReturnValue({ qualificationStatus: "QUALIFYING_CATALOG_UNMAPPED", missingFields: [] });
+  // Fase 3.6G.1 — default seguro para os testes que não se importam com
+  // identificação por nome: identidade "não resolvida" (fail-closed),
+  // nunca lança. Testes que precisam de um atendimentoId real
+  // sobrescrevem isso explicitamente.
+  (resolveAtendimentoIdForHandoff as jest.Mock).mockResolvedValue({ ok: false, reason: "ENVIRONMENT_INDETERMINATE" });
+  (recordNameSignal as jest.Mock).mockResolvedValue({ ok: false, reason: "NOT_FOUND" });
 });
 
 afterEach(() => {

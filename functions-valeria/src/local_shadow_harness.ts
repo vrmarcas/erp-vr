@@ -192,6 +192,7 @@ export function buildScenarioEvent(scenario: ScenarioKey, conversationSuffix: st
       text: fixture.text,
       mediaRef: null,
       contextMessageId: null,
+      profileName: null,
       dedupeKey: uniqueId("dedupe_local"),
       raw: {},
     },

@@ -59,13 +59,24 @@ describe("Respostas curtas e uma pergunta por vez — diretrizes 3/7/21/27", () 
   });
 });
 
-describe("Uso do nome só com fonte confiável — diretriz 6 (dependência registrada, nunca simulada)", () => {
-  test("instrui a nunca usar nome sem confirmação explícita de ferramenta", () => {
-    expect(VALERIA_SYSTEM_PROMPT).toMatch(/primeiro nome do cliente SOMENTE quando um resultado de ferramenta confirmar/);
+describe("Uso do nome — diretriz 6 (Fase 3.6G.1 — identificação condicional real, nunca mais uma dependência não implementada)", () => {
+  test("instrui a usar o nome só quando nameIdentification.firstName vier preenchido pelo backend", () => {
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/primeiro nome do cliente SOMENTE quando um resultado de `atualizar_qualificacao` trouxer `nameIdentification`/);
   });
 
-  test("admite explicitamente que hoje nenhuma ferramenta confirma nome — nunca finge uma capacidade inexistente", () => {
-    expect(VALERIA_SYSTEM_PROMPT).toMatch(/[Hh]oje nenhuma ferramenta sua confirma nome de cliente/);
+  test("instrui a nunca repetir o nome em toda mensagem / nunca criar intimidade artificial", () => {
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/sem repetir em toda mensagem/);
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/nunca crie intimidade artificial/);
+  });
+
+  test("instrui a perguntar o nome só quando suggestAskName:true, nunca interrompendo dúvida urgente/andamento comercial", () => {
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/suggestAskName: true/);
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/não interromper uma dúvida urgente/);
+  });
+
+  test("instrui a nunca insistir de novo depois da primeira sugestão, e a continuar normalmente sem nome", () => {
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/nunca insista de novo/);
+    expect(VALERIA_SYSTEM_PROMPT).toMatch(/continue o atendimento normalmente sem nome/);
   });
 });
 

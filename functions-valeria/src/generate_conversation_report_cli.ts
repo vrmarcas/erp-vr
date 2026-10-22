@@ -84,6 +84,26 @@ function extractCommercialDecision(toolCalls: ReportTurn["toolCalls"]): ReportTu
   return null;
 }
 
+/** Fase 3.6G.1 — nunca inventa: só devolve algo quando `atualizar_qualificacao` realmente trouxe `nameIdentification` nesta chamada. */
+function extractNameIdentification(toolCalls: ReportTurn["toolCalls"]): ReportTurn["nameIdentification"] {
+  for (let i = toolCalls.length - 1; i >= 0; i--) {
+    const tc = toolCalls[i];
+    if (tc.toolName !== "atualizar_qualificacao" || !tc.ok) continue;
+    const data = tc.resultData as Record<string, unknown> | null;
+    const ni = data?.nameIdentification as Record<string, unknown> | null | undefined;
+    if (!ni) continue;
+    return {
+      firstName: (ni.firstName as string) ?? null,
+      origem: (ni.origem as string) ?? "NAO_IDENTIFICADO",
+      nivelConfianca: (ni.nivelConfianca as string) ?? "NENHUMA",
+      jaPerguntado: !!ni.jaPerguntado,
+      informadoEspontaneamente: !!ni.informadoEspontaneamente,
+      suggestAskNameThisTurn: !!data?.suggestAskName,
+    };
+  }
+  return null;
+}
+
 async function runScenarioAsMock(scenario: RealTestScenario, isPilot: boolean): Promise<ScenarioRunRecord> {
   const replies = MOCK_REPLIES[scenario.id];
   if (!replies) throw new Error(`Nenhuma resposta roteirizada cadastrada para o cenário "${scenario.id}" — nunca gerado silenciosamente sem texto.`);
@@ -119,6 +139,7 @@ async function runScenarioAsMock(scenario: RealTestScenario, isPilot: boolean): 
         stopReason: t.stopReason,
         toolCalls: extractToolReports(toolCalls),
         commercialDecision: extractCommercialDecision(toolCalls),
+        nameIdentification: extractNameIdentification(toolCalls),
         qualityFindings: t.qualityFindings,
         tokens: { input: null, output: null, total: t.totalTokens },
         costUsd: null, // mock nunca tem custo real — nunca estimado como se fosse
@@ -152,7 +173,7 @@ async function runScenarioAsMock(scenario: RealTestScenario, isPilot: boolean): 
       providerName: null,
       executedAtIso: new Date().toISOString(),
       isPilot,
-      turns: [{ turnIndex: 0, clientMessage: scenario.messages[0] ?? "", valeriaReply: null, stopReason: "PROVIDER_ERROR", toolCalls: [], commercialDecision: null, qualityFindings: [], tokens: { input: null, output: null, total: 0 }, costUsd: null, latencyMs: 0, errors: [(e as Error).message] }],
+      turns: [{ turnIndex: 0, clientMessage: scenario.messages[0] ?? "", valeriaReply: null, stopReason: "PROVIDER_ERROR", toolCalls: [], commercialDecision: null, nameIdentification: null, qualityFindings: [], tokens: { input: null, output: null, total: 0 }, costUsd: null, latencyMs: 0, errors: [(e as Error).message] }],
     };
   }
 }

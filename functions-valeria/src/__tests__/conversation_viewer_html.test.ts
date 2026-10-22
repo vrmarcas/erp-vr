@@ -49,6 +49,7 @@ describe("renderConversationViewerHtml", () => {
               stopReason: "FINAL_TEXT",
               toolCalls: [],
               commercialDecision: null,
+              nameIdentification: null,
               qualityFindings: [],
               tokens: { input: null, output: null, total: 0 },
               costUsd: null,

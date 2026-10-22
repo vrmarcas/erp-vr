@@ -243,6 +243,18 @@ export function renderConversationViewerHtml(data: ConversationReportData): stri
 
     box.appendChild(el("h2", { text: "Turno " + (t.turnIndex + 1) }));
 
+    box.appendChild(el("h3", { text: "Identificação por nome (Fase 3.6G.1)" }));
+    if (t.nameIdentification) {
+      kv(box, "Nome identificado", t.nameIdentification.firstName);
+      kv(box, "Origem", t.nameIdentification.origem);
+      kv(box, "Nível de confiança", t.nameIdentification.nivelConfianca);
+      kv(box, "Valéria já perguntou nesta atendimento", t.nameIdentification.jaPerguntado ? "sim" : "não");
+      kv(box, "Informado espontaneamente", t.nameIdentification.informadoEspontaneamente ? "sim" : "não");
+      kv(box, "Backend sugeriu perguntar NESTE turno", t.nameIdentification.suggestAskNameThisTurn ? "sim" : "não");
+    } else {
+      box.appendChild(el("div", { text: "Sem dado de identificação por nome neste turno (nenhuma chamada de atualizar_qualificacao trouxe isso, ou a identidade não pôde ser resolvida) — nunca inventado." }));
+    }
+
     box.appendChild(el("h3", { text: "O que o backend decidiu" }));
     if (t.commercialDecision) {
       kv(box, "qualificationStatus", t.commercialDecision.qualificationStatus);

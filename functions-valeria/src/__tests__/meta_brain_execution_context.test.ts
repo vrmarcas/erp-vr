@@ -36,7 +36,13 @@ describe("buildTrustedExecutionContext / buildSyntheticTrustedExecutionContext",
       organizationId: VALERIA_META_ORGANIZATION_ID,
       phoneNumberId: "123",
       from: "556299990000",
+      profileName: null, // Fase 3.6G.1 — nunca definido quando o chamador não passa um
     });
+  });
+
+  test("aceita profileName opcional (Fase 3.6G.1) — nunca inventado quando ausente", async () => {
+    const ctx = await buildTrustedExecutionContext("123", "556299990000", "João da Loja");
+    expect(ctx.profileName).toBe("João da Loja");
   });
 
   test("variante sombra produz exatamente o mesmo formato, nunca um valor inventado pelo LLM", async () => {

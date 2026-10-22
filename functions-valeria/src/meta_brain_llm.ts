@@ -243,7 +243,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     // FASE 3.5G — identidade de execução resolvida UMA VEZ pelo backend, a
     // partir do evento recebido (nunca do modelo) — a MESMA instância é
     // usada em toda chamada de ferramenta deste turno.
-    const executionContext = await buildTrustedExecutionContext(evt.message.phoneNumberId, evt.message.from);
+    const executionContext = await buildTrustedExecutionContext(evt.message.phoneNumberId, evt.message.from, evt.message.profileName);
     const history = await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit);
 
     const messages: LlmMessage[] = [

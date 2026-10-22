@@ -48,6 +48,21 @@ export interface ReportQualityFinding {
   detail: string;
 }
 
+/**
+ * Fase 3.6G.1 — estado de identificação por nome após este turno. `null`
+ * quando a identidade não pôde ser resolvida nesta execução (nunca
+ * inventado — ver item 6 do pedido: "não invente esses campos quando os
+ * dados não estiverem disponíveis").
+ */
+export interface ReportNameIdentification {
+  firstName: string | null;
+  origem: string;
+  nivelConfianca: string;
+  jaPerguntado: boolean;
+  informadoEspontaneamente: boolean;
+  suggestAskNameThisTurn: boolean;
+}
+
 export interface ReportTurn {
   turnIndex: number;
   clientMessage: string;
@@ -55,6 +70,7 @@ export interface ReportTurn {
   stopReason: string;
   toolCalls: ReportToolCall[];
   commercialDecision: ReportCommercialDecision | null;
+  nameIdentification: ReportNameIdentification | null;
   qualityFindings: ReportQualityFinding[];
   tokens: { input: number | null; output: number | null; total: number };
   costUsd: number | null;

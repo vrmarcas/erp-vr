@@ -88,7 +88,7 @@ function makeEvent(overrides: Partial<InboundConversationEvent["message"]> = {})
     message: {
       kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "123", wabaId: null,
       externalMessageId: "wamid.1", from: "5511999999999", timestampMs: 1000, direction: "inbound",
-      type: "text", text: "Oi, quero uma caixa", mediaRef: null, contextMessageId: null, dedupeKey: "d1", raw: {},
+      type: "text", text: "Oi, quero uma caixa", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: "d1", raw: {},
       ...overrides,
     },
     conversationState: { modoAtendimento: "ia", resolvido: false },

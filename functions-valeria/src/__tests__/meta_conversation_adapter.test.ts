@@ -103,6 +103,7 @@ function makeInbound(overrides: Partial<MetaInboundMessage> = {}): MetaInboundMe
     text: "oi",
     mediaRef: null,
     contextMessageId: null,
+    profileName: null,
     dedupeKey: "k1",
     raw: {},
     ...overrides,

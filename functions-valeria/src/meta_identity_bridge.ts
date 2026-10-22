@@ -74,6 +74,7 @@ import { resolveRuntimeEnvironment } from "./environment_guard";
 import { somenteDigitos, chaveCanonicaBR, paraE164BR } from "./telefone";
 import { fsRead } from "./kv_store";
 import type { Cliente } from "./types";
+import { computeNameState, emptyNameState, type NameIdentificationState } from "./meta_name_identification";
 
 export const BRIDGE_COL = "meta_identity_bridges";
 export const ATENDIMENTOS_COL = "atendimentos";
@@ -130,6 +131,39 @@ export async function findClientMatchesByPhone(fromPhone: string): Promise<Clien
   if (ids.length === 0) return { status: "no_match" };
   if (ids.length === 1) return { status: "single_match", clienteId: ids[0] };
   return { status: "ambiguous", candidateClienteIds: ids };
+}
+
+/** Fase 3.6G.1 — nome real já cadastrado no ERP para um clienteId resolvido (nunca inventado; `null` se o cliente não existir mais na lista ou não tiver nome). */
+async function loadClienteNomeById(clienteId: string | null): Promise<string | null> {
+  if (!clienteId) return null;
+  const clientes = (await fsRead<Cliente[]>("clientes")) || [];
+  const cliente = clientes.find((c) => c.id === clienteId);
+  return cliente?.nome ?? null;
+}
+
+// ── Estado de identificação por nome — flat fields no atendimento real (Fase 3.6G.1) ──
+
+interface AtendimentoNomeFields {
+  nome: string | null;
+  nomeOrigem: NameIdentificationState["origem"];
+  nomeNivelConfianca: NameIdentificationState["nivelConfianca"];
+  nomeJaPerguntado: boolean;
+  nomeInformadoEspontaneamente: boolean;
+}
+
+function nameStateToFields(s: NameIdentificationState): AtendimentoNomeFields {
+  return { nome: s.firstName, nomeOrigem: s.origem, nomeNivelConfianca: s.nivelConfianca, nomeJaPerguntado: s.jaPerguntado, nomeInformadoEspontaneamente: s.informadoEspontaneamente };
+}
+
+function fieldsToNameState(f: Partial<AtendimentoNomeFields> | undefined): NameIdentificationState {
+  if (!f) return emptyNameState();
+  return {
+    firstName: f.nome ?? null,
+    origem: f.nomeOrigem ?? "NAO_IDENTIFICADO",
+    nivelConfianca: f.nomeNivelConfianca ?? "NENHUMA",
+    jaPerguntado: !!f.nomeJaPerguntado,
+    informadoEspontaneamente: !!f.nomeInformadoEspontaneamente,
+  };
 }
 
 // ── Reabertura após "resolvido" — mesmo princípio de decidirReaberturaAtendimento (atendimentos.ts/webhook.ts), reescrito aqui por convenção já estabelecida no projeto (nunca cross-import entre esses módulos) ──
@@ -224,6 +258,14 @@ export async function resolveOrCreateIdentity(context: TrustedExecutionContext, 
   const telefoneE164 = paraE164BR(context.from);
   const now = Date.now();
 
+  // Fase 3.6G.1 — nome já confirmado no ERP, se o cliente foi resolvido
+  // inequivocamente (nunca para "ambiguous"/"no_match" — nesses casos
+  // nenhum nome de cliente é lido). Estado inicial do atendimento: só
+  // ERP_CONFIRMADO é possível aqui (ainda não houve conversa nem webhook
+  // chegou a entregar um profile.name nesta chamada de criação).
+  const erpConfirmedName = clienteId ? await loadClienteNomeById(clienteId) : null;
+  const nomeInicial = computeNameState({ erpConfirmedName, conversationStatedName: null, whatsappDisplayName: null, previousState: emptyNameState() });
+
   const atendimentoRef = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
 
   const result = await db.runTransaction(async (tx) => {
@@ -245,7 +287,7 @@ export async function resolveOrCreateIdentity(context: TrustedExecutionContext, 
         leadId: null,
         clienteId,
         telefoneE164,
-        nome: null,
+        ...nameStateToFields(nomeInicial),
         empresa: null,
         modoAtendimento: "valeria",
         responsavelUid: null,
@@ -329,6 +371,55 @@ export async function resolveAtendimentoIdForHandoff(context: TrustedExecutionCo
   const resolution = await resolveOrCreateIdentity(context, { isInboundCustomerMessage: false });
   if (!resolution.ok) return resolution;
   return { ok: true, atendimentoId: resolution.record.atendimentoId, organizationId: resolution.record.organizationId };
+}
+
+// ── Identificação por nome (Fase 3.6G.1) ────────────────────────────────────
+
+export type NameSignalResult = { ok: true; state: NameIdentificationState; suggestAskNameNow: boolean } | { ok: false; reason: "NOT_FOUND" };
+
+/**
+ * Atualiza (de forma transacional, nunca perdendo uma confirmação mais
+ * forte já gravada) o estado de identificação por nome de um atendimento
+ * real já existente. NUNCA cria o atendimento (chame
+ * `resolveOrCreateIdentity` antes) nem toca `erp_vr/clientes` — só o
+ * campo `nome*` do próprio atendimento.
+ *
+ * `suggestAskNameNow` é decidido e GRAVADO (`jaPerguntado:true`) na MESMA
+ * transação — nunca precisa de uma leitura separada antes para decidir
+ * (evita uma corrida entre "ler se já perguntou" e "marcar que perguntou"
+ * em mensagens quase simultâneas). Uma vez `true` numa chamada, as
+ * próximas nunca voltam a sugerir para este atendimento (seção 2 do
+ * pedido: "não insista se o cliente não responder").
+ */
+export async function recordNameSignal(
+  atendimentoId: string,
+  opts: { conversationStatedName?: string | null; whatsappDisplayName?: string | null; erpConfirmedName?: string | null }
+): Promise<NameSignalResult> {
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { ok: false as const, reason: "NOT_FOUND" as const };
+    const atual = snap.data() as Partial<AtendimentoNomeFields>;
+    const previousState = fieldsToNameState(atual);
+    const candidato = computeNameState({
+      erpConfirmedName: opts.erpConfirmedName ?? null,
+      conversationStatedName: opts.conversationStatedName ?? null,
+      whatsappDisplayName: opts.whatsappDisplayName ?? null,
+      previousState,
+    });
+    const suggestAskNameNow = candidato.origem === "NAO_IDENTIFICADO" && !candidato.jaPerguntado;
+    const finalState: NameIdentificationState = suggestAskNameNow ? { ...candidato, jaPerguntado: true } : candidato;
+    tx.set(ref, { ...nameStateToFields(finalState), updatedAt: Date.now() }, { merge: true });
+    return { ok: true as const, state: finalState, suggestAskNameNow };
+  });
+}
+
+/** Lê só o estado de nome já gravado, sem alterar nada — usado pelo visualizador/relatório (nunca inventa quando o atendimento não existe). */
+export async function loadNameState(atendimentoId: string): Promise<NameIdentificationState | null> {
+  const snap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  if (!snap.exists) return null;
+  return fieldsToNameState(snap.data() as Partial<AtendimentoNomeFields>);
 }
 
 // ── Histórico — preparado para a futura aba Atendimentos (não wired no webhook real nesta fase) ──

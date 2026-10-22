@@ -64,6 +64,26 @@ function extractCommercialDecision(toolCalls: ReportTurn["toolCalls"]): ReportTu
   return null;
 }
 
+/** Fase 3.6G.1 — nunca inventa: só devolve algo quando `atualizar_qualificacao` realmente trouxe `nameIdentification` nesta chamada. */
+function extractNameIdentification(toolCalls: ReportTurn["toolCalls"]): ReportTurn["nameIdentification"] {
+  for (let i = toolCalls.length - 1; i >= 0; i--) {
+    const tc = toolCalls[i];
+    if (tc.toolName !== "atualizar_qualificacao" || !tc.ok) continue;
+    const data = tc.resultData as Record<string, unknown> | null;
+    const ni = data?.nameIdentification as Record<string, unknown> | null | undefined;
+    if (!ni) continue;
+    return {
+      firstName: (ni.firstName as string) ?? null,
+      origem: (ni.origem as string) ?? "NAO_IDENTIFICADO",
+      nivelConfianca: (ni.nivelConfianca as string) ?? "NENHUMA",
+      jaPerguntado: !!ni.jaPerguntado,
+      informadoEspontaneamente: !!ni.informadoEspontaneamente,
+      suggestAskNameThisTurn: !!data?.suggestAskName,
+    };
+  }
+  return null;
+}
+
 function toReportTurns(model: string, turns: ConversationTurnReport[]): ReportTurn[] {
   return turns.map((t) => {
     const toolCalls = t.toolCalls.map((tc) => ({ toolName: tc.toolName, effectClass: null, simulated: tc.simulated, ok: tc.ok, errorCode: tc.errorCode, arguments: tc.arguments, resultData: tc.resultData }));
@@ -76,6 +96,7 @@ function toReportTurns(model: string, turns: ConversationTurnReport[]): ReportTu
       stopReason: t.stopReason,
       toolCalls,
       commercialDecision: extractCommercialDecision(toolCalls),
+      nameIdentification: extractNameIdentification(toolCalls),
       qualityFindings: t.qualityFindings,
       tokens: { input: inputTokens || null, output: outputTokens || null, total: t.totalTokens },
       costUsd: estimateCostUsd(model, { inputTokens, outputTokens }),

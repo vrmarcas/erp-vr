@@ -50,6 +50,15 @@ export interface MetaInboundMessage {
   mediaRef: MetaMediaRef | null;
   /** Id da mensagem à qual esta é uma resposta (`context.id`), se houver. */
   contextMessageId: string | null;
+  /**
+   * Fase 3.6G.1 — nome de exibição do perfil do WhatsApp do remetente
+   * (`contacts[].profile.name` do payload, casado por `wa_id`) — NUNCA o
+   * mesmo que um nome confirmado pelo cliente na conversa (apelidos,
+   * nomes de empresa, emojis são comuns aqui; tratado sempre como
+   * confiança baixa/média, nunca alta — ver meta_name_identification.ts).
+   * `null` quando a Meta não mandou ou não foi possível casar o contato.
+   */
+  profileName: string | null;
   /** Chave de deduplicação — sempre o `externalMessageId` quando presente. */
   dedupeKey: string;
   /** Payload bruto, só para diagnóstico — nunca usado para decisão de negócio. */

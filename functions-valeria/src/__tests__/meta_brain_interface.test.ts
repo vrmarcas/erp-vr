@@ -29,6 +29,7 @@ function makeEvent(): InboundConversationEvent {
     text: "oi",
     mediaRef: null,
     contextMessageId: null,
+    profileName: null,
     dedupeKey: "wamid.BRAIN1",
     raw: {},
   };

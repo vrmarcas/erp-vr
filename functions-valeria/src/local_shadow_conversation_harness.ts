@@ -66,7 +66,7 @@ export class SequentialScriptedMockLlmClient implements LlmToolCallingClient {
   }
 }
 
-function buildTurnEvent(phoneNumberId: string, from: string, text: string): InboundConversationEvent {
+function buildTurnEvent(phoneNumberId: string, from: string, text: string, profileName: string | null = null): InboundConversationEvent {
   const message: MetaInboundMessage = {
     kind: "inbound_message",
     provider: "meta_whatsapp",
@@ -80,6 +80,7 @@ function buildTurnEvent(phoneNumberId: string, from: string, text: string): Inbo
     text,
     mediaRef: null,
     contextMessageId: null,
+    profileName,
     dedupeKey: uniqueId("dedupe_conv"),
     raw: {},
   };
@@ -117,12 +118,14 @@ export async function runScriptedShadowConversation(
   deps: { client: LlmToolCallingClient; model: string; limits?: BrainLimits },
   phoneNumberId: string,
   from: string,
-  clientMessages: string[]
+  clientMessages: string[],
+  /** Fase 3.6G.1 — nome de exibição do WhatsApp, constante pela conversa (é do contato, não por mensagem) — nunca inventado quando o cenário não especifica. */
+  profileName: string | null = null
 ): Promise<ConversationRunReport> {
   const turns: ConversationTurnReport[] = [];
 
   for (let i = 0; i < clientMessages.length; i++) {
-    const evt = buildTurnEvent(phoneNumberId, from, clientMessages[i]);
+    const evt = buildTurnEvent(phoneNumberId, from, clientMessages[i], profileName);
     await persistInboundHomolog(evt.message);
 
     const { shadowResultId, trace } = await runShadowTurn(deps.client, deps.model, evt, deps.limits);

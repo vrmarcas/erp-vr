@@ -21,6 +21,7 @@ import { validateMatchedProduct } from "./qualification_engine";
 import { loadVitreProduct, findGroupOf } from "./catalog_tools_helpers";
 import { draftDocId } from "./vitre_draft_writer";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
+import { emptyNameState, type NameIdentificationState } from "./meta_name_identification";
 
 function simulatedFail(errorCode: string): CommercialSideEffectResult {
   return { executed: false, draftCreated: false, alreadyExisted: false, quoteId: null, handoffRequested: false, errorCode, simulated: true };
@@ -85,6 +86,17 @@ export async function describeAtendimentoIdentityForShadow(context: { conversati
  * resultado neutro (nenhum efeito), consistente com o resto do modo
  * sombra: "estruturalmente impossível que isso dispare um efeito real".
  */
+/**
+ * Drop-in sombra para `recordNameSignal` (meta_identity_bridge.ts, Fase
+ * 3.6G.1) — NUNCA toca o atendimento real. Devolve um estado NAO_IDENTIFICADO
+ * fixo (nunca sugere perguntar nome no modo sombra — não há como persistir
+ * `jaPerguntado` de forma coerente sem tocar estado real, então nunca
+ * sugere, só para nunca mentir "já perguntei" sem ter perguntado).
+ */
+export async function describeNameSignalForShadow(): Promise<{ ok: true; state: NameIdentificationState; suggestAskNameNow: boolean }> {
+  return { ok: true, state: emptyNameState(), suggestAskNameNow: false };
+}
+
 export async function describeCustomQuoteForShadow(): Promise<{
   outcome: "ALWAYS_HUMAN_TROFEU" | "REQUIRES_HUMAN_VALIDATION" | "UNSUPPORTED" | "TEMPORARILY_UNAVAILABLE" | "NEEDS_MORE_INFO" | "DRAFT_CREATED_PENDING_REVIEW" | "ALREADY_PREPARED" | "ENVIRONMENT_BLOCKED" | "IDENTITY_UNRESOLVED";
   orcamentoId: string | null;
