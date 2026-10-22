@@ -9,7 +9,7 @@
  * malformada já cobertos por llm_provider_openai.test.ts — aqui só prova
  * que o guard nunca interfere nesses erros, só repassa).
  */
-import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, estimateCostUsd, KNOWN_MODEL_PRICING, type CostGuardLimits } from "../meta_brain_cost_guard";
+import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, estimateCostUsd, KNOWN_MODEL_PRICING, costGuardLimitsFor, type CostGuardLimits } from "../meta_brain_cost_guard";
 import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../llm_tool_calling_client";
 
 function baseRequest(overrides: Partial<LlmChatRequest> = {}): LlmChatRequest {
@@ -182,5 +182,21 @@ describe("MULTI_TURN_TEST_COST_GUARD_LIMITS — teto maior só para testes de m�
     await guard.chat(baseRequest());
     const r2 = await guard.chat(baseRequest());
     expect(r2.ok).toBe(true);
+  });
+});
+
+// FASE 3.6J — "confirme que o executor REALMENTE utiliza a configuração
+// multi-turno... não basta que essas funcionalidades existam isoladamente".
+// `costGuardLimitsFor` é a MESMA função que run_real_pilot_cli.ts importa
+// e usa para escolher o teto — nunca uma segunda implementação da regra.
+describe("costGuardLimitsFor — mesma regra usada pelo executor real (Fase 3.6J)", () => {
+  test("1 ou 2 mensagens (Pilotos 01/02 originais) → DEFAULT_COST_GUARD_LIMITS, nunca o teto maior", () => {
+    expect(costGuardLimitsFor(1)).toBe(DEFAULT_COST_GUARD_LIMITS);
+    expect(costGuardLimitsFor(2)).toBe(DEFAULT_COST_GUARD_LIMITS);
+  });
+
+  test("3+ mensagens (ex.: Piloto 03) → MULTI_TURN_TEST_COST_GUARD_LIMITS", () => {
+    expect(costGuardLimitsFor(3)).toBe(MULTI_TURN_TEST_COST_GUARD_LIMITS);
+    expect(costGuardLimitsFor(5)).toBe(MULTI_TURN_TEST_COST_GUARD_LIMITS);
   });
 });

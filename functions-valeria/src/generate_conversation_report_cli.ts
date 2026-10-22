@@ -60,6 +60,11 @@ const MOCK_REPLIES: Record<string, string[]> = {
   geral_02_solicita_humano_e_intervencao: ["Qual tamanho (largura x altura x profundidade) você precisa?", "Claro, já vou te encaminhar para nossa equipe."],
   piloto_01_caixa_informacao_minima: ["Qual tamanho (largura x altura x profundidade) você precisa?"],
   piloto_02_caixa_varias_informacoes_mudanca: ["Perfeito — já tenho tudo que preciso. Vou preparar o orçamento.", "Combinado, 5mm então. Vou atualizar por aqui."],
+  piloto_03_caixa_personalizada_multiturno: [
+    "Bom dia! Já tenho tudo que preciso — vou preparar o orçamento personalizado.",
+    "Combinado, 5mm então. Vou atualizar por aqui.",
+    "Perfeito, Fernanda — já está registrado.",
+  ],
 };
 
 function extractToolReports(toolCalls: ReportTurn["toolCalls"]) {

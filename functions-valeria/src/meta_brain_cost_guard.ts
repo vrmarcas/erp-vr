@@ -122,6 +122,23 @@ export const MULTI_TURN_TEST_COST_GUARD_LIMITS: CostGuardLimits = {
   maxCostUsdPerSession: DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerSession,
 };
 
+/**
+ * FASE 3.6J — "revise MULTI_TURN_TEST_COST_GUARD_LIMITS... confirme que
+ * o executor REALMENTE utiliza a configuração multi-turno" (seção 6 do
+ * pedido: "não basta que essas funcionalidades existam isoladamente").
+ * Vive aqui (nunca em run_real_pilot_cli.ts, que executa `main()` como
+ * efeito colateral do próprio import — importar essa função de lá
+ * dispararia o CLI inteiro) para que `run_real_pilot_cli.ts` e os testes
+ * usem exatamente a MESMA regra, nunca duas implementações. Regra
+ * genérica, nunca amarrada a um id de cenário específico: 3+ mensagens
+ * roteirizadas = teste de múltiplos turnos de verdade (os Pilotos 01/02
+ * originais, 1 e 2 mensagens, continuam usando o teto padrão — nunca
+ * alterado por esta fase).
+ */
+export function costGuardLimitsFor(scenarioMessageCount: number): CostGuardLimits {
+  return scenarioMessageCount >= 3 ? MULTI_TURN_TEST_COST_GUARD_LIMITS : DEFAULT_COST_GUARD_LIMITS;
+}
+
 export type CostGuardBlockReason =
   | "MODEL_NOT_ALLOWED"
   | "EXECUTION_CALL_LIMIT_EXCEEDED"

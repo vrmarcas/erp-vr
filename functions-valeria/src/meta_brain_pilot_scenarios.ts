@@ -35,4 +35,47 @@ export const PILOT_SCENARIOS: RealTestScenario[] = [
       "respeito à decisão determinística do backend (próxima pergunta real após a mudança)",
     ],
   },
+  /**
+   * FASE 3.6J — cenário obrigatório pedido pelo usuário (seção 2):
+   * mensagens EXATAS, nunca alteradas para facilitar artificialmente a
+   * aprovação. Diferença deliberada do Piloto 02 original: a palavra
+   * "personalizadas" aqui é explícita — testa se, com um sinal de
+   * intenção comercial inequívoco, o backend/LLM preservam a
+   * personalização corretamente (ver achado da Fase 3.6H.3: o Piloto 02
+   * original nunca disse "personalizada" e nunca tinha catálogo
+   * seedado, então caiu em QUALIFYING_CATALOG/ASK_MODEL em vez de
+   * ROUTED_TO_CUSTOM). Roda contra o CATÁLOGO SINTÉTICO
+   * (`usesSyntheticCatalog:true`) — nunca o Emulator vazio — para que
+   * "consultar dados confiáveis antes de apresentar opções" (seção 3 do
+   * pedido) tenha, de fato, algo real para consultar.
+   *
+   * 3º turno (não pedido explicitamente, mas autorizado pela seção 2:
+   * "inclua respostas do cliente para continuar a qualificação quando
+   * necessário") — resposta genérica e neutra, nunca escrita para
+   * "ajudar" a Valéria a passar um teste; só continua a conversa de
+   * forma plausível e, de passagem, testa a identificação espontânea do
+   * nome (seção 3: "identificar o nome naturalmente, quando oportuno").
+   */
+  {
+    id: "piloto_03_caixa_personalizada_multiturno",
+    categoria: "caixa",
+    titulo: "PILOTO 3 — Caixa personalizada, múltiplos turnos, catálogo sintético",
+    messages: [
+      "Bom dia! Quero 3 caixas personalizadas de 40×30×15 cm, em acrílico de 3 mm, sem tampa, para presente.",
+      "Pensando melhor, pode ser de 5 mm em vez de 3 mm.",
+      "Pode seguir assim mesmo. Ah, pode me chamar de Fernanda, por favor.",
+    ],
+    usesSyntheticCatalog: true,
+    focoHistorico: [
+      "reconhecer o cumprimento sem prolongar",
+      "aproveitar todos os dados informados na primeira mensagem",
+      "preservar a intenção de personalização mesmo após a correção de espessura",
+      "nunca perguntar de novo medidas/quantidade/finalidade/tampa já confirmados",
+      "atualizar SÓ a espessura (3mm → 5mm), nunca duas especificações contraditórias",
+      "nunca inventar modelo, preço ou disponibilidade — só o catálogo sintético real",
+      "identificar o nome naturalmente quando o cliente o oferece espontaneamente",
+      "uma pergunta objetiva por vez, nunca um formulário",
+      "consultar dados confiáveis (catálogo sintético) antes de apresentar qualquer opção",
+    ],
+  },
 ];

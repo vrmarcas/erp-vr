@@ -19,6 +19,14 @@ export interface RealTestScenario {
   titulo: string;
   messages: string[];
   focoHistorico: string[];
+  /**
+   * FASE 3.6J — true só para cenários que dependem do catálogo sintético
+   * (`synthetic_catalog_fixture.ts`, marcador `[TESTE]`) estar semeado no
+   * Firestore Emulator antes de executar — nunca inferido, sempre
+   * explícito no próprio cenário. Ausente/false = cenário roda contra o
+   * Emulator "vazio" (mesmo estado dos Pilotos 01/02 originais).
+   */
+  usesSyntheticCatalog?: boolean;
 }
 
 export const REAL_TEST_SCENARIOS: RealTestScenario[] = [
