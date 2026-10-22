@@ -147,6 +147,12 @@ export class CostGuardedLlmClient implements LlmToolCallingClient {
       latencyMs: 0,
       errorCode: "PROVIDER_UNAVAILABLE",
       errorMessage: `[cost_guard:${reason}] ${message}`,
+      // FASE 3.6H.3 — achado real (Piloto 02): sem este campo,
+      // meta_brain_llm.ts não tinha como distinguir este bloqueio
+      // DELIBERADO (nenhuma requisição HTTP chega a ser feita) de uma
+      // falha real do provedor — ambos viravam PROVIDER_ERROR, escondendo
+      // que a proteção de custo funcionou como projetado.
+      guardBlocked: { reason, message },
     };
   }
 

@@ -225,4 +225,108 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     const orcamentosDepois = (await fsRead("orcamentos")) as Array<Record<string, unknown>> ?? [];
     expect(orcamentosDepois.length).toBe(1);
   });
+
+  // FASE 3.6H.3 — item 6 da auditoria do Piloto 02: réplica ponta a
+  // ponta (via executeTool real, Firestore Emulator real) da correção
+  // "3mm → 5mm" dentro do fluxo ROUTED_TO_CUSTOM (onde categorySignals.
+  // espessura de fato persiste em TechnicalBriefing — ver nota abaixo
+  // sobre por que o Piloto 02 real não chegou a exercitar isto).
+  test("mudança de especificação (espessura 3mm → 5mm) em turnos sucessivos — correção substitui, nunca mantém os dois valores", async () => {
+    const telCliente = "55169" + String(Date.now() + 10).slice(-8);
+    const { executeTool } = require("../meta_brain_tools");
+    const { emptyCatalogDraft, saveCatalogDraft } = require("../catalog_draft");
+    const context = ctxFor(telCliente);
+
+    const draft = emptyCatalogDraft(context.conversationId, null, true);
+    draft.category = "caixas";
+    draft.resolutionType = "NO_CATALOG_MATCH";
+    draft.qualificationStatus = "ROUTED_TO_CUSTOM";
+    await saveCatalogDraft(draft);
+
+    // Turno 1 — mesma mensagem do Piloto 02 real: quantidade/medidas/espessura/tampa/finalidade.
+    const r1 = await executeTool(
+      "atualizar_qualificacao",
+      {
+        categoria: "caixas",
+        customerExplicitlyRequestsCustom: true,
+        quantity: 3,
+        customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 },
+        categoryQualificationSignals: { finalidadeUso: "presente", temTampa: false, espessura: "3mm" },
+      },
+      context
+    );
+    expect(r1.ok).toBe(true);
+    const { loadTechnicalBriefing } = require("../technical_briefing_store");
+    const depoisTurno1 = await loadTechnicalBriefing(context.conversationId);
+    expect(depoisTurno1.thicknessMm).toBe(3);
+
+    // Turno 2 — correção explícita do cliente ("Pensando melhor, pode ser
+    // 5mm em vez de 3mm."). `customerExplicitlyRequestsCustom:true` é
+    // reenviado — ver achado NOVO abaixo sobre o que acontece quando não é.
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", customerExplicitlyRequestsCustom: true, categoryQualificationSignals: { espessura: "5mm" } },
+      context
+    );
+    expect(r2.ok).toBe(true);
+    const depoisTurno2 = await loadTechnicalBriefing(context.conversationId);
+    expect(depoisTurno2.thicknessMm).toBe(5);
+    expect(depoisTurno2.thicknessMm).not.toBe(3); // nunca duas espessuras contraditórias — a correção substitui de verdade
+    // Rastreabilidade: nenhum campo de histórico dedicado existe hoje — a
+    // trilha fica no histórico real de mensagens (meta_conversation_adapter)
+    // e no updatedAt do próprio briefing, nunca inventado aqui.
+    expect(depoisTurno2.updatedAt).toBeGreaterThanOrEqual(depoisTurno1.updatedAt ?? 0);
+  });
+
+  // FASE 3.6H.3 — ACHADO NOVO (não corrigido nesta rodada, aguardando
+  // autorização — ver relatório da auditoria): descoberto ao escrever o
+  // teste acima. `mergeSignalsIntoDraft` (catalog_draft.ts:186) sempre
+  // sobrescreve `resolutionType` com a resolução FRESCA do turno atual,
+  // mesmo quando ela é "AMBIGUOUS" (nenhum sinal de grupo/categoria claro)
+  // e o draft já estava `CUSTOM_REQUIRED`/`ROUTED_TO_CUSTOM`. Isso NUNCA
+  // aconteceu no Piloto 02 real (o turno 2 nunca chegou a executar — ver
+  // COST_GUARD_BLOCKED), mas este teste prova que, se um turno de
+  // correção NÃO reafirmar `customerExplicitlyRequestsCustom:true`, o
+  // draft cai de volta para QUALIFYING_CATALOG e a correção de espessura
+  // NUNCA é persistida — silenciosamente perdida, nunca um erro visível.
+  // Assertions abaixo documentam o comportamento ATUAL (o bug) de
+  // propósito — se corrigido no futuro, este teste deve ser atualizado.
+  test("ACHADO NOVO (não corrigido) — correção de espessura sem reafirmar customerExplicitlyRequestsCustom é SILENCIOSAMENTE perdida (draft sai de ROUTED_TO_CUSTOM)", async () => {
+    const telCliente = "55169" + String(Date.now() + 11).slice(-8);
+    const { executeTool } = require("../meta_brain_tools");
+    const { emptyCatalogDraft, saveCatalogDraft } = require("../catalog_draft");
+    const context = ctxFor(telCliente);
+
+    const draft = emptyCatalogDraft(context.conversationId, null, true);
+    draft.category = "caixas";
+    draft.resolutionType = "NO_CATALOG_MATCH";
+    draft.qualificationStatus = "ROUTED_TO_CUSTOM";
+    await saveCatalogDraft(draft);
+
+    await executeTool(
+      "atualizar_qualificacao",
+      {
+        categoria: "caixas",
+        customerExplicitlyRequestsCustom: true,
+        quantity: 3,
+        customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 },
+        categoryQualificationSignals: { espessura: "3mm" },
+      },
+      context
+    );
+    const { loadTechnicalBriefing } = require("../technical_briefing_store");
+    expect((await loadTechnicalBriefing(context.conversationId)).thicknessMm).toBe(3);
+
+    // Turno de correção SEM reafirmar customerExplicitlyRequestsCustom —
+    // exatamente como aconteceria se o LLM tratasse isso como um sinal
+    // "já dito uma vez", nunca repetido (comportamento plausível, nunca
+    // instruído a repetir no prompt atual).
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    expect(r2.ok).toBe(true);
+    // Comportamento ATUAL (bug): nextAction já não é mais do fluxo
+    // personalizado — a correção nunca chega a ser aplicada.
+    expect((r2.data as { nextAction: string }).nextAction).not.toBe("CONTINUE_CUSTOM_TECHNICAL_BRIEFING");
+    const briefingDepois = await loadTechnicalBriefing(context.conversationId);
+    expect(briefingDepois.thicknessMm).toBe(3); // a correção para 5mm foi SILENCIOSAMENTE perdida
+  });
 });

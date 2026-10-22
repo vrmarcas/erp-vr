@@ -256,6 +256,31 @@ describe("Entradas inválidas", () => {
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("VALIDATION_ERROR");
   });
+
+  // FASE 3.6H.3 — achado real do Piloto 02 (executado com OpenAI real):
+  // a primeira chamada do modelo usou "category" (inglês) em vez de
+  // "categoria" — rejeitada corretamente, mas custou uma chamada extra
+  // (tokens/latência). O provedor OpenAI NÃO usa "strict mode" aqui (ver
+  // llm_provider_openai.ts), então o nome do campo pode divergir do
+  // schema sem ser bloqueado pelo próprio provedor — só o backend
+  // valida. Correção aplicada: `description` no schema de "categoria"
+  // (nunca enfraquece a validação — "category" continua sendo
+  // VALIDATION_ERROR, exatamente como aqui).
+  test("REGRESSÃO (Piloto 02) — campo 'category' (nome errado, inglês) continua rejeitado como VALIDATION_ERROR, nunca aceito como alias de 'categoria'", async () => {
+    const result = await executeTool("atualizar_qualificacao", { category: "caixa", quantity: 3 }, CONTEXT);
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+  });
+});
+
+describe("FASE 3.6H.3 — schema de atualizar_qualificacao documenta o nome exato de 'categoria' (achado real do Piloto 02)", () => {
+  test("jsonSchema.properties.categoria tem description mencionando explicitamente 'categoria' (nunca 'category')", () => {
+    const schema = listToolSchemas().find((s) => s.name === "atualizar_qualificacao")!;
+    const categoriaProp = (schema.jsonSchema as { properties: Record<string, { description?: string }> }).properties.categoria;
+    expect(categoriaProp.description).toBeDefined();
+    expect(categoriaProp.description).toMatch(/categoria/);
+    expect(categoriaProp.description).toMatch(/category/i); // menciona explicitamente o nome errado observado na prática
+  });
 });
 
 describe("Tentativa de injeção de ambiente/projeto/endpoint/credencial — sempre rejeitada", () => {

@@ -870,7 +870,16 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
     jsonSchema: {
       type: "object",
       properties: {
-        categoria: { type: ["string", "null"] },
+        // FASE 3.6H.3 — achado real (Piloto 02): sem description, o
+        // modelo (gpt-5-mini) mandou "category" (inglês) em vez de
+        // "categoria" na primeira chamada — rejeitado corretamente pelo
+        // validador (VALIDATION_ERROR), mas custou uma chamada extra. A
+        // ferramenta de tool-calling da OpenAI NÃO usa "strict mode"
+        // aqui (ver llm_provider_openai.ts) — o nome do campo pode
+        // divergir do schema sem ser bloqueado pelo próprio provedor;
+        // só o backend valida. `description` nunca afeta a validação,
+        // só reduz a chance do modelo errar o nome do campo de novo.
+        categoria: { type: ["string", "null"], description: 'Nome EXATO do campo: "categoria" (nunca "category") — categoria comercial: "caixa", "trofeus" ou "placas".' },
         explicitSkuOrProductId: { type: ["string", "null"] },
         groupNameOrAlias: { type: ["string", "null"] },
         quantity: { type: ["number", "null"] },

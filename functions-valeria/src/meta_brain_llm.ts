@@ -85,6 +85,19 @@ export interface BrainTurnLlmCallTrace {
   outputTokens: number | null;
   reasoningTokens: number | null;
   hadToolCalls: boolean;
+  /**
+   * FASE 3.6H.3 — achado real (Piloto 02): antes, uma chamada com
+   * `ok:false` nunca gerava NENHUM registro aqui (o `break` acontecia
+   * antes do `push`) — zero diagnóstico ficava salvo além do stopReason
+   * genérico. Agora toda chamada entra no rastro, com `ok:false` e os
+   * campos abaixo preenchidos quando aplicável. `errorMessage` nunca
+   * contém a credencial (só o texto do provedor/guarda).
+   */
+  ok: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  /** Presente só quando esta chamada foi BLOQUEADA pelo cost guard antes de qualquer requisição HTTP — ver `LlmChatResult.guardBlocked`. */
+  guardBlockedReason: string | null;
 }
 
 export interface BrainTurnTrace {
@@ -157,8 +170,29 @@ export type BrainStopReason =
   | "MAX_WALL_CLOCK"
   | "MAX_TOKENS"
   | "PROVIDER_ERROR"
+  /**
+   * FASE 3.6H.3 — achado real (Piloto 02): distinto de `PROVIDER_ERROR`.
+   * Esta chamada foi BLOQUEADA deliberadamente pelo cost guard
+   * (meta_brain_cost_guard.ts — limite de tokens/custo/chamadas desta
+   * execução ou da sessão já atingido) ANTES de qualquer requisição HTTP
+   * real — nunca uma falha do provedor (rede/timeout/autenticação). É a
+   * proteção de custo funcionando exatamente como projetado, nunca um
+   * erro a investigar como se fosse instabilidade da OpenAI.
+   */
+  | "COST_GUARD_BLOCKED"
   | "LOCK_NOT_ACQUIRED"
   | "HUMAN_MODE";
+
+/**
+ * FASE 3.6H.3 — achado real (Piloto 02): detecta se o texto final
+ * REALMENTE pergunta o nome do cliente — nunca uma garantia linguística
+ * perfeita (mesmo princípio de meta_brain_quality_evaluator.ts), só o
+ * suficiente para nunca confirmar `jaPerguntado` a partir de uma
+ * resposta que tratou de outro assunto. Ancorado na frase que o próprio
+ * prompt sugere ("Como posso te chamar?") + variações próximas comuns
+ * em português.
+ */
+const ASK_NAME_PHRASE_PATTERN = /como.{0,15}(posso|eu posso|devo).{0,10}cham|qual.{0,15}(é\s+)?(o\s+)?(seu|teu)\s+nome|como\s+(você|tu|voce)\s+(se\s+)?chama/i;
 
 function conversationKeyOf(phoneNumberId: string, from: string): string {
   return `${phoneNumberId}__${from}`;
@@ -284,8 +318,32 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       totalTokens += (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0);
 
       if (!result.ok) {
-        console.error(`[meta_brain_llm] provedor "${this.client.providerName}" falhou: ${result.errorCode} ${result.errorMessage}`);
-        stopReason = "PROVIDER_ERROR";
+        // FASE 3.6H.3 — achado real (Piloto 02): toda chamada (sucesso ou
+        // falha) agora entra no rastro — antes, uma falha nunca deixava
+        // nenhum registro aqui além do console.error (nem sempre
+        // capturado pelo chamador). Nunca expõe a credencial — só
+        // errorCode/errorMessage, que o provedor/guard já garantem não
+        // conter segredo nenhum.
+        llmCallTraces.push({
+          finishReason: result.finishReason ?? null,
+          inputTokens: result.usage.inputTokens ?? null,
+          outputTokens: result.usage.outputTokens ?? null,
+          reasoningTokens: result.usage.reasoningTokens ?? null,
+          hadToolCalls: false,
+          ok: false,
+          errorCode: result.errorCode ?? null,
+          errorMessage: result.errorMessage ?? null,
+          guardBlockedReason: result.guardBlocked?.reason ?? null,
+        });
+        if (result.guardBlocked) {
+          // Bloqueio DELIBERADO do cost guard — nunca chegou a fazer a
+          // requisição HTTP, nunca é um erro de provedor de verdade.
+          console.warn(`[meta_brain_llm] chamada bloqueada pelo cost guard (${result.guardBlocked.reason}): ${result.guardBlocked.message}`);
+          stopReason = "COST_GUARD_BLOCKED";
+        } else {
+          console.error(`[meta_brain_llm] provedor "${this.client.providerName}" falhou: ${result.errorCode} ${result.errorMessage}`);
+          stopReason = "PROVIDER_ERROR";
+        }
         break;
       }
 
@@ -295,6 +353,10 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         outputTokens: result.usage.outputTokens ?? null,
         reasoningTokens: result.usage.reasoningTokens ?? null,
         hadToolCalls: !!result.toolCalls && result.toolCalls.length > 0,
+        ok: true,
+        errorCode: null,
+        errorMessage: null,
+        guardBlockedReason: null,
       });
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
@@ -391,19 +453,42 @@ export class ValeriaLlmBrain implements ValeriaBrain {
 
     // FASE 3.6H — só agora, com `stopReason==="FINAL_TEXT"` já confirmado
     // (nunca numa resposta vazia/truncada/com erro — ver bloco acima), é
-    // seguro registrar que a sugestão de perguntar o nome (se alguma
-    // chamada real e bem-sucedida de `atualizar_qualificacao` sinalizou
-    // `suggestAskName:true` neste turno) virou, de fato, uma pergunta
-    // enviada ao cliente. Nunca confirmado a partir de uma chamada
-    // simulada (modo sombra) nem de uma chamada que falhou — defesa em
-    // profundidade, já que o modo sombra nunca sinaliza
-    // `suggestAskName:true` (describeNameSignalForShadow sempre devolve
-    // false), mas o `!simulated` aqui garante isso mesmo se esse
-    // comportamento mudar no futuro.
+    // seguro considerar que a sugestão de perguntar o nome (se alguma
+    // chamada bem-sucedida de `atualizar_qualificacao` sinalizou
+    // `suggestAskName:true` neste turno) pode ter virado uma pergunta de
+    // verdade. Nunca depende de `!simulated` — ACHADO REAL da Fase
+    // 3.6H.3 (auditoria do Piloto 02): `simulated` descreve o EFEITO
+    // COMERCIAL (rascunho/handoff), nunca a identificação por nome —
+    // `executeToolForRealTestHarness` (local_real_test_harness_tools.ts,
+    // Fase 3.6H.1) legitimamente devolve `simulated:true` (efeito
+    // comercial simulado) com identidade/nome REAIS; um `!simulated`
+    // aqui bloquearia a confirmação SEMPRE no harness do piloto,
+    // deixando `suggestAskName` voltar a `true` em TODA chamada
+    // seguinte da mesma conversa — nunca "só uma vez". A proteção contra
+    // o modo sombra de PRODUÇÃO continua de pé: `describeNameSignalForShadow`
+    // (meta_brain_shadow_commercial_effects.ts) SEMPRE devolve
+    // `suggestAskNameNow:false` por construção — `resultData.suggestAskName`
+    // estruturalmente nunca é `true` ali, então este bloco nunca executa
+    // para uma chamada em modo sombra, com ou sem o campo `simulated`.
+    //
+    // SEGUNDO ACHADO (mesma auditoria): "o turno produziu uma resposta
+    // final" NUNCA deveria, por si só, significar "a pergunta foi
+    // enviada" — o turno 0 do Piloto 02 teve `suggestAskName:true` e
+    // `stopReason:"FINAL_TEXT"`, mas a resposta da Valéria perguntou o
+    // MODELO, nunca o nome. Confirmar `jaPerguntado` ali teria consumido
+    // a sugestão sem o cliente jamais ter sido perguntado de verdade.
+    // Por isso a confirmação agora também exige que o TEXTO final
+    // realmente pareça uma pergunta de nome (frase sugerida no prompt:
+    // "Como posso te chamar?" e variações próximas) — heurística
+    // determinística, documentada como tal (mesmo princípio de
+    // meta_brain_quality_evaluator.ts: nunca uma garantia linguística
+    // perfeita). Se a resposta não contiver nada parecido, a sugestão
+    // continua disponível para um turno futuro — nunca perdida, nunca
+    // repetida à força.
     const suggestedAskNameThisTurn = toolCallTraces.some(
-      (t) => t.toolName === "atualizar_qualificacao" && t.ok && !t.simulated && (t.resultData as { suggestAskName?: boolean } | null)?.suggestAskName === true
+      (t) => t.toolName === "atualizar_qualificacao" && t.ok && (t.resultData as { suggestAskName?: boolean } | null)?.suggestAskName === true
     );
-    if (suggestedAskNameThisTurn) {
+    if (suggestedAskNameThisTurn && ASK_NAME_PHRASE_PATTERN.test(finalText)) {
       const handoffIdentity = await resolveAtendimentoIdForHandoff(executionContext);
       if (handoffIdentity.ok) {
         await confirmNameAskedIfSuggested(handoffIdentity.atendimentoId);

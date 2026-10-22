@@ -155,4 +155,36 @@ describe("buildCustomTechnicalBriefingPatch — campos novos da Fase 3.6D", () =
     });
     expect(patch.solicitacoesNaoSuportadas?.sort()).toEqual(["deslocamento", "gravacao", "impressao", "montagem"]);
   });
+
+  // FASE 3.6H.3 — item 6 da auditoria do Piloto 02: cliente informou
+  // "3mm" no 1º turno, depois corrigiu para "5mm" no 2º ("Pensando
+  // melhor, pode ser 5mm em vez de 3mm."). Prova que uma correção
+  // EXPLÍCITA do cliente substitui o valor anterior — nunca duas
+  // espessuras contraditórias coexistindo.
+  describe("correção explícita de espessura (3mm → 5mm) — achado real do Piloto 02", () => {
+    test("1º turno: espessura '3mm' é parseada e gravada (thicknessMm:3)", () => {
+      const patch1 = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { espessura: "3mm" } });
+      expect(patch1.thicknessMm).toBe(3);
+    });
+
+    test("2º turno: espessura '5mm' SUBSTITUI o valor anterior (thicknessMmAtual:3) — nunca acumula/ignora a correção", () => {
+      const patch2 = buildCustomTechnicalBriefingPatch({ ...BASE, thicknessMmAtual: 3, categorySignals: { espessura: "5mm" } });
+      expect(patch2.thicknessMm).toBe(5);
+    });
+
+    test("mergeTechnicalBriefing aplica a substituição de verdade no briefing persistido — nunca mantém os dois valores", () => {
+      const { mergeTechnicalBriefing } = require("../technical_briefing_store");
+      const { emptyTechnicalBriefing } = require("../technical_briefing");
+      const turno1 = mergeTechnicalBriefing(emptyTechnicalBriefing(), buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { espessura: "3mm" } }));
+      expect(turno1.thicknessMm).toBe(3);
+      const turno2 = mergeTechnicalBriefing(turno1, buildCustomTechnicalBriefingPatch({ ...BASE, thicknessMmAtual: turno1.thicknessMm, categorySignals: { espessura: "5mm" } }));
+      expect(turno2.thicknessMm).toBe(5);
+      expect(turno2.thicknessMm).not.toBe(3);
+    });
+
+    test("espessura ausente nesta chamada (sig.espessura undefined) NUNCA apaga um valor já confirmado — merge progressivo preservado", () => {
+      const patch = buildCustomTechnicalBriefingPatch({ ...BASE, thicknessMmAtual: 5, categorySignals: { finalidadeUso: "presente" } });
+      expect(patch.thicknessMm).toBeUndefined(); // ausente no patch = "não mude", nunca "zere"
+    });
+  });
 });

@@ -91,6 +91,20 @@ export interface LlmChatResult {
   errorMessage: string | null;
   /** Opcional — campo novo (Fase 3.5E); ausente em implementações antigas nunca quebra o contrato, `meta_brain_llm.ts` trata ausência como "desconhecido", nunca como erro. */
   finishReason?: LlmFinishReason | null;
+  /**
+   * FASE 3.6H.3 — achado real (Piloto 02): um bloqueio DELIBERADO do
+   * `CostGuardedLlmClient` (meta_brain_cost_guard.ts — limite de
+   * tokens/custo/chamadas já atingido, NUNCA chega a fazer a requisição
+   * HTTP) devolvia `ok:false` indistinguível de uma falha real do
+   * provedor (rede/timeout/autenticação) — `meta_brain_llm.ts` tratava os
+   * dois casos como `PROVIDER_ERROR`, escondendo que, no caso do guard,
+   * o sistema de segurança funcionou exatamente como projetado. Presente
+   * SÓ quando `ok:false` foi causado por um bloqueio de guarda (nunca
+   * por uma falha real) — `meta_brain_llm.ts` usa isto para gerar um
+   * `BrainStopReason` distinto (`COST_GUARD_BLOCKED`, nunca `PROVIDER_ERROR`).
+   * `message` nunca contém a credencial — só o texto do limite atingido.
+   */
+  guardBlocked?: { reason: string; message: string } | null;
 }
 
 /**

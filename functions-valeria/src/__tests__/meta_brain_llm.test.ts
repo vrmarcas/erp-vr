@@ -30,10 +30,20 @@ jest.mock("../meta_idempotency", () => ({
   releaseBrainTurnLock: jest.fn(async () => ({ released: true })),
 }));
 
+// FASE 3.6H.3 — necessário para os testes da confirmação de "jaPerguntado"
+// (achado real do Piloto 02): meta_brain_llm.ts chama estas duas funções
+// reais depois de um FINAL_TEXT com suggestAskName:true — mockadas aqui
+// para nunca tocar Firestore neste arquivo (suíte 100% mockada).
+jest.mock("../meta_identity_bridge", () => ({
+  resolveAtendimentoIdForHandoff: jest.fn(async () => ({ ok: true, atendimentoId: "atd_mock", organizationId: "org_mock" })),
+  confirmNameAskedIfSuggested: jest.fn(async () => ({ ok: true })),
+}));
+
 import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS } from "../meta_brain_llm";
 import { executeTool } from "../meta_brain_tools";
 import { getRecentHomologMessages } from "../meta_conversation_adapter";
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "../meta_idempotency";
+import { resolveAtendimentoIdForHandoff, confirmNameAskedIfSuggested } from "../meta_identity_bridge";
 import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../llm_tool_calling_client";
 import type { InboundConversationEvent } from "../meta_brain_interface";
 import { buildSystemPrompt } from "../meta_brain_prompt";
@@ -42,6 +52,8 @@ const mockExecuteTool = executeTool as jest.Mock;
 const mockGetRecentHomologMessages = getRecentHomologMessages as jest.Mock;
 const mockAcquireLock = acquireBrainTurnLock as jest.Mock;
 const mockReleaseLock = releaseBrainTurnLock as jest.Mock;
+const mockResolveAtendimentoIdForHandoff = resolveAtendimentoIdForHandoff as jest.Mock;
+const mockConfirmNameAskedIfSuggested = confirmNameAskedIfSuggested as jest.Mock;
 
 /** Cliente falso — fila de respostas escriptadas, uma por chamada a chat(). */
 class ScriptedLlmClient implements LlmToolCallingClient {
@@ -457,5 +469,128 @@ describe("Fase 3.5E — achado real (gpt-5-mini): ok:true nunca significa texto 
     const brain = new ValeriaLlmBrain(client, "test-model");
     const { trace } = await brain.handleInboundEventWithTrace(makeEvent());
     expect(trace.totalTokens).toBe(250); // 50 + 200, nunca 50 + 200 + 180
+  });
+});
+
+// FASE 3.6H.3 — achado real da auditoria do Piloto 02: o turno 2 terminou
+// com stopReason:"PROVIDER_ERROR", tokens:0, latência de 10ms — sinal de
+// que NENHUMA requisição HTTP real foi feita. Causa raiz: o turno 1 já
+// tinha acumulado 8.997 tokens (CostGuardedLlmClient.tokensThisExecution,
+// contado por EXECUÇÃO/conversa, nunca por turno), passando do teto de
+// 8.000 — a 1ª chamada do turno 2 foi BLOQUEADA pelo próprio cost guard
+// ANTES de qualquer rede, e devolvida como ok:false igual a uma falha
+// real de provedor. Corrigido: `LlmChatResult.guardBlocked` distingue os
+// dois casos; `meta_brain_llm.ts` agora usa `COST_GUARD_BLOCKED`, nunca
+// `PROVIDER_ERROR`, para um bloqueio deliberado do guard.
+describe("Fase 3.6H.3 — COST_GUARD_BLOCKED distinto de PROVIDER_ERROR (achado real do Piloto 02)", () => {
+  test("REGRESSÃO — bloqueio do cost guard (guardBlocked presente) nunca é classificado como PROVIDER_ERROR", async () => {
+    const client = new ScriptedLlmClient([
+      errResult("PROVIDER_UNAVAILABLE", { guardBlocked: { reason: "EXECUTION_TOKEN_LIMIT_EXCEEDED", message: "limite de 8000 tokens por execução atingido." } }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("COST_GUARD_BLOCKED");
+    expect(trace.stopReason).not.toBe("PROVIDER_ERROR");
+  });
+
+  test("uma falha real de provedor (sem guardBlocked) continua classificada como PROVIDER_ERROR — nunca relaxado por esta correção", async () => {
+    const client = new ScriptedLlmClient([errResult("TIMEOUT")]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply, trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).toBeNull();
+    expect(trace.stopReason).toBe("PROVIDER_ERROR");
+  });
+
+  test("achado real (Piloto 02): antes desta correção, uma chamada com ok:false nunca deixava NENHUM registro em trace.llmCalls — agora fica registrada (errorCode/errorMessage/guardBlockedReason), nunca mais um diagnóstico vazio", async () => {
+    const client = new ScriptedLlmClient([
+      errResult("PROVIDER_UNAVAILABLE", { guardBlocked: { reason: "EXECUTION_TOKEN_LIMIT_EXCEEDED", message: "limite de 8000 tokens por execução atingido." } }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { trace } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(trace.llmCalls.length).toBe(1);
+    expect(trace.llmCalls[0].ok).toBe(false);
+    expect(trace.llmCalls[0].guardBlockedReason).toBe("EXECUTION_TOKEN_LIMIT_EXCEEDED");
+  });
+});
+
+// FASE 3.6H.3 — achado real da auditoria do Piloto 02: o turno 1 teve
+// stopReason:"FINAL_TEXT" e suggestAskName:true, mas a resposta da
+// Valéria perguntou o MODELO da caixa, nunca o nome do cliente. Antes
+// desta correção, "produziu um FINAL_TEXT" bastava para confirmar
+// jaPerguntado:true — consumindo a sugestão sem o cliente jamais ter
+// sido perguntado. Também corrige uma interação com a Fase 3.6H.1: o
+// harness do piloto real (executeToolForRealTestHarness) sempre devolve
+// simulated:true (efeito comercial simulado) mesmo com nome real — um
+// antigo `!simulated` aqui bloqueava a confirmação SEMPRE nesse harness.
+describe("Fase 3.6H.3 — confirmação de 'jaPerguntado' exige que o texto REALMENTE pergunte o nome (achado real do Piloto 02)", () => {
+  test("REGRESSÃO — suggestAskName:true + FINAL_TEXT, mas a resposta pergunta outra coisa (texto real do Piloto 02) — NUNCA confirma jaPerguntado", async () => {
+    mockExecuteTool.mockResolvedValueOnce({
+      ok: true,
+      data: { nextAction: "ASK_MODEL", suggestAskName: true, nameIdentification: { firstName: null, origem: "NAO_IDENTIFICADO" } },
+      errorCode: null,
+      errorMessage: null,
+    });
+    const client = new ScriptedLlmClient([
+      okResult({
+        text: null,
+        toolCalls: [{ id: "c1", toolName: "atualizar_qualificacao", arguments: { categoria: "caixa" } }],
+      }),
+      okResult({ text: 'Bom dia. Qual modelo você prefere para essas caixas? Se não souber, responda "não sei" que eu oriento.' }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).not.toBeNull();
+    expect(mockConfirmNameAskedIfSuggested).not.toHaveBeenCalled();
+  });
+
+  test("suggestAskName:true + FINAL_TEXT que REALMENTE pergunta o nome ('Como posso te chamar?') — confirma jaPerguntado", async () => {
+    mockExecuteTool.mockResolvedValueOnce({
+      ok: true,
+      data: { nextAction: "ASK_QUANTITY", suggestAskName: true, nameIdentification: { firstName: null, origem: "NAO_IDENTIFICADO" } },
+      errorCode: null,
+      errorMessage: null,
+    });
+    const client = new ScriptedLlmClient([
+      okResult({
+        text: null,
+        toolCalls: [{ id: "c1", toolName: "atualizar_qualificacao", arguments: { categoria: "caixa" } }],
+      }),
+      okResult({ text: "Perfeito. Só para eu te chamar melhor — como posso te chamar?" }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const { reply } = await brain.handleInboundEventWithTrace(makeEvent());
+    expect(reply).not.toBeNull();
+    expect(mockResolveAtendimentoIdForHandoff).toHaveBeenCalledTimes(1);
+    expect(mockConfirmNameAskedIfSuggested).toHaveBeenCalledWith("atd_mock");
+  });
+
+  test("achado real (Fase 3.6H.1 + 3.6H.3): mesmo com a ferramenta devolvendo simulated:true (harness do piloto real — efeito comercial simulado, identidade/nome reais), a confirmação funciona normalmente quando o texto pergunta o nome — nunca bloqueada por um '!simulated'", async () => {
+    mockExecuteTool.mockResolvedValueOnce({
+      ok: true,
+      data: { nextAction: "ASK_QUANTITY", suggestAskName: true, nameIdentification: { firstName: null, origem: "NAO_IDENTIFICADO" } },
+      errorCode: null,
+      errorMessage: null,
+      simulated: true, // exatamente o que executeToolForRealTestHarness devolve para atualizar_qualificacao
+    });
+    const client = new ScriptedLlmClient([
+      okResult({ text: null, toolCalls: [{ id: "c1", toolName: "atualizar_qualificacao", arguments: { categoria: "caixa" } }] }),
+      okResult({ text: "Antes de seguir — como posso te chamar?" }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    await brain.handleInboundEventWithTrace(makeEvent());
+    expect(mockConfirmNameAskedIfSuggested).toHaveBeenCalledWith("atd_mock");
+  });
+
+  test("suggestAskName ausente/false — nunca chama resolveAtendimentoIdForHandoff/confirmNameAskedIfSuggested (nada a confirmar)", async () => {
+    mockExecuteTool.mockResolvedValueOnce({ ok: true, data: { nextAction: "ASK_QUANTITY", suggestAskName: false }, errorCode: null, errorMessage: null });
+    const client = new ScriptedLlmClient([
+      okResult({ text: null, toolCalls: [{ id: "c1", toolName: "atualizar_qualificacao", arguments: { categoria: "caixa" } }] }),
+      okResult({ text: "Qual a quantidade desejada?" }),
+    ]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    await brain.handleInboundEventWithTrace(makeEvent());
+    expect(mockResolveAtendimentoIdForHandoff).not.toHaveBeenCalled();
+    expect(mockConfirmNameAskedIfSuggested).not.toHaveBeenCalled();
   });
 });
