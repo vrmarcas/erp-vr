@@ -408,13 +408,140 @@ d("meta_webhook_local_integration — Firestore Emulator real (Fase 3.7C)", () =
     expect(moduloFonte).not.toMatch(/graph\.facebook\.com/i);
   });
 
-  test("Zero chamadas OpenAI — estrutural: este módulo nunca importa nenhum provedor LLM real (llm_provider_openai/llm_provider_anthropic/meta_brain_cost_guard)", () => {
+  test("Zero chamadas OpenAI no modo PADRÃO — variável de ambiente ausente/scripted nunca injeta llm_provider_openai nem chama fetch()", () => {
     const moduloFonte = require("fs").readFileSync(require.resolve("../meta_webhook_local_integration.ts"), "utf8");
-    expect(moduloFonte).not.toMatch(/^import .*llm_provider_openai/m);
+    // Fase 3.7E, seção 5: o import de llm_provider_openai/meta_brain_cost_guard
+    // agora é ESPERADO (adaptador opt-in) — a garantia estrutural que
+    // importa é nunca aparecer fora do branch "openai_real" do
+    // provedor configurado, verificado abaixo pelo comportamento real.
     expect(moduloFonte).not.toMatch(/^import .*llm_provider_anthropic/m);
-    expect(moduloFonte).not.toMatch(/api\.openai\.com|api\.anthropic\.com/i);
-    // O cliente LLM usado é SEMPRE o roteirizado — nunca um provedor real injetado.
-    expect(moduloFonte).toMatch(/buildScriptedLlmToolCallingClient/);
+    delete require.cache[require.resolve("../meta_webhook_local_integration")];
+    const original = process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER;
+    delete process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER;
+    const fetchSpy = jest.spyOn(global, "fetch");
+    try {
+      const { __TEST_ONLY_processEventLocally } = require("../meta_webhook_local_integration");
+      // Não precisa nem rodar um evento completo — a garantia estrutural é
+      // que NENHUM provedor real é tocado na ausência da variável;
+      // reexecuta um evento simples pra confirmar o comportamento real.
+      return __TEST_ONLY_processEventLocally({
+        kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_zero_openai", wabaId: "waba_zero_openai",
+        externalMessageId: uniq("wamid"), from: uniq("55119999"), timestampMs: Date.now(), direction: "inbound",
+        type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+      }).then(() => {
+        expect(fetchSpy).not.toHaveBeenCalled();
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      if (original !== undefined) process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER = original;
+    }
+  });
+
+  describe("Fase 3.7E, seção 5 — adaptador OpenAI local opt-in (VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER=openai_real)", () => {
+    const ENV_VAR = "VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER";
+    let originalEnv: Record<string, string | undefined>;
+
+    beforeEach(() => {
+      originalEnv = {
+        [ENV_VAR]: process.env[ENV_VAR],
+        VALERIA_ALLOW_REAL_LLM_CALLS: process.env.VALERIA_ALLOW_REAL_LLM_CALLS,
+        VALERIA_META_BRAIN_OPENAI_API_KEY: process.env.VALERIA_META_BRAIN_OPENAI_API_KEY,
+        VALERIA_MODEL_OVERRIDE: process.env.VALERIA_MODEL_OVERRIDE,
+      };
+      delete require.cache[require.resolve("../meta_webhook_local_integration")];
+    });
+    afterEach(() => {
+      for (const [k, v] of Object.entries(originalEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      delete require.cache[require.resolve("../meta_webhook_local_integration")];
+    });
+
+    test("valor desconhecido da variável lança um erro explícito (nunca cai silenciosamente para o roteirizado)", () => {
+      process.env[ENV_VAR] = "algo_invalido";
+      const { __TEST_ONLY_processEventLocally } = require("../meta_webhook_local_integration");
+      return expect(
+        __TEST_ONLY_processEventLocally({
+          kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_invalido", wabaId: "waba",
+          externalMessageId: uniq("wamid"), from: uniq("5511"), timestampMs: Date.now(), direction: "inbound",
+          type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+        })
+      ).rejects.toThrow(/desconhecido/);
+    });
+
+    test("opt-in pedido SEM VALERIA_ALLOW_REAL_LLM_CALLS=true — bloqueado ANTES de qualquer chamada real, fetch() nunca é chamado", async () => {
+      process.env[ENV_VAR] = "openai_real";
+      delete process.env.VALERIA_ALLOW_REAL_LLM_CALLS;
+      process.env.VALERIA_META_BRAIN_OPENAI_API_KEY = "sk-fake-nunca-usada";
+      const fetchSpy = jest.spyOn(global, "fetch");
+      try {
+        const { __TEST_ONLY_processEventLocally } = require("../meta_webhook_local_integration");
+        await expect(
+          __TEST_ONLY_processEventLocally({
+            kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_sem_flag", wabaId: "waba",
+            externalMessageId: uniq("wamid"), from: uniq("5511"), timestampMs: Date.now(), direction: "inbound",
+            type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+          })
+        ).rejects.toThrow(/BLOQUEADO/);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    test("opt-in pedido SEM credencial — bloqueado ANTES de qualquer chamada real, fetch() nunca é chamado", async () => {
+      process.env[ENV_VAR] = "openai_real";
+      process.env.VALERIA_ALLOW_REAL_LLM_CALLS = "true";
+      delete process.env.VALERIA_META_BRAIN_OPENAI_API_KEY;
+      const fetchSpy = jest.spyOn(global, "fetch");
+      try {
+        const { __TEST_ONLY_processEventLocally } = require("../meta_webhook_local_integration");
+        await expect(
+          __TEST_ONLY_processEventLocally({
+            kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_sem_credencial", wabaId: "waba",
+            externalMessageId: uniq("wamid"), from: uniq("5511"), timestampMs: Date.now(), direction: "inbound",
+            type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+          })
+        ).rejects.toThrow(/BLOQUEADO/);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    test("opt-in totalmente satisfeito (flag+credencial+modelo na allowlist) troca de verdade para o cliente OpenAI — fetch MOCKADO, nunca uma chamada paga real", async () => {
+      process.env[ENV_VAR] = "openai_real";
+      process.env.VALERIA_ALLOW_REAL_LLM_CALLS = "true";
+      process.env.VALERIA_META_BRAIN_OPENAI_API_KEY = "sk-fake-mockada";
+      process.env.VALERIA_MODEL_OVERRIDE = "gpt-5-mini";
+      const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: "Oi! Pode me contar o que você precisa (produto, medidas, material)?", tool_calls: undefined }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 100, completion_tokens: 20 },
+          model: "gpt-5-mini",
+        }),
+      } as unknown as Response);
+      try {
+        const { __TEST_ONLY_processEventLocally, getOpenAiCostGuardSessionStateForReport } = require("../meta_webhook_local_integration");
+        const result = await __TEST_ONLY_processEventLocally({
+          kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_openai_mockado", wabaId: "waba",
+          externalMessageId: uniq("wamid"), from: uniq("5511"), timestampMs: Date.now(), direction: "inbound",
+          type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+        });
+        expect(result.outcome).toBe("sent");
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(String(fetchSpy.mock.calls[0][0])).toMatch(/api\.openai\.com/);
+        const authHeader = (fetchSpy.mock.calls[0][1] as RequestInit)?.headers as Record<string, string>;
+        expect(authHeader.Authorization).toBe("Bearer sk-fake-mockada");
+        const session = getOpenAiCostGuardSessionStateForReport();
+        expect(session?.callsTotal).toBeGreaterThanOrEqual(1);
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
   });
 
   test("Fail-closed fora do Emulator — assertLocalIntegrationEmulatorOnly lança quando FIRESTORE_EMULATOR_HOST está ausente", () => {

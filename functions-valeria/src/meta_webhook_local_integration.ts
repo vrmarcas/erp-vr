@@ -62,17 +62,19 @@ import {
   resolveOrCreateIdentity,
   recordInboundMessageOnRealAtendimento,
   recordOutboundMessageOnRealAtendimento,
-  markOutboundMessageDeliveryStatus,
   ATENDIMENTOS_COL,
   MENSAGENS_SUBCOL,
 } from "./meta_identity_bridge";
-import { computeEffectiveControlMode, authorizeAutomaticSend } from "./meta_human_control";
+import { computeEffectiveControlMode, authorizeAutomaticSend, authorizeAndFinalizeAutomaticSend } from "./meta_human_control";
 import { buildTrustedExecutionContext, resolveOrganizationIdForPhoneNumber } from "./meta_brain_execution_context";
 import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS } from "./meta_brain_llm";
 import { executeTool } from "./meta_brain_tools";
 import type { LlmChatRequest, LlmChatResult, LlmMessage, LlmToolCallingClient } from "./llm_tool_calling_client";
 import type { TechnicalBriefing } from "./technical_briefing";
 import { allocateBriefingEventSeq } from "./technical_briefing_store";
+import { assertRealCallPreconditions, RECOMMENDED_MODEL } from "./local_shadow_harness";
+import { OpenAiToolCallingClient } from "./llm_provider_openai";
+import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 
 /**
  * Nunca remove/contorna — este é o ÚNICO guard de segurança deste
@@ -283,10 +285,71 @@ export function __TEST_ONLY_setScriptedClientFactory(factory: (() => LlmToolCall
   scriptedClientFactoryOverride = factory;
 }
 
+/**
+ * Fase 3.7E, seção 5 — adaptador OpenAI local, EXPLICITAMENTE opt-in.
+ * Padrão (variável ausente/qualquer valor que não "openai_real"): SEMPRE
+ * o cliente roteirizado, nenhuma mudança de comportamento das Fases
+ * 3.7C/3.7D. Só quando o operador define
+ * `VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER=openai_real` É QUE este módulo
+ * sequer CONSIDERA trocar de cliente — e mesmo assim, reexecuta a MESMA
+ * `assertRealCallPreconditions` (seção 1, `local_shadow_harness.ts`) que
+ * os Pilotos 01/02 já usam (nunca uma segunda implementação de
+ * verificação de credencial/allowlist/destino). Se qualquer precondição
+ * falhar, NUNCA cai de volta pro mock silenciosamente (isso esconderia
+ * do operador que a chamada real não vai acontecer) — lança, falhando de
+ * modo seguro e visível, exatamente como a rodada pede ("sem credencial
+ * ou autorização explícita, o sistema deve falhar de modo seguro e nunca
+ * chamar a OpenAI").
+ *
+ * Reutiliza (nunca duplica): o mesmo `ValeriaLlmBrain`, o mesmo
+ * `executeTool` (ferramentas comerciais reais), o mesmo histórico real
+ * (`loadRealAtendimentoHistoryForBrain`), o mesmo gate final de controle
+ * humano (`authorizeAutomaticSend`) e a mesma ordenação de briefing
+ * (`allocateBriefingEventSeq`) que o caminho roteirizado já usa — a ÚNICA
+ * diferença entre os dois modos é o `LlmToolCallingClient` injetado,
+ * exatamente como a seção 2 do pedido concluiu ser possível.
+ */
+export const LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR = "VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER";
+
+let openAiCostGuardSessionState: CostGuardSessionState | null = null;
+/** Exposto só para o relatório/observabilidade (seção 7) e para testes — nunca usado para decidir comportamento. */
+export function getOpenAiCostGuardSessionStateForReport(): Readonly<CostGuardSessionState> | null {
+  return openAiCostGuardSessionState;
+}
+
+function resolveLlmProviderMode(): "scripted" | "openai_real" {
+  const raw = process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
+  if (!raw || raw === "scripted") return "scripted";
+  if (raw === "openai_real") return "openai_real";
+  throw new Error(
+    `[meta_webhook_local_integration] ${LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR}="${raw}" desconhecido — use "scripted" (padrão, nunca chama a OpenAI) ou "openai_real" (opt-in explícito).`
+  );
+}
+
 function buildLocalIntegrationBrain(): ValeriaLlmBrain {
+  const mode = resolveLlmProviderMode();
+  let client: LlmToolCallingClient;
+  let model: string;
+  if (mode === "scripted") {
+    client = (scriptedClientFactoryOverride ?? buildScriptedLlmToolCallingClient)();
+    model = "scripted-local-model";
+  } else {
+    model = process.env.VALERIA_MODEL_OVERRIDE || RECOMMENDED_MODEL;
+    const precondition = assertRealCallPreconditions({ model, requireEmulatorOnly: true });
+    if (!precondition.ok) {
+      throw new Error(
+        `[meta_webhook_local_integration] opt-in "openai_real" pedido, mas BLOQUEADO antes de qualquer chamada real (${precondition.reason}): ${precondition.message}`
+      );
+    }
+    if (!openAiCostGuardSessionState) openAiCostGuardSessionState = newCostGuardSessionState();
+    console.warn(
+      `[meta_webhook_local_integration] opt-in ATIVO — usando OpenAI REAL (modelo=${model}) no fluxo integrado local. CADA turno de uma conversa real é uma CHAMADA PAGA. Nunca o padrão.`
+    );
+    client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), DEFAULT_COST_GUARD_LIMITS, openAiCostGuardSessionState);
+  }
   return new ValeriaLlmBrain(
-    (scriptedClientFactoryOverride ?? buildScriptedLlmToolCallingClient)(),
-    "scripted-local-model",
+    client,
+    model,
     DEFAULT_BRAIN_LIMITS,
     executeTool, // REAL — mesmos deps (REAL_ATUALIZAR_QUALIFICACAO_DEPS) que qualquer chamador de produção usaria
     loadRealAtendimentoHistoryForBrain,
@@ -369,11 +432,17 @@ async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhoo
     origem: "valeria",
     deliveryStatus: "pending",
   });
-  // Nunca a Graph API real — só marca "sent" no Firestore (mesma
+  // Fase 3.7E, seção 4: a janela entre o `authorizeAutomaticSend` que o
+  // cérebro já rodou (internamente, antes de montar `reply`) e este
+  // ponto é fechada aqui com uma ÚNICA transação que RECHECA o controle
+  // humano e só então marca "sent" — nunca a Graph API real (mesma
   // convenção de `meta_human_message_flow.ts`'s `simulatedSender`).
-  await markOutboundMessageDeliveryStatus(atendimentoId, messageDocId, {
-    status: "sent", providerMessageId: null, organizationId: context.organizationId, text: reply.text,
+  const finalGate = await authorizeAndFinalizeAutomaticSend(atendimentoId, messageDocId, {
+    providerMessageId: null, organizationId: context.organizationId, text: reply.text,
   });
+  if (!finalGate.authorized) {
+    return { eventKind: evt.kind, atendimentoId, outcome: "discarded_human_took_over_before_send" };
+  }
 
   return { eventKind: evt.kind, atendimentoId, outcome: "sent" };
 }

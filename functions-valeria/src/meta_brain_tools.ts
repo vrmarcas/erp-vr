@@ -778,6 +778,14 @@ export async function executeAtualizarQualificacao(
         atualizado = await deps.loadTechnicalBriefing(context.conversationId);
       }
     } else {
+      // Chamador legítimo sem `briefingEventSeq` (ex.: correção direta de
+      // um turno único, testes que exercitam `executeAtualizarQualificacao`
+      // sem concorrência real) — comportamento inalterado desde a Fase
+      // 3.7C. A garantia de que o FLUXO INTEGRADO Meta sempre forneça
+      // `briefingEventSeq` é feita na CONSTRUÇÃO do cérebro
+      // (`meta_brain_llm.ts::ValeriaLlmBrain`, Fase 3.7E seção 3) — nunca
+      // aqui, onde não dá pra distinguir uma correção legítima de um
+      // evento fora de ordem sem a ordem em si.
       atualizado = mergeTechnicalBriefing(atual, patch);
       await deps.saveTechnicalBriefing(context.conversationId, atualizado);
     }

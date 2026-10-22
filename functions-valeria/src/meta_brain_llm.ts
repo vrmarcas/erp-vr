@@ -271,6 +271,24 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     finalSendAuthorizer?: BrainFinalSendAuthorizer,
     briefingEventSeqAllocator?: BrainBriefingEventSeqAllocator
   ) {
+    // Fase 3.7E, seção 3 — "o caminho de produção futura não pode
+    // depender de uma opção esquecida": qualquer configuração que já se
+    // preocupa com o controle humano até o envio (`finalSendAuthorizer`,
+    // o GATE que torna esta instância apta a autorizar envio automático
+    // de verdade) É, por definição, um caminho de produção/homologação
+    // real — e esse mesmo caminho SEMPRE tem eventos com identidade e
+    // origem confiáveis o bastante para alocar uma ordem
+    // (`briefingEventSeqAllocator`). Only faltar o allocator aqui seria
+    // exatamente o esquecimento que a rodada pede para nunca ser
+    // silencioso — por isso falha JÁ na construção (fail fast), nunca
+    // silenciosamente em produção. Testes que não usam `finalSendAuthorizer`
+    // (a maioria, exercitando só o roteamento do cérebro) são inafetados.
+    if (finalSendAuthorizer && !briefingEventSeqAllocator) {
+      throw new Error(
+        "[meta_brain_llm] ValeriaLlmBrain configurado com finalSendAuthorizer (controle humano até o envio) mas SEM briefingEventSeqAllocator — " +
+          "o fluxo integrado nunca pode depender de uma ordenação 'esquecida' (Fase 3.7E, seção 3). Forneça também briefingEventSeqAllocator."
+      );
+    }
     this.client = client;
     this.model = model;
     this.limits = limits;

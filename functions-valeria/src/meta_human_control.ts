@@ -209,3 +209,61 @@ export async function authorizeAutomaticSend(atendimentoId: string): Promise<Aut
   if (computeEffectiveControlMode(atd) !== "IA_ATIVA") return { authorized: false, reason: "HUMAN_IN_CONTROL" };
   return { authorized: true };
 }
+
+/**
+ * Fase 3.7E, seção 4 — fecha a janela de concorrência que
+ * `authorizeAutomaticSend` sozinho NÃO fecha: aquela função roda DENTRO
+ * do cérebro, antes de montar a resposta; a persistência real do envio
+ * acontece DEPOIS, fora do cérebro, no chamador
+ * (`meta_webhook_local_integration.ts::processEventLocally`). Entre as
+ * duas chamadas existe uma janela onde um humano pode assumir e a
+ * mensagem ainda seria marcada "sent". Esta função roda a RECHECAGEM e a
+ * ESCRITA final numa ÚNICA transação do Firestore sobre o MESMO
+ * documento `atendimentos/{id}` que `assumirAtendimentoHumano` também
+ * transaciona — o Firestore serializa as duas, então não existe um
+ * instante observável em que a checagem já passou mas a escrita ainda
+ * não ocorreu (nem o inverso). Deve ser SEMPRE o último passo antes de
+ * considerar uma mensagem automática "enviada".
+ */
+export type FinalizeAutomaticSendResult =
+  | { authorized: true }
+  | { authorized: false; reason: "NOT_FOUND" | "HUMAN_IN_CONTROL" };
+
+export async function authorizeAndFinalizeAutomaticSend(
+  atendimentoId: string,
+  messageDocId: string,
+  result: { providerMessageId?: string | null; organizationId: string; text: string }
+): Promise<FinalizeAutomaticSendResult> {
+  const db = admin.firestore();
+  const atdRef = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const msgRef = atdRef.collection(MENSAGENS_SUBCOL).doc(messageDocId);
+  return db.runTransaction(async (tx) => {
+    const atdSnap = await tx.get(atdRef);
+    if (!atdSnap.exists) return { authorized: false as const, reason: "NOT_FOUND" as const };
+    const atd = atdSnap.data() as AtendimentoControlFields;
+    const msgSnap = await tx.get(msgRef);
+    if (computeEffectiveControlMode(atd) !== "IA_ATIVA") {
+      // Humano assumiu entre a geração da resposta e este ponto — a
+      // mensagem NUNCA é marcada "sent". Usamos "failed" aqui para dizer
+      // "nunca foi entregue" (nunca confundir com falha de provedor, que
+      // também usa "failed" via `markOutboundMessageDeliveryStatus" —
+      // ambos os significados coincidem em "o cliente nunca recebeu
+      // isto", que é exatamente a garantia que precisamos).
+      if (msgSnap.exists) {
+        const atual = msgSnap.data() as { deliveryStatus?: string } | undefined;
+        if (atual?.deliveryStatus !== "sent" && atual?.deliveryStatus !== "failed") {
+          tx.set(msgRef, { deliveryStatus: "failed", discardedReason: "human_took_over_before_send" }, { merge: true });
+        }
+      }
+      return { authorized: false as const, reason: "HUMAN_IN_CONTROL" as const };
+    }
+    if (!msgSnap.exists) return { authorized: false as const, reason: "NOT_FOUND" as const };
+    const atual = msgSnap.data() as { deliveryStatus?: string } | undefined;
+    if (atual?.deliveryStatus === "sent" || atual?.deliveryStatus === "failed") {
+      return { authorized: true as const }; // estado terminal — nunca regredido (retry duplicado).
+    }
+    tx.set(msgRef, { deliveryStatus: "sent", providerMessageId: result.providerMessageId ?? null }, { merge: true });
+    tx.set(atdRef, { ultimaMensagem: result.text, ultimaInteracaoEm: Date.now(), updatedAt: Date.now(), organizationId: result.organizationId }, { merge: true });
+    return { authorized: true as const };
+  });
+}
