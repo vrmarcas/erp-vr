@@ -80,6 +80,36 @@ MATERIAIS.forEach((m) => {
   }
 });
 
+// FASE 3.6T — achado real: este script sempre semeou `erp_vr/stock`
+// (quantidade em estoque, por material), mas NUNCA `erp_vr/erp_config`
+// (catálogo de preço/dimensão de chapa usado pelo WIZARD de orçamento —
+// `index.html::_cfgMateriaisReais()`/`orcConstruirMatOpts()`, campo
+// `materiais`, nunca lido de `stock`). Sem este doc, o seletor de
+// material do wizard trava em "Carregando materiais..." para sempre
+// (`_cloudWatch("erp_config", ...)` nunca invoca seu callback quando o
+// doc não existe, então `_cfgDataLoaded` nunca vira `true`) — bloqueador
+// real encontrado ao vivo na Fase 3.6S, corrigido aqui. Estrutura
+// mínima real exigida (lida em index.html:9785-9822,
+// `orcMotorComercial`/`_cfgMateriaisReais`): `materiais[]` com
+// `nome`/`esp`/`comp`/`larg`/`custo` (preço/m² é DERIVADO,
+// `custo/(comp*larg/10000)` — nunca um campo próprio) e
+// `financeiro.{overhead,vrml,impostos}` (consumidos por
+// orcMotorComercial/DRE). `maquinas`/`maodeobra`/`parcelamento` ficam
+// ausentes de propósito — o merge client-side já cai de volta em
+// CFG_DEFAULT para esses três quando o Firestore não os tem
+// (index.html:2182-2184), então semeá-los aqui seria redundante.
+const MATERIAIS_CONFIG = [
+  { nome: FIXTURE_PREFIX + 'Acrílico Cristal 3mm', esp: 3, comp: 200, larg: 100, custo: 120, cor: 'Cristal' },
+  { nome: FIXTURE_PREFIX + 'Acrílico Cristal 5mm', esp: 5, comp: 200, larg: 100, custo: 180, cor: 'Cristal' },
+  { nome: FIXTURE_PREFIX + 'ACM 3mm', esp: 3, comp: 200, larg: 120, custo: 150, cor: 'Natural' },
+];
+const ERP_CONFIG_FIXTURE = {
+  materiais: MATERIAIS_CONFIG,
+  maquinas: [],
+  maodeobra: [],
+  financeiro: { overhead: 15, vrml: 10, impostos: 7 },
+};
+
 // UIDs determinísticos (mesmo texto sempre gera o mesmo UID — reprodutível
 // entre execuções do reset). Firebase Auth Emulator aceita UID customizado
 // no createUser.
@@ -152,6 +182,18 @@ async function seed() {
   // retalhos_seq intencionalmente ausente (a Function cria com merge:true na primeira criação).
   await db.collection('erp_vr').doc('kb_os').set({ data: JSON.stringify(OS_FIXTURE), ts: 0 });
 
+  console.log('[e2e_clean_env] semeando erp_vr/erp_config (' + MATERIAIS_CONFIG.length + ' materiais de catálogo fixture)...');
+  // ACHADO REAL (Fase 3.6T) — todo doc em `erp_vr/{key}` segue o
+  // envelope KV `{data: JSON.stringify(payload), ts}` (ver kv_store.ts/
+  // index.html::_cloudWatch, que só invoca o callback quando
+  // `doc.data().data` existe) — gravar os campos soltos (sem o
+  // envelope), como a 1ª versão deste fixture fazia, faz
+  // `_cloudWatch("erp_config", ...)` nunca disparar (silenciosamente —
+  // sem erro no console), deixando o seletor de materiais do wizard
+  // preso em "Carregando materiais..." para sempre. Causa raiz real do
+  // bloqueio reportado ao fim da Fase 3.6S.
+  await db.collection('erp_vr').doc('erp_config').set({ data: JSON.stringify(ERP_CONFIG_FIXTURE), ts: 0 });
+
   console.log('[e2e_clean_env] seed concluído.');
 }
 
@@ -160,6 +202,7 @@ async function snapshotState() {
   var retalhos = await db.collection('erp_vr').doc('retalhos').get();
   var log = await db.collection('erp_vr').doc('erp_stock_log').get();
   var kbOs = await db.collection('erp_vr').doc('kb_os').get();
+  var erpConfig = await db.collection('erp_vr').doc('erp_config').get();
   var usuariosSnap = await db.collection('erp_vr_usuarios').get();
   var usuarios = {};
   usuariosSnap.docs.forEach((d) => { usuarios[d.id] = d.data(); });
@@ -168,6 +211,7 @@ async function snapshotState() {
     retalhos: retalhos.exists ? JSON.parse(retalhos.data().data) : null,
     erp_stock_log: log.exists ? JSON.parse(log.data().data) : null,
     kb_os: kbOs.exists ? JSON.parse(kbOs.data().data) : null,
+    erp_config: erpConfig.exists ? JSON.parse(erpConfig.data().data) : null,
     erp_vr_usuarios: usuarios,
   };
 }
@@ -206,6 +250,16 @@ async function clean() {
   Object.keys(kbData).forEach((k) => { if (k.indexOf(FIXTURE_PREFIX) === 0) kbRemovidos++; else kbRestante[k] = kbData[k]; });
   await kbRef.set({ data: JSON.stringify(kbRestante), ts: Date.now() });
   console.log('  kb_os: ' + kbRemovidos + ' OS fixture removidas, ' + Object.keys(kbRestante).length + ' restantes.');
+
+  var cfgRef = db.collection('erp_vr').doc('erp_config');
+  var cfgSnap = await cfgRef.get();
+  if (cfgSnap.exists && cfgSnap.data().data) {
+    var cfgData = JSON.parse(cfgSnap.data().data) || {};
+    var matsRestantes = Array.isArray(cfgData.materiais) ? cfgData.materiais.filter((m) => !(m && m.nome && m.nome.indexOf(FIXTURE_PREFIX) === 0)) : [];
+    var matsRemovidos = (Array.isArray(cfgData.materiais) ? cfgData.materiais.length : 0) - matsRestantes.length;
+    await cfgRef.set({ data: JSON.stringify(Object.assign({}, cfgData, { materiais: matsRestantes })), ts: Date.now() });
+    console.log('  erp_config.materiais: ' + matsRemovidos + ' materiais fixture removidos, ' + matsRestantes.length + ' restantes.');
+  }
 }
 
 async function main() {
@@ -215,7 +269,7 @@ async function main() {
     await seed();
     var h = await hashState();
     console.log('\n[e2e_clean_env] SHA-256 do snapshot inicial: ' + h.hash);
-    console.log('[e2e_clean_env] materiais:', Object.keys(h.snapshot.stock).length, '| usuários:', Object.keys(h.snapshot.erp_vr_usuarios).length);
+    console.log('[e2e_clean_env] materiais (stock):', Object.keys(h.snapshot.stock).length, '| materiais (erp_config):', (h.snapshot.erp_config && h.snapshot.erp_config.materiais ? h.snapshot.erp_config.materiais.length : 0), '| usuários:', Object.keys(h.snapshot.erp_vr_usuarios).length);
     return h.hash;
   } else if (cmd === 'verify') {
     var h2 = await hashState();
@@ -233,4 +287,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(e); process.exitCode = 1; });
 }
 
-module.exports = { reset, seed, clean, hashState, snapshotState, MATERIAIS, USUARIOS, FIXTURE_PREFIX, PROJECT_ID, SENHA_PADRAO };
+module.exports = { reset, seed, clean, hashState, snapshotState, MATERIAIS, MATERIAIS_CONFIG, ERP_CONFIG_FIXTURE, USUARIOS, FIXTURE_PREFIX, PROJECT_ID, SENHA_PADRAO };

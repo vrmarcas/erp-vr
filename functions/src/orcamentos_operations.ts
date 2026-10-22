@@ -70,6 +70,24 @@ export const orcCriarOrcamento = functions.https.onCall(async (data, context) =>
   if (!cliente) throw new functions.https.HttpsError("invalid-argument", "cliente obrigatório.");
   const itens = Array.isArray(data?.itens) ? data.itens : null;
   if (!itens || itens.length === 0) throw new functions.https.HttpsError("invalid-argument", "itens obrigatório (ao menos 1).");
+  // FASE 3.6T — achado real (auditoria de comparação de contratos,
+  // seção 4): até esta fase, `itens` era aceito 100% como veio do
+  // chamador, sem NENHUMA checagem de forma — um array de strings, de
+  // números, ou de objetos vazios passava pela mesma validação que um
+  // array de peças reais. Nunca reconstrói nem valida o CONTEÚDO
+  // comercial de cada item (isso continua sendo responsabilidade do
+  // motor client-side/`quote_core.ts`, ver cabeçalho do arquivo) — só
+  // recusa a forma estruturalmente inválida (nem objeto, nem com
+  // nenhum indício de valor), para nunca persistir um "item" que não é
+  // item nenhum.
+  const itemInvalidoIdx = itens.findIndex((it: unknown) => {
+    if (!it || typeof it !== "object" || Array.isArray(it)) return true;
+    const o = it as Record<string, unknown>;
+    return o.total === undefined && o.unit === undefined && o.qty === undefined && o.prod === undefined && o.descricao === undefined;
+  });
+  if (itemInvalidoIdx >= 0) {
+    throw new functions.https.HttpsError("invalid-argument", `itens[${itemInvalidoIdx}] não tem forma de item válido (precisa ser objeto com ao menos total/unit/qty/prod/descricao).`);
+  }
   const valorFinal = Number(data?.valorFinal);
   if (!(valorFinal > 0)) throw new functions.https.HttpsError("invalid-argument", "valorFinal deve ser um número positivo.");
   const requestId = String(data?.requestId || "").trim();
@@ -112,6 +130,19 @@ export const orcCriarOrcamento = functions.https.onCall(async (data, context) =>
       versoes: [],
       criadoPorUid: caller.uid,
       criadoEm: now,
+      // FASE 3.6T — seção 5 do pedido: "mantenha explícita a diferença
+      // entre preço informado por funcionário e preço calculado/validado
+      // pelo backend". Até aqui essa distinção só existia em comentário
+      // de código (cabeçalho do arquivo) — nunca no PRÓPRIO DADO
+      // persistido, então nada no documento em si distinguia este
+      // registro de um hipoteticamente validado no futuro. Campo
+      // explícito, nunca inferido: `valorFinal`/`valorBase` SEMPRE vêm
+      // do chamador (Comercial autenticado) — o servidor NUNCA os
+      // recalcula nem confere contra o motor comercial
+      // (`orcRecalc()`/`quote_core.ts`). Mesma confiança que o fluxo
+      // humano atual já tem hoje — não é uma regressão, é tornar
+      // auditável o que já era verdade.
+      precoOrigem: "informado_pelo_comercial_nao_validado_pelo_servidor",
     };
     lista.unshift(orc);
     tx.set(counterRef, { n: proximoNumero });
@@ -119,7 +150,7 @@ export const orcCriarOrcamento = functions.https.onCall(async (data, context) =>
     return orc;
   });
 
-  await writeAudit("atendimentos_audit_log", "orc_criar", caller.uid, caller.role, { orcamentoId: orcId, num: criado.num });
+  await writeAudit("atendimentos_audit_log", "orc_criar", caller.uid, caller.role, { orcamentoId: orcId, num: criado.num, precoOrigem: "informado_pelo_comercial_nao_validado_pelo_servidor" });
   return { ok: true, orcamentoId: orcId, num: criado.num };
 });
 

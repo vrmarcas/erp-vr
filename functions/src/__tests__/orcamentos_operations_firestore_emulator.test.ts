@@ -76,6 +76,34 @@ d("orcamentos_operations.ts — operações protegidas VR Marcas (Fase 3.6R)", (
       expect(orc.versoes).toEqual([]);
     });
 
+    test("1b. [FASE 3.6T] precoOrigem explícito — nunca implica validação de preço pelo servidor", async () => {
+      const { orcCriarOrcamento } = require("../orcamentos_operations");
+      const uid = uniq("uid_com");
+      await seedUsuario(uid, "comercial");
+      const r = await orcCriarOrcamento.run(
+        { cliente: "[TESTE] PrecoOrigem", itens: ITENS_BASE, valorFinal: 999999, requestId: uniq("req") },
+        caller(uid, "comercial")
+      );
+      const lista = await readOrcamentos();
+      const orc = lista.find((o) => o.id === r.orcamentoId)!;
+      // O servidor NUNCA rejeita nem corrige um valor absurdo — só torna
+      // explícito, no próprio dado, que este valor nunca foi validado.
+      expect(orc.valorFinal).toBe(999999);
+      expect(orc.precoOrigem).toBe("informado_pelo_comercial_nao_validado_pelo_servidor");
+    });
+
+    test("1c. [FASE 3.6T] itens estruturalmente inválidos (sem nenhum indício de item real) são recusados", async () => {
+      const { orcCriarOrcamento } = require("../orcamentos_operations");
+      const uid = uniq("uid_com");
+      await seedUsuario(uid, "comercial");
+      await expect(
+        orcCriarOrcamento.run({ cliente: "[TESTE] Itens Inválidos", itens: ["não é um item", 123], valorFinal: 100, requestId: uniq("req") }, caller(uid, "comercial"))
+      ).rejects.toThrow(/forma de item válido/);
+      await expect(
+        orcCriarOrcamento.run({ cliente: "[TESTE] Itens Vazios", itens: [{}], valorFinal: 100, requestId: uniq("req") }, caller(uid, "comercial"))
+      ).rejects.toThrow(/forma de item válido/);
+    });
+
     test("2. Criação SEM permissão (produção) é rejeitada", async () => {
       const { orcCriarOrcamento } = require("../orcamentos_operations");
       const uid = uniq("uid_prod");

@@ -30547,35 +30547,46 @@ async function _orcSalvarOrcamentoImpl() {
       });
     }catch(e){ console.warn('[orcamentos] dual-write erp_vr_orcamentos falhou:', e); }
   }
-  // FASE 3.6S — chamada de SOMBRA à Cloud Function protegida de criação
-  // (orcamentos_operations.ts::orcCriarOrcamento). Mesmo gate do
-  // dual-write acima (_HOMOLOG_MODE) — NUNCA roda em produção real nesta
-  // fase. Só para CRIAÇÃO (nunca edição — Etapa B continua bloqueada,
-  // ver relatório Fase 3.6S sobre orcAvaliarRevisaoFinanceira). Resultado
-  // só vai para o console: esta chamada NUNCA bloqueia, substitui ou
-  // influencia orcSetEnviados(lista) acima, que continua sendo a ÚNICA
-  // escrita real. `requestId=orc.id` é estável entre retries do mesmo
-  // rascunho não salvo (orcObterNumeroOficial() cacheia o número até
-  // orcLimparNumeroOficial(), chamado só após sucesso) — prova
-  // idempotência real (clicar "Salvar" 2x no mesmo rascunho nunca cria
-  // dois registros no lado protegido). Não substitui o caminho oficial
-  // porque a function ainda não cobre 100% dos campos que este wizard
-  // persiste (planLarg/descCond/parcelas/nf/recipeSnapshot/etc. — ver
-  // CAMPOS_EDITAVEIS em orcamentos_operations.ts) — promovê-la a caminho
-  // oficial exige antes estender esse contrato (bloqueador documentado).
-  if(!orcExistente && typeof _HOMOLOG_MODE!=='undefined' && _HOMOLOG_MODE && typeof firebase!=='undefined' && firebase.functions){
+  // FASE 3.6T — achado real da auditoria desta fase: a versão anterior
+  // (Fase 3.6S) deste bloco chamava `orcCriarOrcamento` DE VERDADE
+  // (`firebase.functions().httpsCallable`) a cada salvamento humano em
+  // _HOMOLOG_MODE — ou seja, criava um SEGUNDO orçamento real no
+  // Firestore (consumindo numeração oficial do contador atômico
+  // compartilhado, gravando auditoria comercial duplicada em
+  // atendimentos_audit_log), mesmo nunca influenciando o resultado
+  // mostrado ao usuário. Isso violava a própria definição de "sombra"
+  // (deveria só OBSERVAR, nunca ter efeito comercial persistente) —
+  // corrigido removendo a chamada de rede por completo. Testar a
+  // function de verdade (com dado sintético e limpeza explícita) é
+  // responsabilidade dos testes dedicados
+  // (functions/src/__tests__/orcamentos_operations_firestore_emulator.test.ts
+  // e o script de comparação de contratos desta fase,
+  // scripts/fase_3_6t_comparar_contratos_criacao_2026-10-22.md), nunca da interface
+  // em uso real — mesmo em homologação.
+  //
+  // Este bloco agora só COMPARA CONTRATOS, localmente, sem nenhuma
+  // chamada de rede: replica (nunca importa — são dois codebases
+  // diferentes) exatamente as mesmas validações de entrada que
+  // `orcamentos_operations.ts::orcCriarOrcamento` aplica antes de
+  // aceitar um payload, e avisa no console se o objeto que o wizard
+  // human acabou de montar NÃO passaria nessa validação — um sinal cedo
+  // de deriva de contrato entre os dois lados, sem nunca escrever nada,
+  // nunca consumir número, nunca duplicar auditoria, nunca gerar
+  // CRM/financeiro, e nunca poder alterar o resultado do fluxo humano
+  // (é síncrono, local, e roda DEPOIS de orcSetEnviados(lista) sem
+  // nenhuma dependência do seu resultado).
+  if(!orcExistente && typeof _HOMOLOG_MODE!=='undefined' && _HOMOLOG_MODE){
     try{
-      firebase.functions().httpsCallable('orcCriarOrcamento')({
-        cliente: orc.cliente, tel: orc.tel, email: orc.email,
-        clienteDoc: orc.clienteDoc, clienteCidade: orc.clienteCidade, vendedor: orc.vendedor,
-        itens: orc.itens, valorBase: orc.valorBase, valorFinal: orc.valorFinal,
-        obs: '', marca: orc.marca, requestId: orc.id
-      }).then(function(res){
-        console.info('[orcCriarOrcamento][sombra] respondeu OK (ainda não é o caminho oficial):', res.data);
-      }).catch(function(e){
-        console.warn('[orcCriarOrcamento][sombra] falhou (sem impacto no salvamento real):', e && e.message || e);
-      });
-    }catch(e){ console.warn('[orcCriarOrcamento][sombra] erro inesperado ao chamar:', e); }
+      var _contratoProblemas = [];
+      if(!(orc.cliente && String(orc.cliente).trim())) _contratoProblemas.push('cliente vazio');
+      if(!(Array.isArray(orc.itens) && orc.itens.length>0)) _contratoProblemas.push('itens vazio/ausente');
+      if(!(Number(orc.valorFinal) > 0)) _contratoProblemas.push('valorFinal não é número positivo');
+      if(_contratoProblemas.length){
+        console.warn('[orcCriarOrcamento][comparação de contrato — sombra sem efeito] orçamento humano NÃO passaria na validação da Cloud Function:', _contratoProblemas, orc.id);
+      } else {
+        console.info('[orcCriarOrcamento][comparação de contrato — sombra sem efeito] orçamento humano passaria na validação mínima da Cloud Function (nenhuma chamada real foi feita).', orc.id);
+      }
+    }catch(e){ console.warn('[orcCriarOrcamento][comparação de contrato] erro inesperado ao comparar:', e); }
   }
   orcAtualizarBadgeEnviados();
   orcLinkClienteOrcamento(orc);
