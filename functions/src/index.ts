@@ -182,3 +182,6 @@ export {
   // atdSolicitarHumano acima.
   atdSolicitarHumanoValeria,
 } from "./atendimentos";
+
+// ── Central de Inteligência da Valéria (Fase 3.7G) ────────────────────────────
+export { ciaRegistrarFeedback } from "./central_inteligencia";

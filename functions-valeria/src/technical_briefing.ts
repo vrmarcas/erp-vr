@@ -411,11 +411,6 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
     if (!(b.dimensions.larguraMm && b.dimensions.larguraMm > 0)) ordem.push("larguraMm");
     if (!(b.dimensions.alturaMm && b.dimensions.alturaMm > 0)) ordem.push("alturaMm");
     if (rec?.dim3d && !(b.dimensions.profundidadeMm && b.dimensions.profundidadeMm > 0)) ordem.push("profundidadeMm");
-    // Fase 3.6D — finalidade/aplicação da placa (mesmo campo genérico já
-    // usado por caixa, reaproveitado — nunca um campo novo). Perguntada
-    // logo após a medida, como a Instrução-Mãe pede; nunca bloqueia
-    // readiness de preço (computeTechnicalReadiness não exige isso).
-    if (!b.finalidadeUso) ordem.push("finalidadeUso");
     if (b.temArte == null) ordem.push("temArte");
     else if (b.temArte === true) {
       if (b.arquivoRecebido !== true) ordem.push("arquivoRecebido"); // pede o arquivo em si
@@ -426,6 +421,15 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
     if (!(b.thicknessMm && b.thicknessMm > 0)) ordem.push("thicknessMm");
     if (!b.materialId) ordem.push("materialId");
     if (!(b.quantity && b.quantity > 0)) ordem.push("quantity");
+    // Fase 3.7G — "não transforme a finalidade de uso em campo
+    // obrigatório se ela não for realmente necessária": finalidadeUso
+    // NUNCA bloqueia o cálculo de preço (computeTechnicalReadiness nunca
+    // a exige) — rebaixada para o FIM da fila, depois de todo campo que
+    // realmente trava o próximo passo comercial (medida, arte/conteúdo,
+    // espessura, material, quantidade). Antes (Fase 3.6D) vinha logo
+    // após a medida, podendo represar a conversa numa pergunta opcional
+    // enquanto campos bloqueantes (ex.: material) ficavam sem perguntar.
+    if (!b.finalidadeUso) ordem.push("finalidadeUso");
     return { category, missingQualificationFields: ordem, nextField: ordem[0] ?? null };
   }
 
@@ -435,12 +439,15 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
   if (!(b.dimensions.larguraMm && b.dimensions.larguraMm > 0)) ordem.push("larguraMm");
   if (!(b.dimensions.alturaMm && b.dimensions.alturaMm > 0)) ordem.push("alturaMm");
   if (rec?.dim3d && !(b.dimensions.profundidadeMm && b.dimensions.profundidadeMm > 0)) ordem.push("profundidadeMm");
-  if (!b.finalidadeUso) ordem.push("finalidadeUso");
   if (!(b.thicknessMm && b.thicknessMm > 0)) ordem.push("thicknessMm");
   if (!b.materialId) ordem.push("materialId");
   if (b.temTampa == null) ordem.push("temTampa");
   else if (b.temTampa === true && !b.tampaModelo) ordem.push("tampaModelo");
   if (!(b.quantity && b.quantity > 0)) ordem.push("quantity");
+  // Fase 3.7G — ver nota equivalente no bloco "placa" acima: finalidadeUso
+  // nunca bloqueia preço, rebaixada para o fim da fila (antes vinha logo
+  // após a medida, na Fase 3.6D).
+  if (!b.finalidadeUso) ordem.push("finalidadeUso");
   return { category, missingQualificationFields: ordem, nextField: ordem[0] ?? null };
 }
 

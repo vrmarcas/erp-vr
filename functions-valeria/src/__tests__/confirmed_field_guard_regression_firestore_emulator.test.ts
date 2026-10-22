@@ -199,23 +199,28 @@ d("Fase 3.7F, seção 7 — 16 cenários de regressão do confirmed_field_guard.
   });
 
   // ── 7. Alteração ambígua ──────────────────────────────────────────────────
-  test("7. Alteração ambígua (mensagem com um número solto, sem contexto claro) — NUNCA bloqueada por completo (não é um bloqueio absoluto)", async () => {
+  // Fase 3.7G, seção 2 — endurecido: "quando a alteração for ambígua,
+  // preserve o valor confirmado e registre a divergência". Um número
+  // solto, sem a palavra do campo nem um padrão de medida completo, NÃO
+  // é mais evidência suficiente (achado da própria Fase 3.7G: "qualquer
+  // dígito no texto" era evidência DEMAIS — ver "Quero 20 unidades,
+  // mantendo as mesmas medidas." no cenário 1 do pedido).
+  test("7. Alteração ambígua (número solto, sem a palavra do campo nem padrão de medida) — REJEITADA, valor confirmado preservado, divergência registrada", async () => {
     const { executeTool } = require("../meta_brain_tools");
     const { loadTechnicalBriefing } = require("../technical_briefing_store");
     const context = ctxFor(uniq("conv_7"));
     await seedCustomDraft(context.conversationId, "caixas");
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 } }, context);
 
-    // Mensagem ambígua: tem um dígito, mas não deixa claro a que se refere.
+    // Mensagem ambígua: tem um dígito, mas nunca diz "altura" nem traz um padrão NxNxN.
     const r2 = await executeTool(
       "atualizar_qualificacao",
       { categoria: "caixas", customDimensions: { larguraCm: 40, alturaCm: 35, profundidadeCm: 15 } },
       { ...context, currentMessageText: "Acho que era uns 35 mesmo." }
     );
     expect(r2.ok).toBe(true);
-    // Deliberadamente permissivo — seção 3 do pedido: "não implemente um
-    // bloqueio absoluto que impeça correções legítimas do cliente".
-    expect((await loadTechnicalBriefing(context.conversationId)).dimensions.alturaMm).toBe(350);
+    expect((await loadTechnicalBriefing(context.conversationId)).dimensions.alturaMm).toBe(300); // preservado, nunca a troca ambígua
+    expect(r2.data.fieldGuardReport?.camposRejeitados.map((c: { campo: string }) => c.campo)).toContain("dimensions.alturaMm");
   });
 
   // ── 8. Mensagem antiga chegando depois ────────────────────────────────────

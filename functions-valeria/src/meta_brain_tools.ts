@@ -32,6 +32,7 @@
  * (`customBriefingReady: true`) mas NUNCA cria o orçamento sozinha nesta
  * fase — fica expresso no resultado para a Fase 3.2 decidir o que fazer.
  */
+import * as admin from "firebase-admin";
 import { assertToolAllowedNow, type ToolEffectClass } from "./commercial_tools_classification";
 import { resolveProductMatch, type CatalogGroup, type ResolutionSignals, type ResolutionResult } from "./product_resolution";
 import { validateMatchedProduct, computeNextAction, buildQualificationOutput, type QualificationPersistence } from "./qualification_engine";
@@ -871,10 +872,46 @@ export async function executeAtualizarQualificacao(
         await deps.markTechnicalBriefingPainelSyncFailure(atendimentoIdReal, reconciliado.erro);
       }
     }
+
+    // Fase 3.7G, seção 6 — observabilidade persistida: antes desta fase,
+    // `fieldGuardReport` (campos propostos/aceitos/rejeitados pelo
+    // confirmed_field_guard.ts) só existia na MEMÓRIA do turno (devolvido
+    // no retorno da tool, nunca gravado) — não havia como consultar
+    // depois "o que a ferramenta tentou e o que foi aceito/rejeitado" fora
+    // de um teste automatizado. Grava um registro best-effort (nunca
+    // atrasa/derruba o turno se falhar) SÓ quando houve algo a relatar
+    // (campo proposto de verdade) — consumido pela Central de
+    // Inteligência (functions/src/central_inteligencia.ts lê esta mesma
+    // coleção via Admin SDK/regra master-only).
+    if (fieldGuardReport) {
+      try {
+        await admin.firestore().collection("valeria_briefing_patch_log").add({
+          organizationId: context.organizationId,
+          conversationId: context.conversationId,
+          atendimentoId: atendimentoIdReal,
+          currentMessageText: context.currentMessageText ?? null,
+          fieldGuardReport,
+          createdAt: Date.now(),
+        });
+      } catch (e) {
+        console.error(`[meta_brain_tools] falha ao registrar valeria_briefing_patch_log (nunca derruba o turno):`, (e as Error).message);
+      }
+    }
+
     const gaps = computeQualificationGaps(atualizado);
     technicalNextField = gaps.nextField;
     technicalCategoryAtual = gaps.category;
-    customBriefingReady = gaps.nextField === null;
+    // Fase 3.7G — "não transforme a finalidade de uso em campo
+    // obrigatório se ela não for realmente necessária": finalidadeUso é
+    // o ÚNICO campo da fila de qualificação que nunca participa do
+    // cálculo de preço (nunca aparece em `computeTechnicalReadiness`) —
+    // por isso, SÓ ele nunca impede o briefing de ser considerado
+    // pronto para a próxima etapa comercial (criação de rascunho de
+    // orçamento/revisão humana). Qualquer outro campo pendente
+    // (incluindo temTampa, que tecnicamente também não acompanha o
+    // preço) continua bloqueando exatamente como antes — escopo
+    // deliberadamente restrito ao que esta fase pediu.
+    customBriefingReady = gaps.missingQualificationFields.every((campo) => campo === "finalidadeUso");
 
     // true só quando ESTA chamada (não uma anterior) alterou um campo que
     // participa do preço — nunca true na própria chamada que completa o

@@ -602,6 +602,28 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── Central de Inteligência (Fase 3.7G, 2026-10-22) ──────────────────────
+    // Feedback humano sobre respostas da Valéria em conversas de
+    // homologação — leitura e avaliação só Master (ver ciaSouMaster() no
+    // frontend, requireRole(caller, [], ...) na Cloud Function
+    // ciaRegistrarFeedback). Escrita exclusiva via Admin SDK — nunca o
+    // client grava direto, mesma fronteira usada por atendimentos/
+    // valeria_briefings.
+    match /valeria_feedback/{feedbackId} {
+      allow read:  if isMaster();
+      allow write: if false; // somente Cloud Function ciaRegistrarFeedback (functions/src/central_inteligencia.ts)
+    }
+
+    // Registro de divergências/tool-calls de confirmed_field_guard.ts
+    // (Fase 3.7F/G) — "o que a ferramenta propôs, o que foi aceito, o que
+    // foi rejeitado e por quê". Leitura só Master (mesma fronteira do
+    // feedback acima); escrita exclusiva via Admin SDK
+    // (meta_brain_tools.ts, nunca o client).
+    match /valeria_briefing_patch_log/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
     // ── Nega por padrão qualquer coleção não listada explicitamente acima ────
     // ACHADO CRÍTICO desta rodada (autodescoberto e autocorrigido): a versão
     // anterior deste catch-all fazia `allow read,write: if isAuthenticated()

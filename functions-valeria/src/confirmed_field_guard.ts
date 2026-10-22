@@ -37,27 +37,53 @@
  */
 import type { TechnicalBriefing } from "./technical_briefing";
 
-export type FieldEvidenceClass = "numerico" | "material" | "tampa" | "modelo_sku" | "generico";
+export type FieldEvidenceClass = "quantidade" | "largura" | "altura" | "profundidade" | "espessura" | "material" | "tampa" | "modelo_sku" | "generico";
 
-const RE_QUALQUER_DIGITO = /\d/;
+/**
+ * Fase 3.7G — ACHADO da rodada anterior corrigido aqui: "numerico"
+ * (qualquer dígito no texto) era evidência DEMAIS — "Quero 20 unidades,
+ * mantendo as mesmas medidas." tem um dígito ("20"), e isso bastava para
+ * aceitar uma tentativa de mudar `alturaMm` também, mesmo a mensagem
+ * sendo claramente só sobre quantidade. Cada campo agora tem sua PRÓPRIA
+ * classe de evidência, ancorada numa palavra/padrão específico daquele
+ * campo — nunca mais "um dígito em qualquer lugar do texto".
+ */
+const RE_QUANTIDADE = /\b(\d+|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez)\s*(unidades?|pe[çc]as?|caixas?|tr[oó]f[eé]us?|placas?)\b|\bquantidade\b/i;
+const RE_LARGURA = /\blargura\b/i;
+const RE_ALTURA = /\baltura\b/i;
+const RE_PROFUNDIDADE = /\bprofundidade\b/i;
+/** Uma medida completa ("40x30x15cm"/"40×30×15") restabelece as TRÊS dimensões juntas — nunca uma palavra isolada, sempre o padrão NxNxN (2 ou 3 eixos). */
+const RE_MEDIDA_MULTI_EIXO = /\d+(?:[.,]\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?)?/i;
+/** "mm" é a convenção do sistema para ESPESSURA (medidas de peça são sempre em cm, ver custom_briefing_patch.ts) — nunca confundido com largura/altura/profundidade. */
+const RE_ESPESSURA = /\bespessura\b|\d+(?:[.,]\d+)?\s*mm\b/i;
 const RE_PALAVRA_MATERIAL = /\b(material|acr[íi]lico|mdf|acm|vidro|pvc|alum[íi]nio|madeira|metal|inox)\b/i;
 const RE_PALAVRA_TAMPA = /\btampa/i;
 const RE_PALAVRA_MODELO_SKU = /\b(modelo|sku|c[oó]digo)\b/i;
 
 /**
- * "Evidência" aqui é deliberadamente permissiva (não é NLU) — o objetivo
- * não é entender a mensagem, é distinguir "esta mensagem claramente não
- * fala disso" (zero dígitos numa correção dimensional, como no achado
- * real) de "esta mensagem pode estar corrigindo isso" (contém algum
- * sinal plausível). Mensagens ambíguas (ex.: um número solto sem
- * contexto) AINDA passam — a seção 3 do pedido pede para nunca bloquear
- * correções legítimas, só a sobrescrita SEM NENHUM sinal.
+ * "Evidência" aqui é deliberadamente permissiva DENTRO da classe certa
+ * (não é NLU) — o objetivo não é entender a mensagem palavra por
+ * palavra, é distinguir "esta mensagem claramente não fala DESTE campo"
+ * (ex.: só fala de quantidade, nunca de altura) de "esta mensagem pode
+ * estar corrigindo ESTE campo específico" (contém a palavra/padrão
+ * daquele campo). Mensagens ambíguas MAS ancoradas na classe certa (ex.:
+ * um número solto perto da palavra "altura") AINDA passam — a seção 2
+ * do pedido pede para nunca bloquear correções legítimas, só a
+ * sobrescrita de um campo que a mensagem nem menciona.
  */
 export function mensagemTemEvidenciaPara(texto: string | null | undefined, classe: FieldEvidenceClass): boolean {
   if (!texto) return false;
   switch (classe) {
-    case "numerico":
-      return RE_QUALQUER_DIGITO.test(texto);
+    case "quantidade":
+      return RE_QUANTIDADE.test(texto);
+    case "largura":
+      return RE_LARGURA.test(texto) || RE_MEDIDA_MULTI_EIXO.test(texto);
+    case "altura":
+      return RE_ALTURA.test(texto) || RE_MEDIDA_MULTI_EIXO.test(texto);
+    case "profundidade":
+      return RE_PROFUNDIDADE.test(texto) || RE_MEDIDA_MULTI_EIXO.test(texto);
+    case "espessura":
+      return RE_ESPESSURA.test(texto);
     case "material":
       return RE_PALAVRA_MATERIAL.test(texto);
     case "tampa":
@@ -165,13 +191,17 @@ export function aplicarProtecaoDeCamposConfirmados(
   // atual (nunca ficam `undefined`/apagados).
   if (protegido.dimensions) {
     const propostas = protegido.dimensions;
-    const eixos: Array<"larguraMm" | "alturaMm" | "profundidadeMm"> = ["larguraMm", "alturaMm", "profundidadeMm"];
+    const eixos: Array<{ campo: "larguraMm" | "alturaMm" | "profundidadeMm"; classe: FieldEvidenceClass }> = [
+      { campo: "larguraMm", classe: "largura" },
+      { campo: "alturaMm", classe: "altura" },
+      { campo: "profundidadeMm", classe: "profundidade" },
+    ];
     const dimensoesFinal = { ...atual.dimensions };
-    for (const eixo of eixos) {
+    for (const { campo: eixo, classe } of eixos) {
       const valorProposto = propostas[eixo];
       if (valorProposto === undefined) continue; // eixo não mencionado neste patch — nunca mexe.
       const jaConfirmado = campoDimensaoJaConfirmado(atual, eixo);
-      const resultado = avaliar(`dimensions.${eixo}`, atual.dimensions[eixo], valorProposto, jaConfirmado, "numerico");
+      const resultado = avaliar(`dimensions.${eixo}`, atual.dimensions[eixo], valorProposto, jaConfirmado, classe);
       if (resultado.aceitar) {
         dimensoesFinal[eixo] = valorProposto;
       } else {
@@ -185,7 +215,7 @@ export function aplicarProtecaoDeCamposConfirmados(
   // ── Espessura ─────────────────────────────────────────────────────────
   if (protegido.thicknessMm !== undefined) {
     const jaConfirmado = atual.confirmedFields.includes("thicknessMm") && atual.thicknessMm != null;
-    const resultado = avaliar("thicknessMm", atual.thicknessMm, protegido.thicknessMm, jaConfirmado, "numerico");
+    const resultado = avaliar("thicknessMm", atual.thicknessMm, protegido.thicknessMm, jaConfirmado, "espessura");
     if (!resultado.aceitar) {
       divergencias.push(resultado.divergencia);
       protegido.thicknessMm = atual.thicknessMm;
@@ -195,7 +225,7 @@ export function aplicarProtecaoDeCamposConfirmados(
   // ── Quantidade ────────────────────────────────────────────────────────
   if (protegido.quantity !== undefined) {
     const jaConfirmado = atual.confirmedFields.includes("quantity") && atual.quantity != null;
-    const resultado = avaliar("quantity", atual.quantity, protegido.quantity, jaConfirmado, "numerico");
+    const resultado = avaliar("quantity", atual.quantity, protegido.quantity, jaConfirmado, "quantidade");
     if (!resultado.aceitar) {
       divergencias.push(resultado.divergencia);
       protegido.quantity = atual.quantity;

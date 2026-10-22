@@ -648,6 +648,29 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 .atd-painel-actions button{padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:11px;font-weight:700;cursor:pointer;color:var(--text);text-align:left}
 .atd-painel-actions button:hover{border-color:var(--brand-mid);color:var(--brand-mid)}
 .atd-empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;text-align:center;padding:20px}
+/* ── Central de Inteligência (Fase 3.7G) — reaproveita tokens/classes
+   acima (.atd-*); só os elementos NOVOS (avaliação inline, cards de
+   feedback/patch-log) ganham classes próprias aqui. ── */
+.cia-avaliar-row{display:flex;align-items:center;gap:8px;margin-top:-4px}
+.cia-btn-avaliar{background:none;border:1px solid var(--border);border-radius:7px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;color:var(--muted)}
+.cia-btn-avaliar:hover{border-color:var(--brand-mid);color:var(--brand-mid)}
+.cia-avaliado{font-size:10px;font-weight:700;padding:3px 8px;border-radius:20px}
+.cia-avaliado-ok{background:#DCFCE7;color:#166534}
+.cia-avaliado-warn{background:#FEF3C7;color:#92400E}
+.cia-form{align-self:flex-end;max-width:85%;width:320px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:-4px}
+.cia-form-row{display:flex;gap:14px;font-size:11.5px;margin-bottom:8px}
+.cia-form-row label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.cia-form textarea{width:100%;box-sizing:border-box;resize:vertical;border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:11.5px;font-family:inherit;margin-bottom:7px}
+.cia-form-actions{display:flex;gap:8px}
+.cia-form-actions button{flex:1;padding:7px 0;border-radius:7px;border:none;font-weight:700;font-size:11px;cursor:pointer}
+.cia-form-actions button:first-child{background:var(--brand-mid);color:#fff}
+.cia-btn-cancel{background:var(--surface)!important;color:var(--muted)!important;border:1px solid var(--border)!important}
+.cia-feedback-card{border:1px solid var(--border);border-radius:9px;padding:9px;margin-bottom:8px;font-size:11.5px}
+.cia-feedback-ok{border-left:3px solid #16A34A}
+.cia-feedback-warn{border-left:3px solid #D97706}
+.cia-feedback-label{font-size:9.5px;text-transform:uppercase;color:var(--muted);margin-top:5px}
+.cia-patchlog-card{border:1px dashed #D97706;border-radius:9px;padding:8px;margin-bottom:8px;font-size:11px;background:#FFFBEB}
+.cia-patchlog-row{margin-top:3px}
 @media (max-width:1024px){
   .atd-wrap{grid-template-columns:260px 1fr;height:calc(100vh - 110px)}
   .atd-col-painel{position:fixed;inset:0;left:auto;width:320px;max-width:88vw;z-index:400;display:none;box-shadow:-8px 0 24px rgba(0,0,0,.15)}
@@ -2702,6 +2725,11 @@ function _authFirebaseError(code){
       <div class="sb-item" onclick="nav('config-plan',this)"><span class="ico">📐</span> Produtos / Planif.</div>
       <div class="sb-item" onclick="nav('config-usr',this)"><span class="ico">👥</span> Criação de Usuários</div>
       <div class="sb-item" onclick="nav('seguranca',this)"><span class="ico">🔐</span> Segurança</div>
+      <!-- Fase 3.7G (2026-10-22) — Central de Inteligência da Valéria:
+           feedback humano sobre respostas em conversas de homologação.
+           Master only (ver PERFIL_HARD_DENY abaixo), mesma convenção do
+           restante da seção Admin. -->
+      <div class="sb-item" onclick="nav('central-inteligencia',this)"><span class="ico">🧠</span> Central de Inteligência</div>
     </div>
   </div>
 
@@ -5333,6 +5361,47 @@ function _authFirebaseError(code){
     <!-- ════════════════════════════════════════════════════
          PG-TAREFAS — Agenda de follow-ups por dia
          ════════════════════════════════════════════════════ -->
+    <!-- ================================================
+         CENTRAL DE INTELIGÊNCIA — Fase 3.7G (2026-10-22)
+         Feedback humano sobre respostas da Valéria em conversas de
+         homologação (atendimentos/{id}.isTeste===true). Master only.
+         Reaproveita ATD_CACHE/listener e as classes .atd-wrap/.atd-col/
+         .atd-msg-* — mesmo visual de Atendimentos, nenhum design system
+         novo. Nunca altera prompt/comportamento de produção.
+         ================================================ -->
+    <div id="pg-central-inteligencia" style="display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+        <div style="font-size:20px;font-weight:900;color:var(--text)">🧠 Central de Inteligência</div>
+        <div style="font-size:11px;color:var(--muted)">Avaliação humana de respostas da Valéria — conversas de homologação, nunca cliente real</div>
+      </div>
+
+      <div class="atd-wrap" id="ciaWrap">
+        <!-- Coluna 1: lista de conversas de homologação -->
+        <div class="atd-col atd-col-list">
+          <div class="atd-list-hdr">
+            <input class="kb-search" id="ciaSearch" placeholder="🔍 Buscar conversa..." oninput="ciaRenderLista()" style="width:100%">
+          </div>
+          <div class="atd-list-scroll" id="ciaListaBody"><div class="atd-empty">Carregando…</div></div>
+        </div>
+
+        <!-- Coluna 2: histórico completo + avaliação inline -->
+        <div class="atd-col atd-col-thread">
+          <div class="atd-empty" id="ciaThreadEmpty">Selecione uma conversa de homologação.</div>
+          <div id="ciaThreadActive" style="display:none;flex-direction:column;height:100%">
+            <div class="atd-thread-hdr">
+              <div id="ciaThreadNome" style="font-size:13px;font-weight:800;color:var(--text)"></div>
+            </div>
+            <div class="atd-thread-msgs" id="ciaThreadMsgs"></div>
+          </div>
+        </div>
+
+        <!-- Coluna 3: avaliações já registradas + problemas de briefing -->
+        <div class="atd-col atd-col-painel" id="ciaColPainel">
+          <div class="atd-empty">Selecione uma conversa.</div>
+        </div>
+      </div>
+    </div>
+
     <div id="pg-tarefas" style="display:none">
       <!-- Header -->
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
@@ -9326,9 +9395,9 @@ document.addEventListener('DOMContentLoaded', function(){ setTimeout(sbRestoreSt
 // escondido da sidebar) e não bloqueava 'dashboard' para comercial/producao
 // como as outras duas listas já faziam.
 var PERFIL_HARD_DENY = {
-  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1},
-  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1},
-  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1}
+  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'central-inteligencia':1},
+  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'central-inteligencia':1},
+  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'central-inteligencia':1}
 };
 
 function nav(page, el) {
@@ -9349,7 +9418,7 @@ function nav(page, el) {
   // então só Master alcançava a página pela sidebar, e raramente saía dela
   // sem recarregar). Agora que Produção/Financeiro navegam para Compras
   // rotineiramente, o conteúdo ficava vazando por baixo de outras páginas.
-  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','vitre-catalogo','comercial','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
+  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','vitre-catalogo','comercial','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing','central-inteligencia'];
   allPages.forEach(function(p) {
     var pgEl = document.getElementById('pg-' + p);
     if (pgEl) { pgEl.style.display = 'none'; pgEl.classList.remove('on'); }
@@ -9382,6 +9451,7 @@ function nav(page, el) {
     'config-plan': 'Produtos & Planificação',
     'config-usr': 'Criação de Usuários',
     seguranca: '🔐 Segurança',
+    'central-inteligencia': '🧠 Central de Inteligência',
     painel: '📺 Painel Executivo',
     fornecedores: '🏭 Fornecedores',
     compras: '🛒 Compras',
@@ -9418,6 +9488,7 @@ function nav(page, el) {
   if (page === 'fornecedores') { setTimeout(function(){ try{ fornSeedDemo(); }catch(e){ console.error('fornSeedDemo falhou:', e); } try{ fornRender(); }catch(e){ console.error('fornRender falhou:', e); } }, 0); }
   if (page === 'crm')        { setTimeout(function(){ if(typeof crmSetBrand==='function') crmSetBrand(crmActiveBrand||'pipeline'); if(typeof crmChecarAlertas==='function') crmChecarAlertas(); if(typeof crmRenderOrcPend==='function') crmRenderOrcPend(); }, 100); }
   if (page === 'atendimentos') { setTimeout(function(){ if(typeof atdInit==='function') atdInit(); }, 0); }
+  if (page === 'central-inteligencia') { setTimeout(function(){ if(typeof ciaInit==='function') ciaInit(); }, 0); }
   if (page === 'tarefas')    { setTimeout(function(){ if(typeof tarefasRender==='function') tarefasRender(); }, 80); }
   if (page === 'marketing')  { setTimeout(function(){ if(typeof mktInit==='function') mktInit(); }, 80); }
   // Log sensitive navigation
@@ -38498,6 +38569,236 @@ function atdCriarConversaTesteSubmit(){
     })
     .catch(function(e){ showToast('Erro: '+atdErroAmigavel(e),'err'); })
     .finally(function(){ ATD_BUSY = false; });
+}
+
+// ============================================================
+// CENTRAL DE INTELIGÊNCIA — Fase 3.7G (2026-10-22)
+// Feedback humano sobre respostas da Valéria, conversas de homologação
+// (atendimentos/{id}.isTeste===true). Master only. Reaproveita
+// atdListenerInit()/ATD_CACHE (mesmo listener de Atendimentos — nunca
+// uma segunda assinatura da mesma coleção) e as classes .atd-* já
+// existentes. Nunca altera prompt/comportamento de produção — só
+// registra avaliação humana (ciaRegistrarFeedback, Cloud Function
+// master-only) para consulta futura.
+// ============================================================
+var CIA_SELECTED_ID = null;
+var CIA_MSG_UNSUB = null;
+var CIA_FEEDBACK_UNSUB = null;
+var CIA_PATCHLOG_UNSUB = null;
+var CIA_MSGS_CACHE = [];
+var CIA_FEEDBACK_CACHE = [];
+var CIA_PATCHLOG_CACHE = [];
+var CIA_BUSY = false;
+
+function ciaSouMaster(){ return typeof _currentSession!=='undefined' && _currentSession && _currentSession.funcao==='master'; }
+
+function ciaEsc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+var CIA_ATD_UNSUB = null;
+var CIA_ATD_CACHE = [];
+
+function ciaInit(){
+  var body = document.getElementById('ciaListaBody');
+  if(!ciaSouMaster()){
+    if(body) body.innerHTML = '<div class="atd-empty" style="color:#B91C1C;font-weight:700">🔒 Central de Inteligência é restrita a Master — contate o administrador.</div>';
+    return;
+  }
+  ciaAtdListenerInit();
+}
+
+// Mesma coleção/consulta de atdListenerInit() (Atendimentos) — reaproveita
+// 100% o MODELO de dados (atendimentos/{id}, mesmo filtro isTeste), mas
+// precisa da própria assinatura porque o callback de atdListenerInit()
+// só re-renderiza a lista de Atendimentos, nunca esta tela — sem isto, a
+// Central de Inteligência ficaria presa no primeiro snapshot (nunca
+// reagiria a uma conversa nova/atualizada depois de aberta).
+function ciaAtdListenerInit(){
+  if(CIA_ATD_UNSUB || typeof _db==='undefined' || !_db) { ciaRenderLista(); return; }
+  // Mesma consulta base de atdListenerInit() (sem where — filtro
+  // isTeste é feito em memória, igual ao resto do ERP faz com ATD_CACHE —
+  // nunca exige um índice composto novo só para esta tela).
+  CIA_ATD_UNSUB = _db.collection('atendimentos').orderBy('updatedAt','desc').limit(200).onSnapshot(function(snap){
+    CIA_ATD_CACHE = snap.docs.map(function(d){ return d.data(); }).filter(function(a){ return a.isTeste===true; });
+    ciaRenderLista();
+  }, function(e){
+    console.error('[CentralInteligencia] listener de conversas falhou:', e);
+    var body = document.getElementById('ciaListaBody');
+    if(body) body.innerHTML = '<div class="atd-empty" style="color:#B91C1C;font-weight:700">🔒 Sem permissão para ver conversas de homologação — contate o administrador.</div>';
+  });
+}
+
+function ciaRenderLista(){
+  var body = document.getElementById('ciaListaBody'); if(!body) return;
+  if(!ciaSouMaster()) return;
+  var q = (document.getElementById('ciaSearch')||{}).value || '';
+  q = q.toLowerCase().trim();
+  var lista = CIA_ATD_CACHE.slice();
+  if(q){
+    lista = lista.filter(function(a){
+      var alvo = ((a.nome||'')+' '+(a.ultimaMensagem||'')).toLowerCase();
+      return alvo.indexOf(q)>=0;
+    });
+  }
+  if(!lista.length){ body.innerHTML = '<div class="atd-empty">Nenhuma conversa de homologação (isTeste:true) encontrada.</div>'; return; }
+  body.innerHTML = lista.map(function(a){
+    var on = (a.id===CIA_SELECTED_ID) ? ' on' : '';
+    var hora = a.updatedAt ? new Date(a.updatedAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+    return '<div class="atd-card'+on+'" onclick="ciaSelecionar(\''+a.id+'\')">'
+      + '<div class="atd-card-av">'+ciaEsc((a.nome||'?').charAt(0).toUpperCase())+'</div>'
+      + '<div class="atd-card-body">'
+      +   '<div class="atd-card-top"><div class="atd-card-nome">'+ciaEsc(a.nome||'Sem nome')+'</div><div class="atd-card-hora">'+hora+'</div></div>'
+      +   '<div class="atd-card-prev">'+ciaEsc(a.ultimaMensagem||'')+'</div>'
+      + '</div></div>';
+  }).join('');
+}
+
+function ciaSelecionar(id){
+  CIA_SELECTED_ID = id;
+  ciaRenderLista();
+  var empty = document.getElementById('ciaThreadEmpty'); if(empty) empty.style.display = 'none';
+  var active = document.getElementById('ciaThreadActive'); if(active) active.style.display = 'flex';
+  var atd = CIA_ATD_CACHE.find(function(a){ return a.id===id; });
+  var nomeEl = document.getElementById('ciaThreadNome'); if(nomeEl) nomeEl.textContent = (atd && atd.nome) || id;
+  ciaMsgListenerInit(id);
+  ciaFeedbackListenerInit(id);
+  ciaPatchLogListenerInit(id);
+}
+
+function ciaMsgListenerInit(atendimentoId){
+  if(CIA_MSG_UNSUB){ CIA_MSG_UNSUB(); CIA_MSG_UNSUB=null; }
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_MSG_UNSUB = _db.collection('atendimentos').doc(atendimentoId).collection('mensagens').orderBy('createdAt','asc').onSnapshot(function(snap){
+    CIA_MSGS_CACHE = snap.docs.map(function(d){ return d.data(); });
+    ciaRenderMsgs();
+  }, function(e){ console.error('[CentralInteligencia] thread listener falhou:', e); });
+}
+
+function ciaFeedbackListenerInit(atendimentoId){
+  if(CIA_FEEDBACK_UNSUB){ CIA_FEEDBACK_UNSUB(); CIA_FEEDBACK_UNSUB=null; }
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_FEEDBACK_UNSUB = _db.collection('valeria_feedback').where('atendimentoId','==',atendimentoId).onSnapshot(function(snap){
+    CIA_FEEDBACK_CACHE = snap.docs.map(function(d){ return d.data(); }).sort(function(a,b){ return (b.dataAvaliacao||0)-(a.dataAvaliacao||0); });
+    ciaRenderMsgs();
+    ciaRenderPainel();
+  }, function(e){ console.warn('[CentralInteligencia] feedback indisponível (regra ainda não deployada ou sem dado):', e&&e.code); CIA_FEEDBACK_CACHE=[]; });
+}
+
+function ciaPatchLogListenerInit(atendimentoId){
+  if(CIA_PATCHLOG_UNSUB){ CIA_PATCHLOG_UNSUB(); CIA_PATCHLOG_UNSUB=null; }
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_PATCHLOG_UNSUB = _db.collection('valeria_briefing_patch_log').where('atendimentoId','==',atendimentoId).onSnapshot(function(snap){
+    CIA_PATCHLOG_CACHE = snap.docs.map(function(d){ return d.data(); }).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    ciaRenderPainel();
+  }, function(e){ console.warn('[CentralInteligencia] registro de briefing indisponível (regra ainda não deployada ou sem dado):', e&&e.code); CIA_PATCHLOG_CACHE=[]; });
+}
+
+function ciaFeedbackDe(mensagemId){
+  return CIA_FEEDBACK_CACHE.filter(function(f){ return f.mensagemId===mensagemId; });
+}
+
+function ciaRenderMsgs(){
+  var wrap = document.getElementById('ciaThreadMsgs'); if(!wrap) return;
+  wrap.innerHTML = CIA_MSGS_CACHE.map(function(m){
+    var cls = 'atd-msg-'+(m.actorType||'system');
+    var hora = m.createdAt ? new Date(m.createdAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '';
+    var corpo = '<div class="atd-msg '+cls+'">'+ciaEsc(m.text||'')+'<div class="atd-msg-meta">'+ciaEsc(m.actorName||m.actorType||'')+' · '+hora+'</div></div>';
+    if(m.actorType!=='valeria' || !m.id) return corpo;
+    var avaliacoes = ciaFeedbackDe(m.id);
+    var badge = avaliacoes.length
+      ? ('<div class="cia-avaliado cia-avaliado-'+(avaliacoes[0].resultado==='adequada'?'ok':'warn')+'">'+(avaliacoes[0].resultado==='adequada'?'✅ Avaliada: adequada':'⚠️ Avaliada: precisa melhorar')+' — '+ciaEsc(avaliacoes[0].autorNome||'')+'</div>')
+      : '';
+    return corpo
+      + '<div class="cia-avaliar-row">'
+      +   '<button class="cia-btn-avaliar" onclick="ciaAbrirForm(\''+m.id+'\')">📝 Avaliar resposta</button>'
+      +   badge
+      + '</div>'
+      + '<div id="ciaForm-'+m.id+'" class="cia-form" style="display:none"></div>';
+  }).join('');
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function ciaAbrirForm(mensagemId){
+  var el = document.getElementById('ciaForm-'+mensagemId); if(!el) return;
+  var jaAberto = el.style.display!=='none';
+  // Nunca dois formulários abertos ao mesmo tempo — fecha qualquer outro antes.
+  document.querySelectorAll('.cia-form').forEach(function(f){ f.style.display='none'; });
+  if(jaAberto) return;
+  el.innerHTML =
+      '<div class="cia-form-row">'
+    +   '<label><input type="radio" name="ciaResultado-'+mensagemId+'" value="adequada" checked> ✅ Adequada</label>'
+    +   '<label><input type="radio" name="ciaResultado-'+mensagemId+'" value="precisa_melhorar"> ⚠️ Precisa melhorar</label>'
+    + '</div>'
+    + '<textarea id="ciaMotivo-'+mensagemId+'" placeholder="Motivo da avaliação (obrigatório se &quot;precisa melhorar&quot;)" rows="2"></textarea>'
+    + '<textarea id="ciaSugestao-'+mensagemId+'" placeholder="Como a Valéria deveria ter respondido? (opcional)" rows="2"></textarea>'
+    + '<div class="cia-form-actions">'
+    +   '<button onclick="ciaSalvar(\''+mensagemId+'\')">Salvar avaliação</button>'
+    +   '<button class="cia-btn-cancel" onclick="document.getElementById(\'ciaForm-'+mensagemId+'\').style.display=\'none\'">Cancelar</button>'
+    + '</div>';
+  el.style.display='block';
+}
+
+function ciaSalvar(mensagemId){
+  if(CIA_BUSY || !CIA_SELECTED_ID) return;
+  var radios = document.getElementsByName('ciaResultado-'+mensagemId);
+  var resultado = 'adequada';
+  for(var i=0;i<radios.length;i++){ if(radios[i].checked) resultado = radios[i].value; }
+  var motivoEl = document.getElementById('ciaMotivo-'+mensagemId);
+  var sugestaoEl = document.getElementById('ciaSugestao-'+mensagemId);
+  var motivo = motivoEl ? motivoEl.value.trim() : '';
+  var sugestao = sugestaoEl ? sugestaoEl.value.trim() : '';
+  if(resultado==='precisa_melhorar' && !motivo){
+    showToast('Informe o motivo quando marcar "Precisa melhorar".','err');
+    return;
+  }
+  CIA_BUSY = true;
+  firebase.functions().httpsCallable('ciaRegistrarFeedback')({
+    atendimentoId: CIA_SELECTED_ID,
+    mensagemId: mensagemId,
+    resultado: resultado,
+    motivo: motivo || undefined,
+    respostaSugerida: sugestao || undefined,
+  }).then(function(){
+    showToast('Avaliação registrada.','ok');
+    var el = document.getElementById('ciaForm-'+mensagemId); if(el) el.style.display='none';
+  }).catch(function(e){
+    showToast('Erro ao registrar avaliação: '+(e&&e.message||e),'err');
+  }).finally(function(){ CIA_BUSY = false; });
+}
+
+function ciaRenderPainel(){
+  var el = document.getElementById('ciaColPainel'); if(!el) return;
+  var html = '';
+  html += '<div class="atd-painel-sec"><h4>Avaliações registradas</h4>';
+  if(!CIA_FEEDBACK_CACHE.length){
+    html += '<div style="font-size:11.5px;color:var(--muted)">Nenhuma avaliação ainda.</div>';
+  } else {
+    html += CIA_FEEDBACK_CACHE.map(function(f){
+      var hora = f.dataAvaliacao ? new Date(f.dataAvaliacao).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+      return '<div class="cia-feedback-card cia-feedback-'+(f.resultado==='adequada'?'ok':'warn')+'">'
+        + '<div style="font-weight:800">'+(f.resultado==='adequada'?'✅ Adequada':'⚠️ Precisa melhorar')+'</div>'
+        + (f.motivo ? ('<div class="cia-feedback-label">Motivo</div><div>'+ciaEsc(f.motivo)+'</div>') : '')
+        + (f.respostaSugerida ? ('<div class="cia-feedback-label">Resposta sugerida</div><div>'+ciaEsc(f.respostaSugerida)+'</div>') : '')
+        + '<div style="font-size:10px;color:var(--muted);margin-top:5px">'+ciaEsc(f.autorNome||'')+' · '+hora+'</div>'
+        + '</div>';
+    }).join('');
+  }
+  html += '</div>';
+
+  html += '<div class="atd-painel-sec"><h4>Problemas de atualização do briefing</h4>';
+  var comRejeicao = CIA_PATCHLOG_CACHE.filter(function(p){ return p.fieldGuardReport && p.fieldGuardReport.camposRejeitados && p.fieldGuardReport.camposRejeitados.length; });
+  if(!comRejeicao.length){
+    html += '<div style="font-size:11.5px;color:var(--muted)">Nenhum campo confirmado foi protegido contra sobrescrita nesta conversa.</div>';
+  } else {
+    html += comRejeicao.map(function(p){
+      var hora = p.createdAt ? new Date(p.createdAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+      return '<div class="cia-patchlog-card">'
+        + '<div style="font-size:10px;color:var(--muted)">'+hora+'</div>'
+        + p.fieldGuardReport.camposRejeitados.map(function(d){ return '<div class="cia-patchlog-row">⚠️ <strong>'+ciaEsc(d.campo)+'</strong>: '+ciaEsc(d.motivo)+'</div>'; }).join('')
+        + '</div>';
+    }).join('');
+  }
+  html += '</div>';
+  el.innerHTML = html;
 }
 
 document.addEventListener('DOMContentLoaded', function() {

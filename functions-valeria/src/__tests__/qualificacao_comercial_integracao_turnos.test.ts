@@ -108,7 +108,7 @@ describe("Caixa 15x20x10 — nunca encerra cedo, pergunta finalidade/espessura/t
     expect(r.qualification.qualificationStatus).toBe("QUALIFYING_CATALOG");
   });
 
-  test("cliente pede explicitamente sob medida -> ROUTED_TO_CUSTOM, próxima pergunta é finalidade de uso (nunca 'pronto, vou verificar')", () => {
+  test("cliente pede explicitamente sob medida -> ROUTED_TO_CUSTOM, próxima pergunta é espessura (campo que bloqueia preço — Fase 3.7G)", () => {
     let draft = emptyCatalogDraft(CONV, null, false);
     const r = turno({
       draft,
@@ -119,22 +119,24 @@ describe("Caixa 15x20x10 — nunca encerra cedo, pergunta finalidade/espessura/t
       categoriaComercial: "caixa",
     });
     expect(r.qualification.qualificationStatus).toBe("ROUTED_TO_CUSTOM");
-    expect(r.next.nextAction).toBe("ASK_PURPOSE");
+    // Fase 3.7G — finalidadeUso nunca bloqueia preço, rebaixada para o
+    // fim da fila; espessura (bloqueante) vem logo após a medida agora.
+    expect(r.next.nextAction).toBe("ASK_THICKNESS");
     draft = r.draftAtualizado;
 
-    // Turno 2 — cliente responde a finalidade.
+    // Turno 2 — cliente responde a espessura -> próximo é material.
     const r2 = turno({
       draft,
       technicalBriefing: r.technicalBriefing,
       groups: [],
       signals: noSignals({ categoria: "caixas", customerExplicitlyRequestsCustom: true }),
       categoriaComercial: "caixa",
-      categorySignals: { finalidadeUso: "guardar troféus de uma premiação" },
+      categorySignals: { espessura: "3mm" },
     });
-    expect(r2.next.nextAction).toBe("ASK_THICKNESS"); // espessura ainda não informada
+    expect(r2.next.nextAction).toBe("ASK_MATERIAL"); // material ainda não informado
 
-    // Turno 3 — espessura/material resolvidos "fora de banda" (ex.: outra Tool/fluxo) — próximo é tampa.
-    const briefingComEspessura: TechnicalBriefing = { ...r2.technicalBriefing, thicknessMm: 3, materialId: "cfg_0" };
+    // Turno 3 — material resolvido "fora de banda" (ex.: outra Tool/fluxo) — próximo é tampa.
+    const briefingComEspessura: TechnicalBriefing = { ...r2.technicalBriefing, materialId: "cfg_0" };
     const gaps3 = computeQualificationGaps(briefingComEspessura);
     expect(gaps3.nextField).toBe("temTampa");
 
@@ -236,7 +238,7 @@ describe("Placa — nunca chuta medida antes de perguntar o espaço disponível;
     expect(r.next.nextAction).toBe("ASK_WALL_SPACE");
   });
 
-  test("cliente informa 50x40 -> qualificação CONTINUA (pergunta finalidade, depois arte), nunca finaliza/encaminha nesse ponto", () => {
+  test("cliente informa 50x40 -> qualificação CONTINUA (pergunta se tem arte), nunca finaliza/encaminha nesse ponto", () => {
     const r1 = iniciarPlaca();
     const r2 = turno({
       draft: r1.draftAtualizado,
@@ -246,23 +248,15 @@ describe("Placa — nunca chuta medida antes de perguntar o espaço disponível;
       categoriaComercial: "placa",
       fieldUpdate: { customDimensions: { larguraCm: 50, alturaCm: 40 } },
     });
-    // Fase 3.6D — finalidade/aplicação é perguntada logo após a medida.
-    expect(r2.next.nextAction).toBe("ASK_PURPOSE");
-
-    const r2b = turno({
-      draft: r2.draftAtualizado,
-      technicalBriefing: r2.technicalBriefing,
-      groups: [],
-      signals: noSignals({ categoria: "placas", customerExplicitlyRequestsCustom: true }),
-      categoriaComercial: "placa",
-      categorySignals: { finalidadeUso: "sinalização de recepção" },
-    });
-    expect(r2b.next.nextAction).toBe("ASK_HAS_ART");
+    // Fase 3.7G — finalidadeUso nunca bloqueia preço, rebaixada para o
+    // fim da fila (antes, Fase 3.6D, vinha logo após a medida); "tem
+    // arte?" (relevante para a produção) segue vindo logo após a medida.
+    expect(r2.next.nextAction).toBe("ASK_HAS_ART");
 
     // Sem arte -> pergunta o que colocar na peça (nunca pede arquivo que não existe).
     const r3 = turno({
-      draft: r2b.draftAtualizado,
-      technicalBriefing: r2b.technicalBriefing,
+      draft: r2.draftAtualizado,
+      technicalBriefing: r2.technicalBriefing,
       groups: [],
       signals: noSignals({ categoria: "placas", customerExplicitlyRequestsCustom: true }),
       categoriaComercial: "placa",

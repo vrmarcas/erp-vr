@@ -104,18 +104,20 @@ describe("computeQualificationGaps — placa: espaço disponível e arte/conteú
     expect(g.nextField).toBe("larguraMm");
   });
 
-  // Fase 3.6D — "finalidade e local de aplicação" passou a ser perguntado
-  // logo após a medida (mesma ordem da Instrução-Mãe), nunca bloqueando
-  // preço (reaproveita o campo genérico finalidadeUso, já usado por
-  // caixa — nunca um campo novo).
-  test("placa com medida mas sem finalidade: pergunta a finalidade antes de arte — nunca pula direto para material/espessura", () => {
+  // Fase 3.6D — "arte/conteúdo" passa a ser perguntado logo após a
+  // medida. Fase 3.7G — "finalidadeUso" NUNCA bloqueia preço (seção 3 do
+  // pedido: "não transforme a finalidade de uso em campo obrigatório se
+  // ela não for realmente necessária") — rebaixada para o FIM da fila,
+  // depois de todo campo que realmente trava o próximo passo comercial.
+  test("placa com medida mas sem finalidade: pergunta se tem arte — nunca espera a finalidade antes disso", () => {
     const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null } }));
-    expect(g.nextField).toBe("finalidadeUso");
+    expect(g.nextField).toBe("temArte");
   });
 
-  test("placa com medida e finalidade: próximo passo é perguntar se já tem arte — nunca pula direto para material/espessura", () => {
-    const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala" }));
-    expect(g.nextField).toBe("temArte");
+  test("placa com medida e arte ainda não respondida: finalidadeUso fica no FIM da fila, nunca antes de arte/espessura/material/quantidade", () => {
+    const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, temArte: false, conteudoDesejado: "logo", thicknessMm: 3, materialId: "cfg_0", quantity: 5 }));
+    expect(g.nextField).toBe("finalidadeUso");
+    expect(g.missingQualificationFields).toEqual(["finalidadeUso"]);
   });
 
   test("placa com arte confirmada mas arquivo ainda não enviado: pede o arquivo", () => {
@@ -147,12 +149,22 @@ describe("computeQualificationGaps — placa: espaço disponível e arte/conteú
   });
 });
 
-describe("computeQualificationGaps — caixa: finalidade de uso antes de espessura, tampa antes de quantidade", () => {
-  test("caixa com medidas já informadas: próximo passo é perguntar a finalidade de uso, nunca pular direto para espessura", () => {
+describe("computeQualificationGaps — caixa: espessura/material antes de finalidade, tampa antes de quantidade", () => {
+  // Fase 3.7G — finalidadeUso nunca bloqueia o cálculo de preço, rebaixada
+  // para o fim da fila (antes, Fase 3.6D, vinha logo após a medida).
+  test("caixa com medidas já informadas: próximo passo é perguntar a espessura, nunca a finalidade de uso antes disso", () => {
     const g = computeQualificationGaps(
       caixa({ dimensions: { larguraMm: 150, alturaMm: 200, profundidadeMm: 100 } })
     );
+    expect(g.nextField).toBe("thicknessMm");
+  });
+
+  test("caixa com tudo que bloqueia preço já resolvido: finalidadeUso aparece por último", () => {
+    const g = computeQualificationGaps(
+      caixa({ dimensions: { larguraMm: 150, alturaMm: 200, profundidadeMm: 100 }, thicknessMm: 3, materialId: "cfg_0", temTampa: false, quantity: 5 })
+    );
     expect(g.nextField).toBe("finalidadeUso");
+    expect(g.missingQualificationFields).toEqual(["finalidadeUso"]);
   });
 
   test("com finalidade e espessura/material resolvidos: pergunta se tem tampa", () => {

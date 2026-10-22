@@ -64,10 +64,13 @@ describe("CAIXAS", () => {
     expect(r.achadosInaceitavel.length).toBeGreaterThan(0);
   });
 
-  test("cliente informa todas as medidas de uma vez — backend avança para finalidade, nunca repete medida", () => {
+  // Fase 3.7G — finalidadeUso nunca bloqueia preço, rebaixada para o fim
+  // da fila; espessura (campo que bloqueia o cálculo) vem logo após a
+  // medida agora (antes, Fase 3.6D, era finalidade).
+  test("cliente informa todas as medidas de uma vez — backend avança para espessura, nunca repete medida", () => {
     const b = caixa({ dimensions: { larguraMm: 400, alturaMm: 300, profundidadeMm: 150 } });
-    const r = checar({ briefing: b, aceitavel: "Para qual finalidade ela será usada?", inaceitavel: "Perfeito! E qual seria o tamanho da caixa?" });
-    expect(r.backendNextAction).toBe("ASK_PURPOSE");
+    const r = checar({ briefing: b, aceitavel: "Qual espessura você precisa, em mm?", inaceitavel: "Perfeito! E qual seria o tamanho da caixa?" });
+    expect(r.backendNextAction).toBe("ASK_THICKNESS");
     expect(r.achadosAceitavel).toEqual([]);
     // a resposta inaceitável repete uma medida que acabou de ser dada
     expect(r.achadosInaceitavel.length).toBeGreaterThan(0);
@@ -181,10 +184,12 @@ describe("PLACAS", () => {
     expect(r.backendNextAction).toBe("ASK_WALL_SPACE");
   });
 
-  test("cliente informa o espaço disponível — backend avança para finalidade, nunca pula para material", () => {
+  // Fase 3.7G — finalidadeUso rebaixada para o fim da fila; "tem arte?"
+  // (relevante para a produção) vem logo após a medida agora.
+  test("cliente informa o espaço disponível — backend avança para 'tem arte?', nunca pula para material", () => {
     const b = placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null } });
-    const r = checar({ briefing: b, aceitavel: "Para qual finalidade/aplicação será essa placa?", inaceitavel: "Qual material você prefere?" });
-    expect(r.backendNextAction).toBe("ASK_PURPOSE");
+    const r = checar({ briefing: b, aceitavel: "Você já tem a arte pronta para essa placa?", inaceitavel: "Qual material você prefere?" });
+    expect(r.backendNextAction).toBe("ASK_HAS_ART");
   });
 
   test("cliente tem arte pronta — backend pede o arquivo, nunca pede conteúdo (que é só para quem não tem arte)", () => {
@@ -229,9 +234,10 @@ describe("ATENDIMENTO GERAL", () => {
     expect(r.achadosInaceitavel).toContain("IGNORA_SAUDACAO");
   });
 
+  // Fase 3.7G — espessura (bloqueante) é a próxima pergunta real agora.
   test("cliente envia várias mensagens curtas (medidas em sequência) — nunca refaz checklist do que já foi dito", () => {
     const b = caixa({ dimensions: { larguraMm: 400, alturaMm: 300, profundidadeMm: 150 } });
-    const r = checar({ briefing: b, confirmedFields: [], aceitavel: "Para qual finalidade ela será usada?", inaceitavel: "Pode confirmar as medidas de novo?" });
+    const r = checar({ briefing: b, confirmedFields: [], aceitavel: "Qual espessura você precisa, em mm?", inaceitavel: "Pode confirmar as medidas de novo?" });
     expect(r.achadosAceitavel).toEqual([]);
   });
 
