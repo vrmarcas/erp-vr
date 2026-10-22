@@ -71,6 +71,79 @@ export async function saveTechnicalBriefing(conversationId: string, b: Technical
 }
 
 /**
+ * Fase 3.7C (2026-10-22) — seção 5 do pedido: "o merge progressivo atual
+ * não deve ser considerado suficiente sem testes". Achado real: o merge
+ * progressivo (`mergeTechnicalBriefing`) protege contra um patch que NÃO
+ * menciona um campo (nunca apaga o que já existia) — mas NÃO protege
+ * contra um patch que MENCIONA EXPLICITAMENTE um campo com uma
+ * instrução ANTIGA (ex.: uma mensagem "acrílico 3mm" processada DEPOIS
+ * de "pode ser 5mm" — rede lenta, retry, processamento concorrente). Se
+ * o chamador fizesse `loadTechnicalBriefing` + `mergeTechnicalBriefing`
+ * + `saveTechnicalBriefing` como 3 passos separados (como todo o resto
+ * do código já fazia até aqui), duas chamadas concorrentes podem cada
+ * uma ler o estado ANTES da escrita da outra e a mais lenta sobrescrever
+ * o resultado da mais rápida — mesma classe de bug já corrigida em
+ * `kv_store.ts::fsUpdateTransactional` (Fase 3.6N) para `erp_vr/orcamentos`.
+ *
+ * `allocateBriefingEventSeq`/`applyTechnicalBriefingPatchOrdered` juntas
+ * resolvem os DOIS problemas:
+ *  1. Concorrência — leitura+mescla+escrita na MESMA transação Firestore
+ *     (nunca 3 passos separados), igual ao padrão já estabelecido.
+ *  2. Ordem — `eventSeq` é um contador monotônico atribuído no momento
+ *     em que o EVENTO É RECEBIDO (nunca o timestamp do dispositivo do
+ *     cliente, que pode estar errado/atrasado/manipulado); um evento com
+ *     `eventSeq` menor ou igual ao último já aplicado é REJEITADO
+ *     (nunca mesclado) — mesmo que termine de processar DEPOIS de um
+ *     evento mais novo, por definição nunca pode "voltar no tempo" um
+ *     campo já confirmado por um evento mais recente.
+ *
+ * Nunca substitui `saveTechnicalBriefing`/`mergeTechnicalBriefing`
+ * (continuam servindo o fluxo Chatvolt legado, fora do escopo desta
+ * fase) — esta dupla de funções é usada SÓ pela nova integração local do
+ * webhook Meta (`meta_webhook_local_integration.ts`), que é quem tem a
+ * responsabilidade de alocar `eventSeq` no recebimento do evento.
+ */
+export async function allocateBriefingEventSeq(conversationId: string): Promise<number> {
+  const ref = admin.firestore().collection(COL).doc(conversationId);
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const atual = snap.exists && typeof snap.data()?.seqCounter === "number" ? (snap.data()!.seqCounter as number) : 0;
+    const proximo = atual + 1;
+    tx.set(ref, { seqCounter: proximo }, { merge: true });
+    return proximo;
+  });
+}
+
+export type ApplyBriefingPatchOutcome =
+  | { applied: true; briefing: TechnicalBriefing }
+  | { applied: false; reason: "stale_event"; lastAppliedSeq: number; eventSeq: number };
+
+export async function applyTechnicalBriefingPatchOrdered(
+  conversationId: string,
+  patch: Partial<TechnicalBriefing>,
+  eventSeq: number
+): Promise<ApplyBriefingPatchOutcome> {
+  const ref = admin.firestore().collection(COL).doc(conversationId);
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const raw = snap.exists ? (snap.data() as (Partial<TechnicalBriefing> & { lastAppliedSeq?: number }) | undefined) : undefined;
+    const lastAppliedSeq = raw?.lastAppliedSeq ?? 0;
+    // Evento atrasado: seu eventSeq já foi superado por um evento mais
+    // recente aplicado antes dele (mesmo que este esteja só terminando
+    // de processar agora) — rejeitado, nunca mesclado. Nunca compara
+    // contra `Date.now()`/timestamp do payload — só contra a sequência
+    // de RECEBIMENTO já atribuída (allocateBriefingEventSeq).
+    if (eventSeq <= lastAppliedSeq) {
+      return { applied: false, reason: "stale_event", lastAppliedSeq, eventSeq };
+    }
+    const atual: TechnicalBriefing = { ...emptyTechnicalBriefing(), ...(raw || {}) };
+    const mesclado = mergeTechnicalBriefing(atual, patch);
+    tx.set(ref, { ...mesclado, lastAppliedSeq: eventSeq, updatedAt: Date.now() }, { merge: true });
+    return { applied: true, briefing: mesclado };
+  });
+}
+
+/**
  * Merge progressivo — só sobrescreve campos EXPLICITAMENTE presentes no
  * patch (mesma disciplina de briefing.ts: nunca apaga dado confirmado
  * com ausência/null de um campo que simplesmente não veio nesta chamada).
@@ -251,7 +324,63 @@ export async function projectTechnicalBriefingToAtendimentoPainel(
       observacoes: observacoesPartes.length ? observacoesPartes.join(" · ") : null,
       origem: "valeria_meta_technical_briefing",
       atualizadoEm: Date.now(),
+      // FASE 3.7C — indicador de sincronização (seção 6 do pedido): toda
+      // projeção bem-sucedida limpa qualquer falha anterior registrada
+      // (o painel está, de novo, em dia). Nunca um campo novo de preço —
+      // só o status da PROJEÇÃO em si.
+      syncStatus: "ok",
+      syncErro: admin.firestore.FieldValue.delete(),
     },
     { merge: true }
   );
+}
+
+/**
+ * Fase 3.7C (2026-10-22) — seção 6 do pedido: a projeção é best-effort
+ * por natureza (o briefing técnico em `valeria_technical_briefings` já
+ * foi salvo com sucesso antes dela rodar — nunca derruba o turno da
+ * Valéria), mas "best-effort" sem observabilidade/recuperação escondia
+ * silenciosamente um painel desatualizado. Duas peças, nunca um retry
+ * infinito (restrição explícita da fase):
+ *
+ *  1. `markTechnicalBriefingPainelSyncFailure` — registra a falha no
+ *     PRÓPRIO documento do painel (nunca um log com conteúdo de
+ *     mensagem do cliente — só `atendimentoId` e a MENSAGEM DE ERRO,
+ *     que vem do SDK do Firestore/nosso próprio código, nunca de texto
+ *     do cliente) — permite a UI mostrar "desatualizado" (ver
+ *     index.html::atdBriefingHtml) em vez de fingir que está tudo em
+ *     dia. Nunca lança — se até essa escrita (bem menor que a projeção
+ *     completa) falhar, só loga com o atendimentoId, nunca tenta de novo
+ *     em loop.
+ *  2. `reconcileTechnicalBriefingProjection` — RELÊ o briefing técnico
+ *     canônico (`loadTechnicalBriefing`, sempre a fonte de verdade mais
+ *     recente, nunca uma cópia em memória) e reprojeta — idempotente por
+ *     natureza (mesma função de projeção, resultado determinístico para
+ *     o mesmo estado). Chamada UMA ÚNICA VEZ como fallback pelo
+ *     chamador (`meta_brain_tools.ts`) quando a 1ª tentativa falha —
+ *     nunca um laço, nunca agendada/cron.
+ */
+export async function markTechnicalBriefingPainelSyncFailure(atendimentoId: string, erro: string): Promise<void> {
+  try {
+    await admin.firestore().collection("valeria_briefings").doc(atendimentoId).set(
+      { syncStatus: "falha", syncErro: erro, syncErroEm: Date.now() },
+      { merge: true }
+    );
+  } catch (e) {
+    console.error(`[technical_briefing_store] falha ao registrar status de sincronização do painel (atendimentoId=${atendimentoId}) — sem retry:`, (e as Error).message);
+  }
+}
+
+export async function reconcileTechnicalBriefingProjection(
+  atendimentoId: string,
+  conversationId: string,
+  extra: TechnicalBriefingPainelExtra
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  try {
+    const briefingAtual = await loadTechnicalBriefing(conversationId);
+    await projectTechnicalBriefingToAtendimentoPainel(atendimentoId, briefingAtual, extra);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, erro: (e as Error).message };
+  }
 }

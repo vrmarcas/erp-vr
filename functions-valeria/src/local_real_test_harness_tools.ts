@@ -77,6 +77,8 @@ export const REAL_TEST_HARNESS_ATUALIZAR_QUALIFICACAO_DEPS = {
   // ERP produziria um briefing fictício num atendimento real. No-op, mesma
   // disciplina do modo sombra de produção.
   projectTechnicalBriefingToPainel: async () => {},
+  reconcileTechnicalBriefingProjection: async () => ({ ok: true as const }),
+  markTechnicalBriefingPainelSyncFailure: async () => {},
 };
 
 const REAL_TEST_HARNESS_TOOL_HANDLERS: Record<string, (validatedInput: unknown, context: TrustedExecutionContext) => Promise<unknown>> = {

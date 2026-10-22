@@ -76,6 +76,8 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   // isolado/descrições, nunca efeito real) — no-op explícito, não um
   // "esquecido".
   projectTechnicalBriefingToPainel: async () => {},
+  reconcileTechnicalBriefingProjection: async () => ({ ok: true as const }),
+  markTechnicalBriefingPainelSyncFailure: async () => {},
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */

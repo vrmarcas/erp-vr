@@ -38308,6 +38308,14 @@ function atdBriefingHtml(briefing){
   if(briefing.revisaoHumanaNecessaria===true){
     html += '<div style="margin-top:4px;padding:6px 8px;background:#FEF3C7;color:#92400E;border-radius:6px;font-size:11px;font-weight:700">⏳ Revisão humana necessária antes de orçar</div>';
   }
+  // FASE 3.7C — indicador de sincronização (seção 6 do pedido): a
+  // projeção do briefing técnico é best-effort + 1 reconciliação; quando
+  // as duas falham, `syncStatus:"falha"` fica gravado no PRÓPRIO painel
+  // (technical_briefing_store.ts::markTechnicalBriefingPainelSyncFailure)
+  // — nunca escondido atrás de um painel que parece em dia mas não é.
+  if(briefing.syncStatus==='falha'){
+    html += '<div style="margin-top:4px;padding:6px 8px;background:#FEE2E2;color:#991B1B;border-radius:6px;font-size:11px;font-weight:700">⚠️ Painel pode estar desatualizado — falha ao sincronizar o briefing técnico.</div>';
+  }
   if(completude!=null){
     var essenciais = CAMPOS.length - 1; // observacoes é o único não listado como obrigatório na UX, mas entra na conta do backend — mantém a mesma base de cálculo dele
     html += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:11px;font-weight:700;color:'+(completude>=100?'#059669':'var(--muted)')+'">'

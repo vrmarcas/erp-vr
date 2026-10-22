@@ -51,6 +51,8 @@ import {
   saveTechnicalBriefing,
   mergeTechnicalBriefing,
   projectTechnicalBriefingToAtendimentoPainel,
+  reconcileTechnicalBriefingProjection,
+  markTechnicalBriefingPainelSyncFailure,
   type TechnicalBriefingPainelExtra,
 } from "./technical_briefing_store";
 import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
@@ -525,6 +527,10 @@ export interface AtualizarQualificacaoDeps {
    * No modo sombra, é sempre um no-op (nunca toca o painel real).
    */
   projectTechnicalBriefingToPainel: (atendimentoId: string, b: TechnicalBriefing, extra: TechnicalBriefingPainelExtra) => Promise<void>;
+  /** FASE 3.7C — fallback ÚNICO (nunca um loop) quando a projeção acima falha — ver technical_briefing_store.ts. */
+  reconcileTechnicalBriefingProjection: (atendimentoId: string, conversationId: string, extra: TechnicalBriefingPainelExtra) => Promise<{ ok: true } | { ok: false; erro: string }>;
+  /** FASE 3.7C — registra, no próprio painel, que a sincronização falhou (mesmo depois da reconciliação) — nunca lança, nunca retry em loop. */
+  markTechnicalBriefingPainelSyncFailure: (atendimentoId: string, erro: string) => Promise<void>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -539,6 +545,8 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   prepareCustomQuote,
   recordNameSignal,
   projectTechnicalBriefingToPainel: projectTechnicalBriefingToAtendimentoPainel,
+  reconcileTechnicalBriefingProjection,
+  markTechnicalBriefingPainelSyncFailure,
 };
 
 export async function executeAtualizarQualificacao(
@@ -750,8 +758,8 @@ export async function executeAtualizarQualificacao(
     // (mesma disciplina já usada para CRM/auto-cadastro em outros pontos
     // deste arquivo) — o briefing técnico em si já foi salvo acima, com
     // sucesso, independente desta projeção visual.
+    const atendimentoIdReal = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
     try {
-      const atendimentoIdReal = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
       let materialNomeResolvido: string | null = null;
       if (atualizado.materialId) {
         const cfgParaNome = await loadErpConfig();
@@ -762,7 +770,21 @@ export async function executeAtualizarQualificacao(
         atualizado.baseCatalogGroupId || atualizado.baseProductId ? "vitre_catalogo" : "vr_personalizado";
       await deps.projectTechnicalBriefingToPainel(atendimentoIdReal, atualizado, { materialNome: materialNomeResolvido, origemFluxo });
     } catch (e) {
-      console.error("[meta_brain_tools] falha ao projetar briefing técnico no painel do atendimento (briefing em si já foi salvo):", (e as Error).message);
+      // FASE 3.7C — seção 6: nunca um retry em loop — UMA ÚNICA
+      // reconciliação de fallback (relê o briefing canônico e reprojeta,
+      // idempotente); se essa também falhar, registra o estado de
+      // sincronização no próprio painel (para a UI mostrar
+      // "desatualizado") em vez de fingir sucesso. Nenhum dos dois
+      // caminhos pode lançar nem atrasar/duplicar a resposta da IA — o
+      // turno já seguiu adiante independente deste resultado.
+      console.error(`[meta_brain_tools] falha ao projetar briefing técnico (atendimentoId=${atendimentoIdReal}) — tentando reconciliar uma vez:`, (e as Error).message);
+      const reconciliado = await deps.reconcileTechnicalBriefingProjection(atendimentoIdReal, context.conversationId, {
+        origemFluxo: atualizado.baseCatalogGroupId || atualizado.baseProductId ? "vitre_catalogo" : "vr_personalizado",
+      });
+      if (!reconciliado.ok) {
+        console.error(`[meta_brain_tools] reconciliação também falhou (atendimentoId=${atendimentoIdReal}) — marcando painel como desatualizado:`, reconciliado.erro);
+        await deps.markTechnicalBriefingPainelSyncFailure(atendimentoIdReal, reconciliado.erro);
+      }
     }
     const gaps = computeQualificationGaps(atualizado);
     technicalNextField = gaps.nextField;
