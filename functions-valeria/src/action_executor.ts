@@ -303,7 +303,13 @@ export async function executeCreateQuote(params: {
 
     const raw = orcamentosSnap.exists ? (orcamentosSnap.data()?.data as string | undefined) : undefined;
     const orcamentos: OrcamentoEnviado[] = raw ? JSON.parse(raw) : [];
-    const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
+    // FASE 3.6S — achado real: `num` já vinha do contador atômico real
+    // desde a Fase 3.6O, mas `n` continuava vindo deste `Math.max` local
+    // — inconsistente entre os dois campos do MESMO objeto, e ainda
+    // sujeito a colisão com outro caminho de criação concorrente que
+    // também só usasse `Math.max`. Removido: `n` agora usa o MESMO
+    // `proximoNumero` já lido do contador para `num`, nunca mais um valor
+    // derivado da lista.
 
     // FASE 3.6O — política de revisão (seção 1 do pedido): toda vez que a
     // Valéria prepara um pré-orçamento, nasce com `status:"aguardando"`
@@ -318,7 +324,7 @@ export async function executeCreateQuote(params: {
     // já expressam o preço técnico real, sem fingir uma condição de
     // pagamento que nunca foi resolvida.
     const novo: OrcamentoEnviado = {
-      id: orcId, n: maxN + 1, num: String(proximoNumero).padStart(6, "0"),
+      id: orcId, n: proximoNumero, num: String(proximoNumero).padStart(6, "0"),
       nomeCliente, cliente: nomeCliente,
       telCliente, tel: telCliente,
       emailCliente: "", email: "",

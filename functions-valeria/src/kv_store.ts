@@ -82,3 +82,52 @@ export async function fsUpdateTransactional<T>(key: string, mutate: (current: T 
     return next;
   });
 }
+
+/**
+ * FASE 3.6S — achado real (auditoria de numeração, 3 caminhos de criação
+ * de `erp_vr/orcamentos`): o humano (`index.html::orcProximoNumeroAtomico`)
+ * e `functions/src/orcamentos_operations.ts::orcCriarOrcamento` já lêem e
+ * incrementam `erp_vr/erp_orc_counter` DENTRO da mesma transação que grava
+ * a lista — mas `action_executor.ts::executeCreateQuote` grava esse mesmo
+ * contador só para o campo `num` (string), enquanto o campo `n` (number)
+ * continua vindo de um `Math.max` local sobre a lista — e
+ * `valeria.ts::valeriaCriarOrcamento` (Tool do Chatvolt legado) nunca leu
+ * o contador, usando só `Math.max` para `n` e nunca escrevendo `num`.
+ * Como `n` é o campo que a Valéria devolve na resposta HTTP e é somado por
+ * TODOS os três caminhos na mesma lista, dois criadores que nunca leem o
+ * contador real podem produzir o MESMO `n` sob concorrência real (duas
+ * criações na mesma janela antes de qualquer um gravar).
+ *
+ * `fsUpdateTransactionalComContador` fecha essa lacuna: lê e incrementa
+ * `erp_vr/{counterKey}` NA MESMA transação que lê e grava `erp_vr/{key}`,
+ * entregando o `proximoNumero` real para o `mutate` montar `n`/`num` — o
+ * MESMO mecanismo que `orcCriarOrcamento` já usa, agora disponível para
+ * qualquer escritor deste módulo sem duplicar a transação.
+ */
+export async function fsUpdateTransactionalComContador<T>(
+  key: string,
+  counterKey: string,
+  mutate: (current: T | null, proximoNumero: number) => T
+): Promise<T> {
+  const db = admin.firestore();
+  const ref = db.collection(KV_COL).doc(key);
+  const counterRef = db.collection(KV_COL).doc(counterKey);
+  return db.runTransaction(async (tx) => {
+    const [snap, counterSnap] = await Promise.all([tx.get(ref), tx.get(counterRef)]);
+    const raw = snap.exists ? (snap.data()?.data as string | undefined) : undefined;
+    let current: T | null = null;
+    if (raw) {
+      try {
+        current = JSON.parse(raw) as T;
+      } catch {
+        current = null;
+      }
+    }
+    const counterAtual = counterSnap.exists && typeof counterSnap.data()?.n === "number" ? (counterSnap.data()!.n as number) : 0;
+    const proximoNumero = counterAtual + 1;
+    const next = mutate(current, proximoNumero);
+    tx.set(counterRef, { n: proximoNumero });
+    tx.set(ref, { data: JSON.stringify(next), ts: Date.now() });
+    return next;
+  });
+}

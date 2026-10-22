@@ -30547,6 +30547,36 @@ async function _orcSalvarOrcamentoImpl() {
       });
     }catch(e){ console.warn('[orcamentos] dual-write erp_vr_orcamentos falhou:', e); }
   }
+  // FASE 3.6S — chamada de SOMBRA à Cloud Function protegida de criação
+  // (orcamentos_operations.ts::orcCriarOrcamento). Mesmo gate do
+  // dual-write acima (_HOMOLOG_MODE) — NUNCA roda em produção real nesta
+  // fase. Só para CRIAÇÃO (nunca edição — Etapa B continua bloqueada,
+  // ver relatório Fase 3.6S sobre orcAvaliarRevisaoFinanceira). Resultado
+  // só vai para o console: esta chamada NUNCA bloqueia, substitui ou
+  // influencia orcSetEnviados(lista) acima, que continua sendo a ÚNICA
+  // escrita real. `requestId=orc.id` é estável entre retries do mesmo
+  // rascunho não salvo (orcObterNumeroOficial() cacheia o número até
+  // orcLimparNumeroOficial(), chamado só após sucesso) — prova
+  // idempotência real (clicar "Salvar" 2x no mesmo rascunho nunca cria
+  // dois registros no lado protegido). Não substitui o caminho oficial
+  // porque a function ainda não cobre 100% dos campos que este wizard
+  // persiste (planLarg/descCond/parcelas/nf/recipeSnapshot/etc. — ver
+  // CAMPOS_EDITAVEIS em orcamentos_operations.ts) — promovê-la a caminho
+  // oficial exige antes estender esse contrato (bloqueador documentado).
+  if(!orcExistente && typeof _HOMOLOG_MODE!=='undefined' && _HOMOLOG_MODE && typeof firebase!=='undefined' && firebase.functions){
+    try{
+      firebase.functions().httpsCallable('orcCriarOrcamento')({
+        cliente: orc.cliente, tel: orc.tel, email: orc.email,
+        clienteDoc: orc.clienteDoc, clienteCidade: orc.clienteCidade, vendedor: orc.vendedor,
+        itens: orc.itens, valorBase: orc.valorBase, valorFinal: orc.valorFinal,
+        obs: '', marca: orc.marca, requestId: orc.id
+      }).then(function(res){
+        console.info('[orcCriarOrcamento][sombra] respondeu OK (ainda não é o caminho oficial):', res.data);
+      }).catch(function(e){
+        console.warn('[orcCriarOrcamento][sombra] falhou (sem impacto no salvamento real):', e && e.message || e);
+      });
+    }catch(e){ console.warn('[orcCriarOrcamento][sombra] erro inesperado ao chamar:', e); }
+  }
   orcAtualizarBadgeEnviados();
   orcLinkClienteOrcamento(orc);
   // Auto-cadastra cliente se ainda não existir

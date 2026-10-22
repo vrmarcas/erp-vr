@@ -30,7 +30,7 @@ import { loadTechnicalBriefing, saveTechnicalBriefing, mergeTechnicalBriefing, s
 import { executeCommercialAction, EXECUTABLE_ACTIONS } from "./action_executor";
 import { ok, err, QUOTE_RESPONSES } from "./response";
 import { paraE164BR, encontrarPorTelefone } from "./telefone";
-import { fsRead, fsWrite, fsUpdateTransactional } from "./kv_store";
+import { fsRead, fsWrite, fsUpdateTransactional, fsUpdateTransactionalComContador } from "./kv_store";
 import { saveSimulation, SIM_COL, SIM_TTL_MS } from "./simulation_store";
 import { uid } from "./ids";
 import { TROFEU_GOJOVEM_PRODUCT_ID } from "./trofeu_gojovem";
@@ -1140,12 +1140,23 @@ export const valeriaCriarOrcamento = RUN_OPTS.https.onRequest(async (req, res) =
         // `functions/`). Corrigido com o MESMO mecanismo já usado em todo
         // o resto — nunca um conceito novo, nunca uma mudança de contrato
         // externo (payload/resposta HTTP idênticos).
-        const orc: OrcamentoEnviado = await fsUpdateTransactional<OrcamentoEnviado[]>("orcamentos", (current) => {
+        // FASE 3.6S — achado real (auditoria de numeração, Fase 3.6Q/R):
+        // esta function nunca lia `erp_vr/erp_orc_counter` (só `Math.max`
+        // local sobre a lista), diferente do humano
+        // (`orcProximoNumeroAtomico`) e de `orcCriarOrcamento`/
+        // `action_executor.ts`, que já usam o contador real — duas
+        // criações concorrentes por caminhos diferentes podiam produzir o
+        // MESMO `n`. Corrigido com `fsUpdateTransactionalComContador`
+        // (mesmo contador, mesma transação que grava a lista) — contrato
+        // HTTP externo (`res.json({ orcamentoId, n, total, ... })`)
+        // inalterado em forma; só o VALOR de `n` passa a ser o número
+        // atômico real, nunca mais um valor que podia colidir.
+        const orc: OrcamentoEnviado = await fsUpdateTransactionalComContador<OrcamentoEnviado[]>("orcamentos", "erp_orc_counter", (current, proximoNumero) => {
           const orcamentos = current ?? [];
-          const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
           const novo: OrcamentoEnviado = {
             id:                    orcId,
-            n:                     maxN + 1,
+            n:                     proximoNumero,
+            num:                   String(proximoNumero).padStart(6, "0"),
             nomeCliente:           nomeCliente!,
             telCliente:            telCliente!,
             emailCliente:          (body["emailCliente"] as string) ?? "",
