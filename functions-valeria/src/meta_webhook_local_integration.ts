@@ -74,7 +74,7 @@ import type { TechnicalBriefing } from "./technical_briefing";
 import { allocateBriefingEventSeq } from "./technical_briefing_store";
 import { assertRealCallPreconditions, RECOMMENDED_MODEL } from "./local_shadow_harness";
 import { OpenAiToolCallingClient } from "./llm_provider_openai";
-import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
+import { CostGuardedLlmClient, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 
 /**
  * Nunca remove/contorna — este é o ÚNICO guard de segurança deste
@@ -345,7 +345,26 @@ function buildLocalIntegrationBrain(): ValeriaLlmBrain {
     console.warn(
       `[meta_webhook_local_integration] opt-in ATIVO — usando OpenAI REAL (modelo=${model}) no fluxo integrado local. CADA turno de uma conversa real é uma CHAMADA PAGA. Nunca o padrão.`
     );
-    client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), DEFAULT_COST_GUARD_LIMITS, openAiCostGuardSessionState);
+    // Fase 3.7E.1, seção 1 — ACHADO REAL da auditoria de semântica: aqui
+    // (diferente do harness dos Pilotos 01/02, que reusa UM
+    // `CostGuardedLlmClient` por TODA a conversa) `buildLocalIntegrationBrain()`
+    // é chamada DE NOVO a cada evento do webhook (`processEventLocally`),
+    // então um `CostGuardedLlmClient` NOVO nasce a cada TURNO — "por
+    // execução" aqui significa, na prática, "por turno", nunca "pela
+    // conversa inteira". Um turno real já observado consumiu ~9.000
+    // tokens (acima do teto padrão de 8.000 de `DEFAULT_COST_GUARD_LIMITS`),
+    // por isso usamos aqui `MULTI_TURN_TEST_COST_GUARD_LIMITS` — não
+    // porque a conversa tenha múltiplos turnos ACUMULADOS neste cliente
+    // (não tem), mas porque seu teto maior (40.000 tokens/10 chamadas por
+    // instância) é o que cobre com folga um ÚNICO turno pesado (com
+    // possível retry de validação). Nunca altera `DEFAULT_COST_GUARD_LIMITS`
+    // (constante de produção, intocada) — só escolhe, para ESTE ponto de
+    // chamada, um preset já existente e já testado. O teto que realmente
+    // acumula ao longo de TODOS os turnos de um piloto é
+    // `maxCostUsdPerSession` (via `openAiCostGuardSessionState`,
+    // compartilhado entre chamadas desta função) — nunca resetado, nunca
+    // alterado por esta fase (permanece US$1,00).
+    client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), MULTI_TURN_TEST_COST_GUARD_LIMITS, openAiCostGuardSessionState);
   }
   return new ValeriaLlmBrain(
     client,
