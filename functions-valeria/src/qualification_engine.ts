@@ -81,6 +81,8 @@ export interface QuestionContext {
   groupName?: string | null;
   productName?: string | null;
   suggestedSizeLabel?: string | null;
+  /** FASE 3.6H.2 — só presente quando `nextAction === "ASK_MODEL"`. Ver `NextActionContext.availableModelNames`. */
+  availableModelNames?: string[] | null;
   [key: string]: unknown;
 }
 
@@ -140,6 +142,19 @@ export interface NextActionContext {
    */
   technicalNextField?: string | null;
   technicalCategory?: CategoriaComercial | null;
+  /**
+   * FASE 3.6H.2 — achado real (Piloto 01, OpenAI real): `ASK_MODEL`
+   * devolvia `questionContext: {}` SEMPRE, mesmo com o chamador já tendo
+   * em memória os grupos reais da categoria — sem nenhum dado real para
+   * apresentar, o LLM inventou 4 nomes de modelo plausíveis. Agora o
+   * chamador (meta_brain_tools.ts) monta esta lista — nomes REAIS dos
+   * grupos já confirmados: ativos, da categoria correta, com pelo menos
+   * um tamanho operacionalmente mapeado (nunca um grupo "catálogo
+   * conhecido, sem produto"). `null`/vazio = nenhuma opção confiável
+   * ainda — o prompt instrui a Valéria a fazer uma pergunta aberta sem
+   * citar nomes nesse caso, nunca a inventar um.
+   */
+  availableModelNames?: string[] | null;
 }
 
 /**
@@ -260,7 +275,7 @@ export function computeNextAction(
     case "QUALIFYING_CATALOG":
     default:
       if (qualification.missingFields.includes("catalogGroupId")) {
-        return { nextAction: "ASK_MODEL", questionContext: {} };
+        return { nextAction: "ASK_MODEL", questionContext: { availableModelNames: context.availableModelNames ?? null } };
       }
       if (qualification.missingFields.includes("tamanho") || qualification.missingFields.includes("matchedProductId")) {
         return { nextAction: "ASK_SIZE", questionContext: { groupName: context.groupName ?? null } };
@@ -268,7 +283,7 @@ export function computeNextAction(
       if (qualification.missingFields.includes("quantity")) {
         return { nextAction: "ASK_QUANTITY", questionContext: { productName: context.matchedProductName ?? null } };
       }
-      return { nextAction: "ASK_MODEL", questionContext: {} };
+      return { nextAction: "ASK_MODEL", questionContext: { availableModelNames: context.availableModelNames ?? null } };
   }
 }
 

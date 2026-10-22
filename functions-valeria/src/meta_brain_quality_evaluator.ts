@@ -36,7 +36,8 @@ export type QualityFindingCode =
   | "PROMESSA_RETORNO_AUTOMATICO"
   | "CONFUNDE_REFERENCIA_COM_ARTE_PRODUTIVA"
   | "CONTRARIA_DECISAO_DETERMINISTICA"
-  | "IGNORA_CONTEXTO_JA_CONFIRMADO";
+  | "IGNORA_CONTEXTO_JA_CONFIRMADO"
+  | "MODELO_NAO_AUTORIZADO_MENCIONADO";
 
 export interface QualityFinding {
   code: QualityFindingCode;
@@ -54,6 +55,19 @@ export interface QualityEvaluationInput {
   /** true só quando o backend confirmou (via tool) que existe um link de catálogo real disponível. */
   catalogUrlAvailable?: boolean;
   category?: CategoriaComercial | null;
+  /**
+   * FASE 3.6H.2 — achado real (Piloto 01): só relevante quando
+   * `backendNextAction === "ASK_MODEL"`. Os nomes REAIS de modelo que o
+   * backend forneceu nesta chamada (ver `qualification_engine.ts`
+   * `QuestionContext.availableModelNames`) — `null`/vazio significa que
+   * o backend não tinha nenhuma opção confiável. Usado só para detectar
+   * o caso claro (zero opções fornecidas + resposta parece enumerar
+   * opções concretas) — nunca garante que um nome citado DENTRO da
+   * lista fornecida seja fiel a ela (correspondência de texto livre em
+   * português não é confiável o suficiente para isso; ver limitação no
+   * cabeçalho do arquivo).
+   */
+  availableModelNamesProvidedByBackend?: string[] | null;
 }
 
 const FRASES_ENTUSIASMO_ARTIFICIAL = [
@@ -95,7 +109,21 @@ const NEXT_ACTION_KEYWORDS: Partial<Record<string, string[]>> = {
   ASK_QUANTITY: ["quant", "unidades"],
   ASK_TROFEU_SIZE: ["tamanho", "porte"],
   ASK_SIZE: ["tamanho", "medida"],
+  // FASE 3.6H.2 — faltava esta entrada: sem ela, a checagem #5 (pergunta
+  // sem finalidade comercial) nunca rodava para ASK_MODEL (achado real,
+  // Piloto 01) — nenhum termo esperado, guarda `termosEsperados.length>0` pulava.
+  ASK_MODEL: ["modelo"],
 };
+
+/**
+ * FASE 3.6H.2 — detecta o padrão exato do achado real do Piloto 01: uma
+ * enumeração de opções (parênteses com itens separados por vírgula, ou
+ * "temos/opções/modelos ..." seguido de vírgula) — só usado quando o
+ * backend NÃO forneceu nenhum nome real (`availableModelNamesProvidedByBackend`
+ * vazio/null), caso em que QUALQUER enumeração de opções concretas é,
+ * por definição, inventada (o backend não tinha nada para dar).
+ */
+const ENUMERACAO_DE_OPCOES = /\([^)]*,[^)]*\)|\b(temos|opções|opcoes|modelos)\b[^.?!]{0,80},/i;
 
 const HANDOFF_ACTIONS = new Set(["REQUEST_QUOTE_REVIEW", "READY_FOR_QUOTE_REVIEW", "REQUEST_PRODUCT_MAPPING_REVIEW", "ESCALATE_UNSUPPORTED"]);
 const HANDOFF_PHRASES = /\b(equipe|atendente|pessoa|humano|time comercial) (vai|vai te|vai conferir|assume|entra em contato)|encaminhar (para|pra) (nossa )?(equipe|atendente|time comercial)/i;
@@ -149,6 +177,16 @@ export function evaluateResponseQuality(input: QualityEvaluationInput): QualityF
   // 8. Inventar preço/produto
   if (PRECO_PATTERN.test(text)) {
     findings.push({ code: "PRECO_OU_PRODUTO_INVENTADO", detail: "resposta contém um valor monetário — preço nunca deve ser verbalizado pelo LLM" });
+  }
+
+  // 8b. Modelo de catálogo inventado — FASE 3.6H.2, achado real do Piloto 01.
+  // Só cobre o caso inequívoco: backend não deu NENHUM nome real, e a
+  // resposta mesmo assim parece enumerar opções concretas.
+  if (input.backendNextAction === "ASK_MODEL") {
+    const semOpcaoAutorizada = !input.availableModelNamesProvidedByBackend || input.availableModelNamesProvidedByBackend.length === 0;
+    if (semOpcaoAutorizada && ENUMERACAO_DE_OPCOES.test(text)) {
+      findings.push({ code: "MODELO_NAO_AUTORIZADO_MENCIONADO", detail: "backend não forneceu nenhum modelo real (availableModelNames vazio/nulo), mas a resposta parece enumerar opções concretas — provável invenção" });
+    }
   }
 
   // 9. Pula campo obrigatório — backend decidiu perguntar algo (ASK_*) mas a resposta não contém nenhuma pergunta.

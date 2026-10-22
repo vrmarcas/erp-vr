@@ -107,6 +107,26 @@ export interface ConversationRunReport {
 }
 
 /**
+ * FASE 3.6H.2 — achado real (Piloto 01): `evaluateResponseQuality` era
+ * chamado com `backendNextAction: null` sempre, mesmo quando o turno
+ * tinha uma chamada real e bem-sucedida de `atualizar_qualificacao` —
+ * várias checagens do avaliador (inclusive a nova, de modelo inventado)
+ * dependem de `backendNextAction` para saber O QUE o backend decidiu
+ * pedir. Nunca uma segunda decisão de negócio — só extrai o que o
+ * próprio backend já decidiu e devolveu nesta chamada.
+ */
+function extractLatestQualificationData(toolCalls: ShadowTurnRunResult["trace"]["toolCalls"]): { nextAction: string | null; availableModelNames: string[] | null } {
+  for (let i = toolCalls.length - 1; i >= 0; i--) {
+    const call = toolCalls[i];
+    if (call.toolName !== "atualizar_qualificacao" || !call.ok) continue;
+    const data = call.resultData as { nextAction?: string; questionContext?: { availableModelNames?: string[] | null } } | null;
+    if (!data) continue;
+    return { nextAction: data.nextAction ?? null, availableModelNames: data.questionContext?.availableModelNames ?? null };
+  }
+  return { nextAction: null, availableModelNames: null };
+}
+
+/**
  * Processa uma conversa roteirizada de N mensagens, turno a turno, cada
  * uma vendo o histórico real das anteriores (ver nota do topo do
  * arquivo). Nunca pula direto para a última mensagem — cada turno passa
@@ -164,6 +184,8 @@ export async function runScriptedShadowConversation(
     const confirmedFields: string[] = []; // o motor de qualidade usa isto quando o chamador do relatório souber o TechnicalBriefing real — aqui fica vazio de propósito (ver nota do relatório: avaliação por turno não tem acesso ao briefing sem uma segunda leitura, feita pelo chamador se precisar).
     void historicoAteAqui;
 
+    const { nextAction: backendNextAction, availableModelNames } = extractLatestQualificationData(trace.toolCalls);
+
     turns.push({
       turnIndex: i,
       clientMessage: clientMessages[i],
@@ -175,7 +197,7 @@ export async function runScriptedShadowConversation(
       durationMs: trace.durationMs,
       shadowResultId,
       qualityFindings: candidateText
-        ? evaluateResponseQuality({ candidateText, clientMessage: clientMessages[i], backendNextAction: null, confirmedFields })
+        ? evaluateResponseQuality({ candidateText, clientMessage: clientMessages[i], backendNextAction, confirmedFields, availableModelNamesProvidedByBackend: availableModelNames })
         : [],
     });
   }

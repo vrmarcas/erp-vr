@@ -125,6 +125,36 @@ describe("computeNextAction — backend decide o que falta, sem texto pronto", (
     expect(r.nextAction).not.toBe("REQUEST_QUOTE_REVIEW");
     expect(r.nextAction).toBe("ASK_QUANTITY");
   });
+
+  // FASE 3.6H.2 — achado real do Piloto 01: ASK_MODEL devolvia
+  // questionContext:{} SEMPRE, mesmo com o chamador já tendo os nomes
+  // reais em mãos — sem dado real, o LLM inventou modelos. Agora o
+  // contrato propaga `availableModelNames` (nunca decidido aqui, só
+  // repassado do chamador — este módulo continua puro).
+  describe("ASK_MODEL propaga availableModelNames (nunca inventa, nunca decide) — Fase 3.6H.2", () => {
+    test("com availableModelNames fornecido (missingFields:['catalogGroupId']) — repassado tal e qual, nunca alterado", () => {
+      const r = computeNextAction({ qualificationStatus: "QUALIFYING_CATALOG", missingFields: ["catalogGroupId"] }, { availableModelNames: ["Caixa com tampa de correr", "Caixa monobloco"] });
+      expect(r.nextAction).toBe("ASK_MODEL");
+      expect(r.questionContext.availableModelNames).toEqual(["Caixa com tampa de correr", "Caixa monobloco"]);
+    });
+
+    test("sem availableModelNames no contexto (omitido) — questionContext.availableModelNames é null, nunca undefined/inventado", () => {
+      const r = computeNextAction({ qualificationStatus: "QUALIFYING_CATALOG", missingFields: ["catalogGroupId"] });
+      expect(r.nextAction).toBe("ASK_MODEL");
+      expect(r.questionContext.availableModelNames).toBeNull();
+    });
+
+    test("com availableModelNames:[] (catálogo sem nenhuma opção confiável) — propagado como lista vazia, nunca substituído por null silenciosamente", () => {
+      const r = computeNextAction({ qualificationStatus: "QUALIFYING_CATALOG", missingFields: ["catalogGroupId"] }, { availableModelNames: [] });
+      expect(r.questionContext.availableModelNames).toEqual([]);
+    });
+
+    test("ramo default (missingFields sem nenhum campo conhecido) também propaga availableModelNames — mesmo contrato dos dois branches ASK_MODEL", () => {
+      const r = computeNextAction({ qualificationStatus: "QUALIFYING_CATALOG", missingFields: [] }, { availableModelNames: ["Caixa gaveta"] });
+      expect(r.nextAction).toBe("ASK_MODEL");
+      expect(r.questionContext.availableModelNames).toEqual(["Caixa gaveta"]);
+    });
+  });
 });
 
 describe("buildQualificationOutput — payload final (seção 14)", () => {

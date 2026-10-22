@@ -540,6 +540,18 @@ export async function executeAtualizarQualificacao(
   const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();
   const groups: CatalogGroup[] = configs.flatMap((c) => catalogGroupsFromConfig(c));
 
+  // FASE 3.6H.2 — achado real (Piloto 01): dado real para `ASK_MODEL`
+  // (ver qualification_engine.ts::NextActionContext.availableModelNames).
+  // Nunca inclui um grupo sem nenhum tamanho operacionalmente mapeado
+  // (CATALOG_KNOWN_NO_OPERATIONAL_MATCH — "modelo conhecido do catálogo
+  // comercial, mas sem produto vendável ainda" — apresentá-lo como opção
+  // disponível enganaria o cliente). `categoria` só é null quando ainda
+  // não identificada — nesse caso NUNCA sugerimos nomes de categoria
+  // nenhuma (evita misturar modelos de categorias diferentes).
+  const availableModelNames: string[] | null = categoria
+    ? Array.from(new Set(groups.filter((g) => g.categoria === categoria && g.tamanhos.length > 0).map((g) => g.nome))).slice(0, 10)
+    : null;
+
   const signals: ResolutionSignals = {
     categoria,
     explicitSkuOrProductId: input.explicitSkuOrProductId,
@@ -712,6 +724,7 @@ export async function executeAtualizarQualificacao(
     catalogDraftCreatedThisCall: persistence.catalogDraftCreated,
     technicalNextField,
     technicalCategory: technicalCategoryAtual,
+    availableModelNames,
   });
 
   const output = buildQualificationOutput(draftAtualizado, qualification, next, persistence);

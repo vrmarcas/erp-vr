@@ -165,3 +165,81 @@ describe("Combinação — vários defeitos na mesma resposta ruim", () => {
     expect(r).toEqual([]);
   });
 });
+
+// FASE 3.6H.2 — achado real do Piloto 01 (executado com OpenAI real):
+// backend pediu ASK_MODEL sem nenhum dado real, o LLM inventou 4 nomes de
+// modelo plausíveis. Reproduz o texto EXATO da resposta real como
+// regressão (nunca reescrito/resumido).
+describe("16. Modelo de catálogo inventado (ASK_MODEL sem dado real) — Fase 3.6H.2", () => {
+  test("REGRESSÃO — texto exato da resposta real do Piloto 01 (backend sem availableModelNames) dispara o achado", () => {
+    const r = codes(base({
+      candidateText: "Oi. Qual modelo de caixa de acrílico você precisa? Temos opções prontas (tampa de encaixe, tampa com dobradiça, gaveta, monobloco) ou você quer sob medida?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: null,
+    }));
+    expect(r).toContain("MODELO_NAO_AUTORIZADO_MENCIONADO");
+  });
+
+  test("ASK_MODEL com availableModelNames vazio (catálogo real sem opção confiável) + resposta citando opções concretas dispara o achado", () => {
+    const r = codes(base({
+      candidateText: "Temos tampa de encaixe, gaveta e monobloco — qual prefere?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: [],
+    }));
+    expect(r).toContain("MODELO_NAO_AUTORIZADO_MENCIONADO");
+  });
+
+  test("ASK_MODEL com availableModelNames real e não vazio, citando exatamente essas opções, NUNCA dispara o achado", () => {
+    const r = codes(base({
+      candidateText: "Temos Caixa com tampa de correr e Caixa monobloco — qual você prefere?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: ["Caixa com tampa de correr", "Caixa monobloco"],
+    }));
+    expect(r).not.toContain("MODELO_NAO_AUTORIZADO_MENCIONADO");
+  });
+
+  test("ASK_MODEL sem availableModelNames, mas pergunta aberta (sem enumerar nada) NUNCA dispara o achado — é exatamente o comportamento correto quando não há dado real", () => {
+    const r = codes(base({
+      candidateText: "Qual modelo de caixa você está procurando?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: null,
+    }));
+    expect(r).not.toContain("MODELO_NAO_AUTORIZADO_MENCIONADO");
+  });
+
+  test("ASK_MODEL agora tem palavras-chave registradas (achado real: faltava, por isso a checagem #5 nunca rodava para esta ação)", () => {
+    const r = codes(base({
+      candidateText: "Qual o seu nome?", // pergunta sem nenhuma relação com modelo
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: ["Caixa simples"],
+    }));
+    expect(r).toContain("PERGUNTA_SEM_FINALIDADE_COMERCIAL");
+  });
+});
+
+// FASE 3.6H.2 — seção 1/2 do pedido do usuário: apresentar um conjunto de
+// opções reais para UMA única decisão (o modelo) não deve ser confundido
+// com "múltiplas perguntas" — só a combinação de DUAS decisões
+// independentes na mesma mensagem é que deveria (no futuro, com um
+// detector dedicado — hoje o avaliador só conta "?", documentado como
+// limitação; aqui provamos que uma única pergunta com opções reais, sem
+// um segundo "?", nunca dispara MULTIPLAS_PERGUNTAS).
+describe("Pergunta comercial principal única (apresentando opções reais) — Fase 3.6H.2", () => {
+  test("uma pergunta só, mesmo citando várias opções reais, nunca dispara MULTIPLAS_PERGUNTAS", () => {
+    const r = codes(base({
+      candidateText: "Temos Caixa com tampa de correr, Caixa monobloco e Caixa gaveta — qual te interessa?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: ["Caixa com tampa de correr", "Caixa monobloco", "Caixa gaveta"],
+    }));
+    expect(r).not.toContain("MULTIPLAS_PERGUNTAS");
+  });
+
+  test("duas perguntas independentes na mesma mensagem (modelo + sob medida) continuam disparando MULTIPLAS_PERGUNTAS — nunca relaxado por esta rodada", () => {
+    const r = codes(base({
+      candidateText: "Qual modelo você precisa? Ou prefere sob medida?",
+      backendNextAction: "ASK_MODEL",
+      availableModelNamesProvidedByBackend: ["Caixa simples"],
+    }));
+    expect(r).toContain("MULTIPLAS_PERGUNTAS");
+  });
+});
