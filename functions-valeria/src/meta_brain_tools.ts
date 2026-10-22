@@ -890,6 +890,13 @@ export async function executeAtualizarQualificacao(
           conversationId: context.conversationId,
           atendimentoId: atendimentoIdReal,
           currentMessageText: context.currentMessageText ?? null,
+          // Fase 3.7H, seção 2/3 — liga este registro ao TURNO que o
+          // produziu, mesmo id gravado em OutboundReplyRequest.executionId
+          // → mensagem persistida (meta_identity_bridge.ts). Permite à
+          // Central de Inteligência mostrar "estas divergências vieram do
+          // mesmo turno desta resposta", sem depender de proximidade de
+          // horário (frágil sob concorrência).
+          executionId: context.executionId ?? null,
           fieldGuardReport,
           createdAt: Date.now(),
         });

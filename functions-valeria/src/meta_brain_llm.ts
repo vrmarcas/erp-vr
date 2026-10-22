@@ -359,6 +359,10 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     // tentativa de sobrescrever um campo já confirmado tem evidência
     // nesta mensagem.
     executionContext.currentMessageText = evt.message.text ?? null;
+    // Fase 3.7H, seção 2 — um id por TURNO (nunca por mensagem/evento),
+    // usado para ligar a resposta persistida aos registros de
+    // observabilidade deste mesmo turno (valeria_briefing_patch_log).
+    executionContext.executionId = `turn_${crypto.randomUUID()}`;
     const history = this.historyLoader
       ? await this.historyLoader(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)
       : historyToLlmMessages(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit));
@@ -605,6 +609,14 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       text,
       replyToMessageId: evt.message.externalMessageId,
       idempotencyKey: `meta_brain_reply_${crypto.createHash("sha256").update(evt.message.externalMessageId).digest("hex").slice(0, 32)}`,
+      // Fase 3.7H, seção 2 — rastreabilidade: versão do prompt/modelo que
+      // gerou ESTA resposta específica, e o id do turno que a produziu
+      // (liga esta mensagem aos registros de `valeria_briefing_patch_log`
+      // do mesmo turno). Nunca reconstruído depois — sempre o estado real
+      // no momento da geração.
+      promptVersion: PROMPT_VERSION,
+      model: this.model,
+      executionId: executionContext.executionId ?? null,
     };
 
     return { reply, trace: { ...baseTrace(), stopReason: "FINAL_TEXT", finalText: text, lockStillOwnedAtEnd: true } };

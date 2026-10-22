@@ -671,6 +671,10 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 .cia-feedback-label{font-size:9.5px;text-transform:uppercase;color:var(--muted);margin-top:5px}
 .cia-patchlog-card{border:1px dashed #D97706;border-radius:9px;padding:8px;margin-bottom:8px;font-size:11px;background:#FFFBEB}
 .cia-patchlog-row{margin-top:3px}
+.cia-msg-meta-ia{align-self:flex-end;font-size:9.5px;color:var(--muted);margin-top:-6px}
+.cia-avaliado-count{font-weight:700;opacity:.75}
+.cia-sync-ok{color:#166534}
+.cia-sync-falha{color:#92400E;font-weight:700}
 @media (max-width:1024px){
   .atd-wrap{grid-template-columns:260px 1fr;height:calc(100vh - 110px)}
   .atd-col-painel{position:fixed;inset:0;left:auto;width:320px;max-width:88vw;z-index:400;display:none;box-shadow:-8px 0 24px rgba(0,0,0,.15)}
@@ -38596,6 +38600,9 @@ function ciaEsc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ 
 
 var CIA_ATD_UNSUB = null;
 var CIA_ATD_CACHE = [];
+var CIA_BRIEFING_UNSUB = null;
+var CIA_BRIEFING_CACHE = null;
+var CIA_SELECTED_FEEDBACK_IDS = {};
 
 function ciaInit(){
   var body = document.getElementById('ciaListaBody');
@@ -38654,6 +38661,7 @@ function ciaRenderLista(){
 
 function ciaSelecionar(id){
   CIA_SELECTED_ID = id;
+  CIA_SELECTED_FEEDBACK_IDS = {};
   ciaRenderLista();
   var empty = document.getElementById('ciaThreadEmpty'); if(empty) empty.style.display = 'none';
   var active = document.getElementById('ciaThreadActive'); if(active) active.style.display = 'flex';
@@ -38662,6 +38670,20 @@ function ciaSelecionar(id){
   ciaMsgListenerInit(id);
   ciaFeedbackListenerInit(id);
   ciaPatchLogListenerInit(id);
+  ciaBriefingListenerInit(id);
+}
+
+// Fase 3.7H, seção 7 — "exibir estado de sincronização do briefing".
+// Mesmo doc que a aba Atendimentos já lê (valeria_briefings/{id}) —
+// nunca uma segunda fonte de verdade, só reaproveitado aqui.
+function ciaBriefingListenerInit(atendimentoId){
+  if(CIA_BRIEFING_UNSUB){ CIA_BRIEFING_UNSUB(); CIA_BRIEFING_UNSUB=null; }
+  CIA_BRIEFING_CACHE = null;
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_BRIEFING_UNSUB = _db.collection('valeria_briefings').doc(atendimentoId).onSnapshot(function(doc){
+    CIA_BRIEFING_CACHE = doc.exists ? doc.data() : null;
+    ciaRenderPainel();
+  }, function(e){ console.warn('[CentralInteligencia] briefing indisponível:', e&&e.code); CIA_BRIEFING_CACHE=null; });
 }
 
 function ciaMsgListenerInit(atendimentoId){
@@ -38703,11 +38725,26 @@ function ciaRenderMsgs(){
     var hora = m.createdAt ? new Date(m.createdAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '';
     var corpo = '<div class="atd-msg '+cls+'">'+ciaEsc(m.text||'')+'<div class="atd-msg-meta">'+ciaEsc(m.actorName||m.actorType||'')+' · '+hora+'</div></div>';
     if(m.actorType!=='valeria' || !m.id) return corpo;
-    var avaliacoes = ciaFeedbackDe(m.id);
-    var badge = avaliacoes.length
-      ? ('<div class="cia-avaliado cia-avaliado-'+(avaliacoes[0].resultado==='adequada'?'ok':'warn')+'">'+(avaliacoes[0].resultado==='adequada'?'✅ Avaliada: adequada':'⚠️ Avaliada: precisa melhorar')+' — '+ciaEsc(avaliacoes[0].autorNome||'')+'</div>')
-      : '';
+    // Fase 3.7H, seção 7 — versão/modelo e "simulado" quando conhecidos
+    // (mensagens legadas sem esses campos nunca mostram um valor inventado).
+    var metaInfo = [];
+    if(m.model) metaInfo.push('🧠 '+ciaEsc(m.model));
+    if(m.promptVersion) metaInfo.push('prompt '+ciaEsc(m.promptVersion));
+    metaInfo.push(m.entregaReal===true ? '📡 entrega real' : '🧪 simulado');
+    var metaLinha = '<div class="cia-msg-meta-ia">'+metaInfo.join(' · ')+'</div>';
+
+    var avaliacoes = ciaFeedbackDe(m.id); // já ordenadas por dataAvaliacao desc (mais recente primeiro).
+    var badge = '';
+    if(avaliacoes.length){
+      var maisRecente = avaliacoes[0];
+      badge = '<div class="cia-avaliado cia-avaliado-'+(maisRecente.resultado==='adequada'?'ok':'warn')+'">'
+        + (maisRecente.resultado==='adequada'?'✅ Mais recente: adequada':'⚠️ Mais recente: precisa melhorar')
+        + ' — '+ciaEsc(maisRecente.autorNome||'')
+        + (avaliacoes.length>1 ? ' <span class="cia-avaliado-count">(+'+(avaliacoes.length-1)+' anterior'+(avaliacoes.length>2?'es':'')+')</span>' : '')
+        + '</div>';
+    }
     return corpo
+      + metaLinha
       + '<div class="cia-avaliar-row">'
       +   '<button class="cia-btn-avaliar" onclick="ciaAbrirForm(\''+m.id+'\')">📝 Avaliar resposta</button>'
       +   badge
@@ -38765,22 +38802,57 @@ function ciaSalvar(mensagemId){
   }).finally(function(){ CIA_BUSY = false; });
 }
 
+/** Fase 3.7H, seção 7 — rótulo curto do syncStatus do briefing (valeria_briefings/{id}, mesmo doc que a aba Atendimentos já lê). */
+function ciaSyncStatusLabel(){
+  if(!CIA_BRIEFING_CACHE) return { texto: 'Sem briefing técnico registrado nesta conversa.', cls: '' };
+  var s = CIA_BRIEFING_CACHE.syncStatus;
+  if(s==='falha') return { texto: '⚠️ Painel pode estar desatualizado (' + ciaEsc(CIA_BRIEFING_CACHE.syncErro||'falha não detalhada') + ')', cls: 'cia-sync-falha' };
+  if(s==='ok') return { texto: '✅ Briefing sincronizado', cls: 'cia-sync-ok' };
+  return { texto: 'Estado de sincronização desconhecido.', cls: '' };
+}
+
+function ciaToggleSelecao(feedbackId, checked){
+  if(checked) CIA_SELECTED_FEEDBACK_IDS[feedbackId] = true;
+  else delete CIA_SELECTED_FEEDBACK_IDS[feedbackId];
+  var btn = document.getElementById('ciaBtnExportar');
+  if(btn) btn.disabled = Object.keys(CIA_SELECTED_FEEDBACK_IDS).length===0;
+}
+
 function ciaRenderPainel(){
   var el = document.getElementById('ciaColPainel'); if(!el) return;
   var html = '';
+
+  // ── Estado de sincronização do briefing (seção 7) ───────────────────────
+  var sync = ciaSyncStatusLabel();
+  html += '<div class="atd-painel-sec"><h4>Estado do briefing</h4><div class="'+sync.cls+'" style="font-size:11.5px">'+sync.texto+'</div></div>';
+
+  // ── Avaliações registradas (histórico + seleção p/ exportação) ──────────
   html += '<div class="atd-painel-sec"><h4>Avaliações registradas</h4>';
   if(!CIA_FEEDBACK_CACHE.length){
     html += '<div style="font-size:11.5px;color:var(--muted)">Nenhuma avaliação ainda.</div>';
   } else {
+    // Agrupa por mensagemId pra saber qual é "a mais recente" de cada mensagem.
+    var maisRecentePorMsg = {};
+    CIA_FEEDBACK_CACHE.forEach(function(f){
+      if(!maisRecentePorMsg[f.mensagemId] || (f.dataAvaliacao||0) > (maisRecentePorMsg[f.mensagemId].dataAvaliacao||0)) maisRecentePorMsg[f.mensagemId] = f;
+    });
     html += CIA_FEEDBACK_CACHE.map(function(f){
       var hora = f.dataAvaliacao ? new Date(f.dataAvaliacao).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+      var ehMaisRecente = maisRecentePorMsg[f.mensagemId]===f;
+      var marcado = CIA_SELECTED_FEEDBACK_IDS[f.id] ? ' checked' : '';
       return '<div class="cia-feedback-card cia-feedback-'+(f.resultado==='adequada'?'ok':'warn')+'">'
-        + '<div style="font-weight:800">'+(f.resultado==='adequada'?'✅ Adequada':'⚠️ Precisa melhorar')+'</div>'
-        + (f.motivo ? ('<div class="cia-feedback-label">Motivo</div><div>'+ciaEsc(f.motivo)+'</div>') : '')
-        + (f.respostaSugerida ? ('<div class="cia-feedback-label">Resposta sugerida</div><div>'+ciaEsc(f.respostaSugerida)+'</div>') : '')
-        + '<div style="font-size:10px;color:var(--muted);margin-top:5px">'+ciaEsc(f.autorNome||'')+' · '+hora+'</div>'
-        + '</div>';
+        + '<div style="display:flex;align-items:flex-start;gap:7px">'
+        +   '<input type="checkbox" onclick="ciaToggleSelecao(\''+f.id+'\', this.checked)"'+marcado+' style="margin-top:2px">'
+        +   '<div style="flex:1">'
+        +     '<div style="font-weight:800">'+(f.resultado==='adequada'?'✅ Adequada':'⚠️ Precisa melhorar')+(ehMaisRecente?' <span class="cia-avaliado-count">· mais recente</span>':'')+'</div>'
+        +     (f.motivo ? ('<div class="cia-feedback-label">Motivo</div><div>'+ciaEsc(f.motivo)+'</div>') : '')
+        +     (f.respostaSugerida ? ('<div class="cia-feedback-label">Resposta sugerida</div><div>'+ciaEsc(f.respostaSugerida)+'</div>') : '')
+        +     (f.versaoInstrucao ? ('<div class="cia-feedback-label">Versão</div><div>'+ciaEsc(f.versaoInstrucao)+'</div>') : '')
+        +     '<div style="font-size:10px;color:var(--muted);margin-top:5px">'+ciaEsc(f.autorNome||'')+' · '+hora+'</div>'
+        +   '</div>'
+        + '</div></div>';
     }).join('');
+    html += '<button id="ciaBtnExportar" onclick="ciaExportarSelecionadas()" disabled style="width:100%;margin-top:4px;padding:8px 0;border-radius:8px;border:none;background:var(--brand-mid);color:#fff;font-weight:700;font-size:11.5px;cursor:pointer">⬇️ Exportar selecionadas</button>';
   }
   html += '</div>';
 
@@ -38799,6 +38871,53 @@ function ciaRenderPainel(){
   }
   html += '</div>';
   el.innerHTML = html;
+}
+
+/**
+ * Fase 3.7H, seção 6 — exportação administrativa local das avaliações
+ * selecionadas, em formato estruturado adequado à criação de testes de
+ * regressão. NUNCA atualiza prompt/código sozinha — só gera um arquivo
+ * JSON para download manual. Nunca inclui chave/token; evita dado
+ * pessoal desnecessário (nunca telefone/e-mail do contato — só o nome
+ * já sintético da conversa de homologação).
+ */
+function ciaExportarSelecionadas(){
+  var ids = Object.keys(CIA_SELECTED_FEEDBACK_IDS);
+  if(!ids.length) return;
+  var atd = CIA_ATD_CACHE.find(function(a){ return a.id===CIA_SELECTED_ID; });
+  var registros = CIA_FEEDBACK_CACHE.filter(function(f){ return ids.indexOf(f.id)>=0; }).map(function(f){
+    // Mensagem do cliente imediatamente anterior à resposta avaliada — contexto mínimo p/ reproduzir o cenário num teste.
+    var idxValeria = CIA_MSGS_CACHE.findIndex(function(m){ return m.id===f.mensagemId; });
+    var mensagemCliente = null;
+    for(var i=idxValeria-1;i>=0;i--){ if(CIA_MSGS_CACHE[i].actorType==='customer'){ mensagemCliente = CIA_MSGS_CACHE[i].text||null; break; } }
+    return {
+      identificadores: { atendimentoId: f.atendimentoId, mensagemId: f.mensagemId, feedbackId: f.id },
+      contextoConversa: { nomeClienteSintetico: (atd && atd.nome) || null, categoriaComercial: null },
+      mensagemCliente: mensagemCliente,
+      respostaOriginalValeria: f.mensagemTextoSnapshot || null,
+      respostaSugerida: f.respostaSugerida || null,
+      motivo: f.motivo || null,
+      resultado: f.resultado,
+      versaoPrompt: f.versaoInstrucao || null,
+      dataAvaliacao: f.dataAvaliacao || null,
+    };
+  });
+  var payload = {
+    exportadoEm: new Date().toISOString(),
+    origem: 'Central de Inteligência — Fase 3.7H',
+    aviso: 'Esta exportação nunca atualiza prompts/código automaticamente — uso exclusivo para compor testes de regressão manuais.',
+    registros: registros,
+  };
+  var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = 'cia_avaliacoes_export_' + Date.now() + '.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(registros.length+' avaliação(ões) exportada(s).','ok');
 }
 
 document.addEventListener('DOMContentLoaded', function() {

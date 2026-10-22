@@ -37,6 +37,19 @@ export interface OutboundReplyRequest {
   text: string;
   replyToMessageId: string | null;
   idempotencyKey: string;
+  /**
+   * Fase 3.7H, seção 2 — metadados de rastreabilidade, SEMPRE resolvidos
+   * pelo backend no momento em que a resposta foi gerada (nunca
+   * reconstruídos depois, nunca inventados para mensagens antigas que
+   * não os carregavam). `null`/ausente quando o cérebro que gerou esta
+   * resposta não os define (ex.: `NoOpBrain`, que nunca chega a montar
+   * um `reply`) — tratado sempre como "versão desconhecida", nunca um
+   * valor presumido.
+   */
+  promptVersion?: string | null;
+  model?: string | null;
+  /** Identificador único deste TURNO (não da mensagem) — correlaciona a resposta com seus registros de `valeria_briefing_patch_log` (mesmas chamadas de ferramenta que geraram esta resposta). */
+  executionId?: string | null;
 }
 
 export interface ValeriaBrain {

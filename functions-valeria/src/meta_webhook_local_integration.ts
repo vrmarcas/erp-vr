@@ -450,6 +450,12 @@ async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhoo
     text: reply.text,
     origem: "valeria",
     deliveryStatus: "pending",
+    // Fase 3.7H, seção 2 — rastreabilidade: os mesmos metadados que o
+    // cérebro já anexou ao `reply` (nunca reconstruídos aqui).
+    promptVersion: reply.promptVersion ?? null,
+    model: reply.model ?? null,
+    executionId: reply.executionId ?? null,
+    entregaReal: false, // este webhook local nunca chama a Graph API real.
   });
   // Fase 3.7E, seção 4: a janela entre o `authorizeAutomaticSend` que o
   // cérebro já rodou (internamente, antes de montar `reply`) e este

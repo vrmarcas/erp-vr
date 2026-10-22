@@ -507,6 +507,28 @@ export interface RealAtendimentoOutboundMessage {
    * assíncrona (nenhum caso real hoje).
    */
   deliveryStatus?: "pending" | "sent" | "failed";
+  /**
+   * Fase 3.7H, seção 2 — metadados de rastreabilidade, só preenchidos
+   * quando o chamador os tem (sempre o caso para `origem:"valeria"`
+   * gerada por `ValeriaLlmBrain`; nunca inventados para outros
+   * chamadores — `undefined` fica `null` no documento, "versão
+   * desconhecida", nunca um valor presumido).
+   */
+  promptVersion?: string | null;
+  model?: string | null;
+  executionId?: string | null;
+  /**
+   * Fase 3.7H, seção 2 — default `false` (nunca omitido no documento
+   * gravado) — todo chamador real hoje é deste pipeline local, que nunca
+   * chama a Graph API. Gravado explicitamente no documento (em vez de só
+   * documentado em comentário) para a Central de Inteligência e
+   * qualquer consulta futura distinguirem, sem ambiguidade, uma mensagem
+   * "sent" simulada de uma efetivamente entregue a um WhatsApp real.
+   * Existe como parâmetro (em vez de uma constante fixa) só para o dia
+   * em que um canal com entrega real existir — nunca uma suposição
+   * otimista até lá.
+   */
+  entregaReal?: boolean;
 }
 
 /** Espelha `persistOutboundHomolog`, mas na coleção REAL — `actorType` reflete a origem real (nunca "customer"), nunca sobrescreve mensagens anteriores. Idempotente pelo doc id (`pending_${idempotencyKey}`) — uma segunda chamada com a MESMA `idempotencyKey` nunca cria um segundo documento (escreve com `merge` no mesmo doc). Devolve o id do documento para uma eventual confirmação tardia do provedor via `markOutboundMessageDeliveryStatus`. */
@@ -528,6 +550,10 @@ export async function recordOutboundMessageOnRealAtendimento(atendimentoId: stri
       deliveryStatus: msg.deliveryStatus ?? "pending",
       provider: "meta",
       createdAt: Date.now(),
+      promptVersion: msg.promptVersion ?? null,
+      model: msg.model ?? null,
+      executionId: msg.executionId ?? null,
+      entregaReal: msg.entregaReal ?? false,
     },
     { merge: true }
   );

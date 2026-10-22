@@ -110,6 +110,18 @@ export interface TrustedExecutionContext {
    * como "evidência presumida" (fail-closed: protege o campo confirmado).
    */
   currentMessageText?: string | null;
+  /**
+   * Fase 3.7H, seção 2 — identificador único deste TURNO (nunca da
+   * mensagem, nunca do evento inbound), gerado UMA vez por
+   * `meta_brain_llm.ts::runTurn` e repassado tanto para o
+   * `OutboundReplyRequest` (mensagem persistida) quanto para qualquer
+   * registro de observabilidade deste turno (`valeria_briefing_patch_log`)
+   * — é o que permite ligar "esta resposta da Valéria" às ferramentas que
+   * a geraram, sem depender de proximidade de horário. Opcional de
+   * propósito — `undefined`/`null` em qualquer contexto construído antes
+   * desta fase ou fora do fluxo real do turno.
+   */
+  executionId?: string | null;
 }
 
 /** Mesma fórmula de `meta_conversation_adapter.ts::conversaDocId` — nunca duplicar a lógica, só reexportar o formato por um nome mais explícito neste módulo de segurança. */
