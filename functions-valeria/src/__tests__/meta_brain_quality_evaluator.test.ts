@@ -274,10 +274,10 @@ describe("17. Modalidade de decoração/acabamento inventada — Fase 3.6K", () 
     expect(r).not.toContain("MODALIDADE_DECORACAO_NAO_AUTORIZADA");
   });
 
-  test("resposta de handoff (REQUEST_CUSTOM_QUOTE_REVIEW) que nunca menciona decoração — nunca dispara", () => {
+  test("resposta de handoff (CUSTOM_QUOTE_DRAFT_PENDING_REVIEW) que nunca menciona decoração — nunca dispara", () => {
     const r = codes(base({
       candidateText: "Perfeito, Fernanda — já tenho tudo. Vou encaminhar para nossa equipe confirmar o orçamento.",
-      backendNextAction: "REQUEST_CUSTOM_QUOTE_REVIEW",
+      backendNextAction: "CUSTOM_QUOTE_DRAFT_PENDING_REVIEW",
     }));
     expect(r).not.toContain("MODALIDADE_DECORACAO_NAO_AUTORIZADA");
   });

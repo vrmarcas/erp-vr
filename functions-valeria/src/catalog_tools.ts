@@ -347,6 +347,13 @@ export const valeriaUpdateCatalogQualification = RUN_OPTS.https.onRequest(async 
       unsupportedHandoffRequested: false,
       customQuoteDraftCreated: false,
       customQuoteHandoffRequested: false,
+      // FASE 3.6L (functions-valeria/qualification_engine.ts) — campo novo
+      // do tipo compartilhado, só para compatibilidade estrutural. Este
+      // pipeline legado (V1/V2 Chatvolt, produção, nunca modificado em
+      // comportamento) nunca integrou prepareCustomQuote/meta_custom_quote_orchestrator
+      // — sempre false aqui, mesma disciplina já usada para
+      // customQuoteDraftCreated/customQuoteHandoffRequested acima.
+      customQuoteSpecChangedAfterReview: false,
     };
 
     // ── Transição determinística 1: catálogo completo → cria rascunho Vitre

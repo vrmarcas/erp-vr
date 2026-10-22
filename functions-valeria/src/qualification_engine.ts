@@ -66,15 +66,44 @@ export type NextAction =
    * (genérico, sem dizer "pronto, nada mais a perguntar") — o mesmo
    * vácuo de orientação que, no Piloto 03, levou o LLM a inventar uma
    * pergunta sobre decoração (gravação/impressão/vinil — nenhuma delas
-   * pedida pelo backend) só para preencher o silêncio. Equivalente, para
-   * o fluxo PERSONALIZADO, de `REQUEST_QUOTE_REVIEW` (que já existe para
-   * o fluxo de catálogo) — backend JÁ acionou a revisão humana (ou já
-   * tem rascunho pronto) nesta chamada OU numa anterior
-   * (`draftAtualizado.promovido`), o LLM só avisa, NUNCA repete o
-   * briefing inteiro, NUNCA pergunta mais nada (nem decoração, nem
-   * confirmação de dados já confirmados).
+   * pedida pelo backend) só para preencher o silêncio.
+   *
+   * FASE 3.6L — ACHADO REAL (auditoria do critério de encerramento,
+   * seção 3 do pedido): o único valor `REQUEST_CUSTOM_QUOTE_REVIEW` da
+   * Fase 3.6K misturava 3 estados comerciais DIFERENTES sob o mesmo
+   * nome — "pré-orçamento com preço real já calculado" e "sem receita,
+   * só revisão humana, nenhum preço" exigem frases diferentes da
+   * Valéria (a primeira nunca pode ser confundida com "orçamento
+   * fechado"; a segunda nunca pode insinuar que um valor existe). Split
+   * em 3 valores — nenhum deles jamais comunica um preço ao cliente
+   * (ver `meta_custom_quote_orchestrator.ts` — preço nunca sai desse
+   * módulo como número, só como resultado estruturado):
    */
-  | "REQUEST_CUSTOM_QUOTE_REVIEW"
+  // backend JÁ calculou um preço real (motor existente, nunca
+  // reimplementado) e JÁ criou o rascunho de orçamento
+  // (`erp_vr/orcamentos`, status "pre_orc_valeria") — aguardando um
+  // funcionário revisar/aprovar. A Valéria NUNCA informa o valor, só que
+  // a equipe vai confirmar os detalhes.
+  | "CUSTOM_QUOTE_DRAFT_PENDING_REVIEW"
+  // backend NÃO conseguiu calcular automaticamente (troféu — nunca
+  // calcula; sem receita canônica; item fora do que o motor cobre;
+  // config financeira indisponível) — acionou revisão humana SEM
+  // nenhum preço/rascunho. A Valéria nunca sugere que um valor existe.
+  | "CUSTOM_QUOTE_HUMAN_REVIEW_REQUIRED"
+  // FASE 3.6L — estado F do pedido: depois que
+  // CUSTOM_QUOTE_DRAFT_PENDING_REVIEW ou CUSTOM_QUOTE_HUMAN_REVIEW_REQUIRED
+  // já tinham sido acionados (`draftAtualizado.promovido===true`), o
+  // cliente alterou uma especificação que participa do
+  // `technicalBriefingFingerprint` (dimensão/material/espessura/
+  // quantidade/adesivo/solicitação não suportada) — nunca basta
+  // reafirmar o estado antigo (proposta ficaria desatualizada,
+  // silenciosamente). O backend aciona uma NOVA revisão humana (motivo
+  // distinto, nunca deduplicado com a anterior) mas NUNCA recria o
+  // orçamento automaticamente (evitaria duplicar `erp_vr/orcamentos` —
+  // decisão deliberada: recálculo fica para o funcionário, não para a
+  // Valéria). A Valéria avisa que, por causa da mudança, a equipe vai
+  // conferir de novo — nunca reafirma os dados antigos como válidos.
+  | "CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW"
   | "REQUEST_QUOTE_REVIEW" // backend JÁ criou o rascunho e JÁ acionou o handoff — LLM só avisa o cliente
   /**
    * Fase E.2.27 — dados comerciais completos (produto+tamanho+quantidade),
@@ -175,14 +204,16 @@ export interface NextActionContext {
    */
   availableModelNames?: string[] | null;
   /**
-   * FASE 3.6K — achado real (Piloto 03): true quando o backend JÁ
-   * acionou a revisão humana (ou já tem rascunho pronto) para o fluxo
-   * PERSONALIZADO — nesta mesma chamada (`prepareCustomQuote`) OU numa
-   * anterior (`draftAtualizado.promovido`). Só relevante quando
-   * `technicalNextField` é null (nenhum campo pendente) — nunca
-   * sobrepõe uma pergunta técnica ainda pendente.
+   * FASE 3.6L — substitui o antigo `customQuoteReadyForHandoff` booleano
+   * (Fase 3.6K) por um estado explícito de 3 valores — ver os 3 novos
+   * `NextAction` (`CUSTOM_QUOTE_*`) e seus comentários para a distinção
+   * comercial exata. Calculado pelo chamador (meta_brain_tools.ts) a
+   * partir de `QualificationPersistence.customQuoteDraftCreated` /
+   * `customQuoteHandoffRequested` / `customQuoteSpecChangedAfterReview`.
+   * Só relevante quando `technicalNextField` é null (nenhum campo
+   * pendente) — nunca sobrepõe uma pergunta técnica ainda pendente.
    */
-  customQuoteReadyForHandoff?: boolean;
+  customQuoteState?: "DRAFT_PENDING_REVIEW" | "HUMAN_REVIEW_REQUIRED" | "SPEC_CHANGED_AFTER_REVIEW" | null;
 }
 
 /**
@@ -270,13 +301,22 @@ export function computeNextAction(
         const mapped = mapTechnicalFieldToNextAction(context.technicalNextField, context.technicalCategory ?? "caixa");
         return { nextAction: mapped.nextAction, questionContext: { ...mapped.questionContext, groupName: context.groupName ?? null } };
       }
-      // FASE 3.6K — achado real (Piloto 03): nenhum campo técnico pendente
-      // E o backend já acionou a revisão humana/rascunho (nesta chamada ou
-      // numa anterior) — nunca mais CONTINUE_CUSTOM_TECHNICAL_BRIEFING
-      // genérico aqui, que deixava o LLM sem nada concreto pra dizer (e
-      // ele preenchia o vácuo inventando uma pergunta sobre decoração).
-      if (context.customQuoteReadyForHandoff) {
-        return { nextAction: "REQUEST_CUSTOM_QUOTE_REVIEW", questionContext: { groupName: context.groupName ?? null } };
+      // FASE 3.6K/3.6L — nenhum campo técnico pendente E o backend já
+      // acionou alguma ação comercial real (rascunho, revisão humana, ou
+      // revisão por mudança de especificação) — nunca mais
+      // CONTINUE_CUSTOM_TECHNICAL_BRIEFING genérico aqui, que deixava o
+      // LLM sem nada concreto pra dizer (e ele preenchia o vácuo
+      // inventando uma pergunta sobre decoração). Os 3 valores nunca se
+      // sobrepõem — cada um corresponde a exatamente 1 valor de
+      // `customQuoteState` (ver NextActionContext).
+      if (context.customQuoteState === "SPEC_CHANGED_AFTER_REVIEW") {
+        return { nextAction: "CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW", questionContext: { groupName: context.groupName ?? null } };
+      }
+      if (context.customQuoteState === "DRAFT_PENDING_REVIEW") {
+        return { nextAction: "CUSTOM_QUOTE_DRAFT_PENDING_REVIEW", questionContext: { groupName: context.groupName ?? null } };
+      }
+      if (context.customQuoteState === "HUMAN_REVIEW_REQUIRED") {
+        return { nextAction: "CUSTOM_QUOTE_HUMAN_REVIEW_REQUIRED", questionContext: { groupName: context.groupName ?? null } };
       }
       return {
         nextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING",
@@ -356,6 +396,19 @@ export interface QualificationPersistence {
   customQuoteDraftCreated: boolean;
   /** Fase 3.6D — true quando esta chamada decidiu que o personalizado precisa de validação humana (troféu sempre; caixa/placa sem elegibilidade automática) e acionou o handoff — nunca cria orçamento nesse caso. */
   customQuoteHandoffRequested: boolean;
+  /**
+   * FASE 3.6L — estado F do pedido: true quando esta chamada detectou
+   * que o briefing personalizado mudou (fingerprint divergente —
+   * dimensão/material/espessura/quantidade/adesivo/solicitação não
+   * suportada) DEPOIS que um rascunho/revisão já tinha sido acionado
+   * numa chamada anterior (`draftAtualizado.promovido` já era true ao
+   * entrar nesta chamada) — e acionou uma NOVA revisão humana por causa
+   * disso (motivo distinto, nunca a mesma revisão de antes). Nunca true
+   * junto com `customQuoteDraftCreated` nesta mesma chamada (não cria um
+   * segundo rascunho/orçamento automaticamente — decisão deliberada,
+   * ver comentário em `NextAction.CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW`).
+   */
+  customQuoteSpecChangedAfterReview: boolean;
 }
 
 export interface QualificationEngineOutput {

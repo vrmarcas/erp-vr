@@ -55,7 +55,9 @@ const NEXT_ACTION_RATIONALE: Record<string, string> = {
   REQUEST_PRODUCT_MAPPING_REVIEW: "Modelo comercial reconhecido, mas sem productId mapeado — backend já acionou revisão humana.",
   ESCALATE_UNSUPPORTED: "Categoria fora de qualquer catálogo ativo — backend decidiu escalar.",
   CONTINUE_CUSTOM_TECHNICAL_BRIEFING: "Backend seedou o briefing personalizado, mas sem um próximo campo específico calculado ainda.",
-  REQUEST_CUSTOM_QUOTE_REVIEW: "Backend confirmou que o briefing personalizado está completo e já acionou a revisão humana (ou já tem rascunho pronto) — nunca repetir o briefing nem perguntar mais nada.",
+  CUSTOM_QUOTE_DRAFT_PENDING_REVIEW: "Backend calculou um preço real e já criou o rascunho de orçamento (erp_vr/orcamentos, pendente de revisão) — nunca informar o valor ao cliente, nunca repetir o briefing.",
+  CUSTOM_QUOTE_HUMAN_REVIEW_REQUIRED: "Backend não conseguiu calcular automaticamente (sem receita canônica/troféu/item não suportado) e acionou revisão humana sem nenhum preço — nunca insinuar que existe um valor.",
+  CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW: "Cliente alterou uma especificação depois que um rascunho/revisão já existia — backend acionou uma NOVA revisão (nunca recriou o orçamento) — avisar que a equipe vai conferir de novo, nunca reafirmar os dados antigos.",
   CONFIRM_CATALOG_OPTION: "Backend sugeriu uma opção de catálogo e aguarda confirmação do cliente.",
 };
 

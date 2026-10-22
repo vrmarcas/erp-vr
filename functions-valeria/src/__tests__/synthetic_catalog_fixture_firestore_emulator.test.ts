@@ -27,9 +27,9 @@ describe("buildSyntheticCaixaCatalogConfig — conformidade com o schema real (n
     expect(issues).toEqual([]);
   });
 
-  test("usa a categoria REAL 'caixa' — nunca uma categoria inventada", () => {
+  test("usa a categoria REAL 'caixas' — nunca uma categoria inventada", () => {
     expect(buildSyntheticCaixaCatalogConfig().categoria).toBe(SYNTHETIC_CATEGORIA);
-    expect(SYNTHETIC_CATEGORIA).toBe("caixa");
+    expect(SYNTHETIC_CATEGORIA).toBe("caixas");
   });
 
   test("todo nome de grupo/produto carrega o marcador [TESTE] — nunca parecido com produto real", () => {

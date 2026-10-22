@@ -7,11 +7,19 @@
  * disponíveis no Firestore Emulator — achado da Fase 3.6H.2/3.6H.3).
  *
  * REGRAS (seção 1 do pedido, nunca relaxadas):
- *  - Usa a categoria REAL "caixa" (reconhecida pelo motor comercial —
- *    `caixa`/`trofeus`/`placas`, nunca uma categoria inventada que os
+ *  - Usa a categoria REAL "caixas" (reconhecida pelo motor comercial —
+ *    `caixas`/`trofeus`/`placas`, nunca uma categoria inventada que os
  *    validadores rejeitariam) — mas todo NOME e SKU visível carrega o
  *    marcador `[TESTE]`/prefixo `SINT_`, nunca parecido com um produto
  *    real disponível ao cliente.
+ *
+ *  FASE 3.6L — correção (auditoria CATEGORIA_PARA_RECEITA, 2026-10-22):
+ *  esta categoria era "caixa" (singular) até esta fase — mesmo erro que o
+ *  description da Tool `atualizar_qualificacao` tinha (ver
+ *  meta_brain_tools.ts), copiado daqui sem verificar contra o pipeline
+ *  legado. Todos os testes pré-existentes do pipeline V1/V2 (nunca
+ *  alterados) sempre usaram "caixas" (plural) — essa é a convenção real.
+ *  Corrigido para "caixas" nesta fase.
  *  - Respeita EXATAMENTE os schemas reais de `catalog.ts`
  *    (`CatalogConfig`/`CatalogConfigGroup`) e `vitre_produtos` (campos
  *    `sku`/`nome`/`status`/`precoVenda`/`larguraCm`/`alturaCm`) — nunca
@@ -27,8 +35,8 @@ import * as admin from "firebase-admin";
 import { validateCatalogConfig, type CatalogConfig } from "./catalog";
 
 export const SYNTHETIC_MARKER = "[TESTE]";
-/** Categoria REAL reconhecida pelo motor comercial — nunca uma categoria inventada (ver forceCustomForCategory/CATEGORIA_PARA_RECEITA em meta_brain_tools.ts, que só conhecem "caixa"/"trofeus"/"placas"). */
-export const SYNTHETIC_CATEGORIA = "caixa";
+/** Categoria REAL reconhecida pelo motor comercial — nunca uma categoria inventada (ver forceCustomForCategory/CATEGORIA_PARA_RECEITA em meta_brain_tools.ts, que só conhecem "caixas"/"trofeus"/"placas"). */
+export const SYNTHETIC_CATEGORIA = "caixas";
 
 export type SyntheticGuardFailureReason = "EMULATOR_HOST_MISSING" | "HOMOLOG_REAL_REFUSED";
 
@@ -151,7 +159,7 @@ export function buildSyntheticVitreProdutos(): SyntheticVitreProduct[] {
 export type SeedSyntheticCatalogResult = { ok: true } | { ok: false; reason: SyntheticGuardFailureReason | "SCHEMA_INVALID"; message: string };
 
 /**
- * Semeia o catálogo sintético completo (categoria real "caixa",
+ * Semeia o catálogo sintético completo (categoria real "caixas",
  * `valeria_catalogos` + `vitre_produtos`) — SÓ contra o Firestore
  * Emulator (fail-closed, ver `assertEmulatorOnly`). Valida a config com
  * `validateCatalogConfig` (o MESMO validador real) antes de escrever —

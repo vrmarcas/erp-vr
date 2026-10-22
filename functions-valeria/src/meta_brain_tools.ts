@@ -51,7 +51,7 @@ import {
   saveTechnicalBriefing,
   mergeTechnicalBriefing,
 } from "./technical_briefing_store";
-import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
+import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import { loadErpConfig } from "./pricing";
 import type { CategoryQualificationSignals } from "./custom_briefing_patch";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
@@ -629,6 +629,7 @@ export async function executeAtualizarQualificacao(
     unsupportedHandoffRequested: false,
     customQuoteDraftCreated: false,
     customQuoteHandoffRequested: false,
+    customQuoteSpecChangedAfterReview: false,
   };
 
   if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !draftAtualizado.promovido) {
@@ -711,6 +712,19 @@ export async function executeAtualizarQualificacao(
       solicitacoesNaoSuportadasAtuais: atual.solicitacoesNaoSuportadas,
       materialResolution: { materialIdResolvido },
     });
+    // FASE 3.6L — estado F do pedido ("cliente altera uma especificação
+    // depois do orçamento"): fingerprint ANTES de aplicar o patch desta
+    // chamada — comparado com o fingerprint DEPOIS, abaixo, pra detectar
+    // se ESTA chamada mudou algo que importa pro preço (mesmos campos de
+    // `technicalBriefingFingerprint`, já usado por
+    // `action_executor.ts`/`lastEligibleSimulation` pra decidir se uma
+    // simulação ainda é válida — reaproveitado aqui, nunca um conceito
+    // novo). Calculado só com `atual` (como chegou, antes de qualquer
+    // mudança nesta chamada) — nunca inclui o patch desta própria chamada
+    // de criação inicial (isso seria sempre "mudou", mesmo na primeira
+    // vez que o briefing fica completo).
+    const fingerprintAntesDesteTurno = technicalBriefingFingerprint(atual);
+
     const atualizado = mergeTechnicalBriefing(atual, patch);
     await deps.saveTechnicalBriefing(context.conversationId, atualizado);
     persistence.technicalBriefingUpdated = true;
@@ -718,6 +732,14 @@ export async function executeAtualizarQualificacao(
     technicalNextField = gaps.nextField;
     technicalCategoryAtual = gaps.category;
     customBriefingReady = gaps.nextField === null;
+
+    // true só quando ESTA chamada (não uma anterior) alterou um campo que
+    // participa do preço — nunca true na própria chamada que completa o
+    // briefing pela primeira vez teria sentido comparar contra ela mesma,
+    // mas só é CONSULTADO abaixo quando `draftAtualizado.promovido` já era
+    // true ANTES desta chamada (ou seja, só depois que já existia um
+    // rascunho/revisão anterior).
+    const briefingMudouNesteTurno = fingerprintAntesDesteTurno !== technicalBriefingFingerprint(atualizado);
 
     // Fase 3.6D — fecha a lacuna registrada acima: quando o briefing
     // personalizado está completo (nunca antes), prepara o orçamento via
@@ -738,6 +760,32 @@ export async function executeAtualizarQualificacao(
       // NEEDS_MORE_INFO/ENVIRONMENT_BLOCKED/IDENTITY_UNRESOLVED: nunca
       // marca promovido — próxima chamada pode tentar de novo (ex.:
       // ambiente mudou, identidade ficou resolvível).
+    } else if (
+      draftAtualizado.promovido &&
+      briefingMudouNesteTurno &&
+      (draftAtualizado.promovidoParaTipo === "custom_quote_draft" || draftAtualizado.promovidoParaTipo === "custom_trofeu_handoff")
+    ) {
+      // FASE 3.6L — estado F: já havia rascunho/revisão (de uma chamada
+      // anterior) e o cliente ACABOU de mudar algo que afeta o preço.
+      // NUNCA recria o orçamento automaticamente (evita duplicar
+      // `erp_vr/orcamentos` — decisão deliberada, fora do escopo desta
+      // rodada reabrir) — só aciona uma NOVA revisão humana, com
+      // requestId determinístico por fingerprint (nunca o mesmo da
+      // revisão anterior, pra não ser deduplicado silenciosamente; nunca
+      // aleatório, pra uma mesma mudança repetida continuar idempotente).
+      const identity = await deps.resolveHandoffIdentity(context);
+      if (identity.ok) {
+        await deps.requestQuoteReview({
+          conversationId: identity.atendimentoId,
+          organizationId: identity.organizationId,
+          motivo: "CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW",
+          requestId: `meta_brain_custom_spec_changed_${identity.atendimentoId}_${technicalBriefingFingerprint(atualizado)}`,
+        });
+      } else {
+        console.warn(`[meta_brain_tools] revisão por mudança de especificação bloqueada — identidade não resolvida (${identity.reason}).`);
+      }
+      persistence.customQuoteSpecChangedAfterReview = true;
+      persistence.customQuoteHandoffRequested = true;
     } else if (draftAtualizado.promovido && (draftAtualizado.promovidoParaTipo === "custom_quote_draft" || draftAtualizado.promovidoParaTipo === "custom_trofeu_handoff")) {
       if (draftAtualizado.promovidoParaTipo === "custom_quote_draft") persistence.customQuoteDraftCreated = true;
       persistence.customQuoteHandoffRequested = true;
@@ -753,11 +801,20 @@ export async function executeAtualizarQualificacao(
     technicalNextField,
     technicalCategory: technicalCategoryAtual,
     availableModelNames,
-    // FASE 3.6K — achado real (Piloto 03): handoff/rascunho já acionado
+    // FASE 3.6K/3.6L — handoff/rascunho/revisão-por-mudança já acionados
     // (nesta chamada OU numa anterior, via draftAtualizado.promovido) —
     // nunca mais deixa o LLM sem orientação concreta quando não há mais
-    // nenhum campo técnico pendente.
-    customQuoteReadyForHandoff: persistence.customQuoteHandoffRequested || persistence.customQuoteDraftCreated,
+    // nenhum campo técnico pendente. Ordem de precedência importa:
+    // SPEC_CHANGED_AFTER_REVIEW primeiro (é o estado mais recente/urgente
+    // — nunca deixar a Valéria reafirmar um rascunho que acabou de ficar
+    // desatualizado nesta mesma chamada).
+    customQuoteState: persistence.customQuoteSpecChangedAfterReview
+      ? "SPEC_CHANGED_AFTER_REVIEW"
+      : persistence.customQuoteDraftCreated
+      ? "DRAFT_PENDING_REVIEW"
+      : persistence.customQuoteHandoffRequested
+      ? "HUMAN_REVIEW_REQUIRED"
+      : null,
   });
 
   const output = buildQualificationOutput(draftAtualizado, qualification, next, persistence);
@@ -912,7 +969,20 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
         // divergir do schema sem ser bloqueado pelo próprio provedor;
         // só o backend valida. `description` nunca afeta a validação,
         // só reduz a chance do modelo errar o nome do campo de novo.
-        categoria: { type: ["string", "null"], description: 'Nome EXATO do campo: "categoria" (nunca "category") — categoria comercial: "caixa", "trofeus" ou "placas".' },
+        // FASE 3.6L — achado real (auditoria CATEGORIA_PARA_RECEITA):
+        // esta description dizia "caixa" (singular) para a categoria caixa
+        // mas "trofeus"/"placas" (plural) para as outras duas — o Piloto 03
+        // real (OpenAI) seguiu a description e mandou "caixa", que nunca
+        // bate com CATEGORIA_PARA_RECEITA (chave "caixas", plural, mesma
+        // constante usada pelo pipeline legado V1/V2 catalog_tools.ts) nem
+        // com o doc id real em `valeria_catalogos` (confirmado por todos os
+        // testes pré-existentes do pipeline legado, nunca alterados nesta
+        // rodada: catalog.test.ts, catalog_active_gate.test.ts,
+        // qualification_engine.test.ts, product_resolution.test.ts —
+        // sempre "caixas"). Corrigido para "caixas", igual às outras duas —
+        // nenhuma mudança de comportamento do motor, só da instrução que o
+        // LLM recebe.
+        categoria: { type: ["string", "null"], description: 'Nome EXATO do campo: "categoria" (nunca "category") — categoria comercial: "caixas", "trofeus" ou "placas".' },
         explicitSkuOrProductId: { type: ["string", "null"] },
         groupNameOrAlias: { type: ["string", "null"] },
         quantity: { type: ["number", "null"] },
