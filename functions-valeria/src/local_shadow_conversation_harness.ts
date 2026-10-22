@@ -39,7 +39,7 @@ import { evaluateResponseQuality, type QualityFinding } from "./meta_brain_quali
 import type { LlmToolCallingClient, LlmChatRequest, LlmChatResult } from "./llm_tool_calling_client";
 import type { InboundConversationEvent } from "./meta_brain_interface";
 import type { MetaInboundMessage } from "./meta_types";
-import type { BrainLimits } from "./meta_brain_llm";
+import type { BrainLimits, BrainToolExecutor } from "./meta_brain_llm";
 
 function uniqueId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -115,7 +115,23 @@ export interface ConversationRunReport {
  * real).
  */
 export async function runScriptedShadowConversation(
-  deps: { client: LlmToolCallingClient; model: string; limits?: BrainLimits },
+  deps: {
+    client: LlmToolCallingClient;
+    model: string;
+    limits?: BrainLimits;
+    /**
+     * FASE 3.6H.1 — achado real (análise do Piloto 01): omitido (padrão),
+     * preserva 100% o comportamento de antes desta fase — nenhum teste
+     * existente muda (inclui a prova de que esta conversa simulada NUNCA
+     * toca `atendimentos`/`clientes`/etc. reais). Passe explicitamente
+     * `executeToolForRealTestHarness` (local_real_test_harness_tools.ts)
+     * SÓ no harness do PILOTO REAL (`run_real_pilot_cli.ts`) — nunca aqui
+     * por padrão — para que a identificação por nome funcione de verdade
+     * (contra o Firestore Emulator, nunca produção) mantendo todo efeito
+     * comercial simulado.
+     */
+    toolExecutor?: BrainToolExecutor;
+  },
   phoneNumberId: string,
   from: string,
   clientMessages: string[],
@@ -128,7 +144,9 @@ export async function runScriptedShadowConversation(
     const evt = buildTurnEvent(phoneNumberId, from, clientMessages[i], profileName);
     await persistInboundHomolog(evt.message);
 
-    const { shadowResultId, trace } = await runShadowTurn(deps.client, deps.model, evt, deps.limits);
+    const { shadowResultId, trace } = deps.toolExecutor
+      ? await runShadowTurn(deps.client, deps.model, evt, deps.limits, deps.toolExecutor)
+      : await runShadowTurn(deps.client, deps.model, evt, deps.limits);
 
     const candidateText = trace.finalText;
     if (candidateText) {

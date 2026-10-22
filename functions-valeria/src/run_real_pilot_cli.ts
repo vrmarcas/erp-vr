@@ -29,6 +29,7 @@ import * as path from "path";
 import { assertRealCallPreconditions, RECOMMENDED_MODEL } from "./local_shadow_harness";
 import { checkOpenAiModelAvailability } from "./meta_brain_model_availability";
 import { runScriptedShadowConversation } from "./local_shadow_conversation_harness";
+import { executeToolForRealTestHarness } from "./local_real_test_harness_tools";
 import { OpenAiToolCallingClient } from "./llm_provider_openai";
 import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, newCostGuardSessionState, estimateCostUsd } from "./meta_brain_cost_guard";
 import { PILOT_SCENARIOS } from "./meta_brain_pilot_scenarios";
@@ -147,7 +148,11 @@ async function main(): Promise<void> {
 
   const phoneNumberId = "local_harness_phone";
   const from = `pilot_${scenario.id}_${Date.now()}`;
-  const conversa = await runScriptedShadowConversation({ client, model, limits }, phoneNumberId, from, scenario.messages);
+  // FASE 3.6H.1 — achado real do Piloto 01: usa identidade/nome REAIS
+  // (contra o Firestore Emulator, nunca produção — já garantido pela
+  // precondição `requireEmulatorOnly` acima) mantendo todo efeito
+  // comercial simulado — ver local_real_test_harness_tools.ts.
+  const conversa = await runScriptedShadowConversation({ client, model, limits, toolExecutor: executeToolForRealTestHarness }, phoneNumberId, from, scenario.messages);
 
   const record: ScenarioRunRecord = {
     scenarioId: scenario.id,

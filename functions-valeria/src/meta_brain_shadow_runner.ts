@@ -45,7 +45,7 @@
  *   da Fase 3.3, item 11, para a pendência completa.
  */
 import type { LlmToolCallingClient } from "./llm_tool_calling_client";
-import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS, type BrainLimits, type BrainTurnTrace } from "./meta_brain_llm";
+import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS, type BrainLimits, type BrainTurnTrace, type BrainToolExecutor } from "./meta_brain_llm";
 import { executeToolInShadowMode } from "./meta_brain_shadow_tools";
 import { findToolClassification } from "./commercial_tools_classification";
 import { getRecentHomologMessages } from "./meta_conversation_adapter";
@@ -81,7 +81,19 @@ export async function runShadowTurn(
   client: LlmToolCallingClient,
   model: string,
   evt: InboundConversationEvent,
-  limits: BrainLimits = DEFAULT_BRAIN_LIMITS
+  limits: BrainLimits = DEFAULT_BRAIN_LIMITS,
+  /**
+   * FASE 3.6H.1 — permite trocar o executor de ferramentas sem duplicar
+   * nenhuma lógica desta função. Nunca usado por produção (nenhum
+   * caminho de produção chama `runShadowTurn` hoje) — existe para que
+   * `local_shadow_conversation_harness.ts`/`run_real_shadow_test_cli.ts`
+   * (harness de teste/piloto real, sempre Firestore Emulator) possam
+   * injetar `executeToolForRealTestHarness`
+   * (local_real_test_harness_tools.ts), que usa identidade/nome REAIS
+   * mantendo todo efeito comercial simulado. Omitido, o comportamento é
+   * IDÊNTICO ao de antes desta fase (`executeToolInShadowMode`).
+   */
+  toolExecutor: BrainToolExecutor = executeToolInShadowMode
 ): Promise<ShadowTurnRunResult> {
   const conversationKey = conversationKeyOf(evt.message.phoneNumberId, evt.message.from);
 
@@ -91,7 +103,7 @@ export async function runShadowTurn(
   const latestBeforeTurn = await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, 1);
   const conversationStateVersionAtGeneration = latestBeforeTurn.length > 0 ? latestBeforeTurn[latestBeforeTurn.length - 1].timestampMs : evt.message.timestampMs;
 
-  const brain = new ValeriaLlmBrain(client, model, limits, executeToolInShadowMode);
+  const brain = new ValeriaLlmBrain(client, model, limits, toolExecutor);
   const { reply, trace } = await brain.handleInboundEventWithTrace(evt);
 
   const toolCallRecords: ShadowToolCallRecord[] = trace.toolCalls.map((t) => ({
