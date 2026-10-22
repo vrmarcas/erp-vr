@@ -236,7 +236,7 @@ describe("Placa — nunca chuta medida antes de perguntar o espaço disponível;
     expect(r.next.nextAction).toBe("ASK_WALL_SPACE");
   });
 
-  test("cliente informa 50x40 -> qualificação CONTINUA (pergunta arte), nunca finaliza/encaminha nesse ponto", () => {
+  test("cliente informa 50x40 -> qualificação CONTINUA (pergunta finalidade, depois arte), nunca finaliza/encaminha nesse ponto", () => {
     const r1 = iniciarPlaca();
     const r2 = turno({
       draft: r1.draftAtualizado,
@@ -246,12 +246,23 @@ describe("Placa — nunca chuta medida antes de perguntar o espaço disponível;
       categoriaComercial: "placa",
       fieldUpdate: { customDimensions: { larguraCm: 50, alturaCm: 40 } },
     });
-    expect(r2.next.nextAction).toBe("ASK_HAS_ART");
+    // Fase 3.6D — finalidade/aplicação é perguntada logo após a medida.
+    expect(r2.next.nextAction).toBe("ASK_PURPOSE");
+
+    const r2b = turno({
+      draft: r2.draftAtualizado,
+      technicalBriefing: r2.technicalBriefing,
+      groups: [],
+      signals: noSignals({ categoria: "placas", customerExplicitlyRequestsCustom: true }),
+      categoriaComercial: "placa",
+      categorySignals: { finalidadeUso: "sinalização de recepção" },
+    });
+    expect(r2b.next.nextAction).toBe("ASK_HAS_ART");
 
     // Sem arte -> pergunta o que colocar na peça (nunca pede arquivo que não existe).
     const r3 = turno({
-      draft: r2.draftAtualizado,
-      technicalBriefing: r2.technicalBriefing,
+      draft: r2b.draftAtualizado,
+      technicalBriefing: r2b.technicalBriefing,
       groups: [],
       signals: noSignals({ categoria: "placas", customerExplicitlyRequestsCustom: true }),
       categoriaComercial: "placa",

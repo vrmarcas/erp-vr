@@ -157,4 +157,72 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
       (global as unknown as { fetch: unknown }).fetch = originalFetch;
     }
   });
+
+  // Fase 3.6D ("qualificação comercial e orçamentos integrados", 2026-10-21)
+  test("caixa personalizada, ponta a ponta via executeTool — qualificação completa (incl. material resolvido de texto livre) prepara orçamento REAL e associa ao atendimento correto, nunca expõe preço bruto no retorno da ferramenta", async () => {
+    const { fsWrite } = require("../kv_store");
+    await fsWrite("erp_config", {
+      financeiro: { overhead: 41.16, vrml: 20, impostos: 0 },
+      materiais: [{ nome: "Acrílico Cristal 3mm", rsm2: 150, comp: 200, larg: 300, custo: 9000 }],
+    });
+    await fsWrite("orcamentos", []); // isola de orçamentos deixados por execuções anteriores deste mesmo processo de emulador
+    const telCliente = "55169" + String(Date.now()).slice(-8);
+    await fsWrite("clientes", [{ id: "cli_e2e_caixa", nome: "Cliente E2E", tel: telCliente }]);
+
+    const { executeTool } = require("../meta_brain_tools");
+    const { emptyCatalogDraft, saveCatalogDraft } = require("../catalog_draft");
+    const context = ctxFor(telCliente);
+
+    const draft = emptyCatalogDraft(context.conversationId, null, true);
+    draft.category = "caixas";
+    draft.resolutionType = "NO_CATALOG_MATCH";
+    draft.qualificationStatus = "ROUTED_TO_CUSTOM";
+    await saveCatalogDraft(draft);
+
+    // Um único turno com TUDO informado de uma vez (seção 3 do pedido —
+    // "várias informações enviadas numa só mensagem", nunca re-perguntado).
+    const result = await executeTool(
+      "atualizar_qualificacao",
+      {
+        categoria: "caixas",
+        customerExplicitlyRequestsCustom: true,
+        quantity: 2,
+        customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 },
+        categoryQualificationSignals: { finalidadeUso: "presente", temTampa: false, materialTexto: "acrílico cristal 3mm", espessura: "3mm" },
+      },
+      context
+    );
+
+    expect(result.ok).toBe(true);
+    const data = result.data as { customBriefingReady: boolean; customQuoteDraftCreated: boolean; customQuoteHandoffRequested: boolean };
+    expect(data.customBriefingReady).toBe(true);
+    expect(data.customQuoteDraftCreated).toBe(true);
+    expect(data.customQuoteHandoffRequested).toBe(true);
+    // Nunca um preço numérico bruto no retorno da ferramenta (o LLM nunca pode repassá-lo ao cliente).
+    expect(JSON.stringify(result)).not.toMatch(/finalPrice|"total":\s*\d/);
+
+    const { atendimentoIdForMeta } = require("../meta_identity_bridge");
+    const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+    const { fsRead } = require("../kv_store");
+    const orcamentos = (await fsRead("orcamentos")) as Array<Record<string, unknown>> ?? [];
+    expect(orcamentos.length).toBe(1);
+    expect(orcamentos[0].atendimentoId).toBe(atendimentoId);
+    expect(orcamentos[0].clienteId).toBe("cli_e2e_caixa");
+    expect(orcamentos[0].status).toBe("pre_orc_valeria");
+    expect((orcamentos[0].total as number)).toBeGreaterThan(0);
+
+    const { loadTechnicalBriefing } = require("../technical_briefing_store");
+    const briefing = await loadTechnicalBriefing(context.conversationId);
+    expect(briefing.materialId).toBe("cfg_0"); // material resolvido de texto livre, nunca inventado
+
+    // Duplicidade — repetir a MESMA chamada nunca cria um segundo orçamento (draft.promovido já guarda isso).
+    const result2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: {} },
+      context
+    );
+    expect(result2.ok).toBe(true);
+    const orcamentosDepois = (await fsRead("orcamentos")) as Array<Record<string, unknown>> ?? [];
+    expect(orcamentosDepois.length).toBe(1);
+  });
 });

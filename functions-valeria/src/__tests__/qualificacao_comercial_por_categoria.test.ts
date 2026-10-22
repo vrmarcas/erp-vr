@@ -78,9 +78,20 @@ describe("computeQualificationGaps — troféu: modelo/referência antes de tudo
     expect(g.nextField).toBe("arquivoEhProdutivo");
   });
 
-  test("troféu totalmente qualificado: nenhuma pergunta pendente", () => {
+  // Fase 3.6D ("qualificação comercial e orçamentos integrados",
+  // 2026-10-21) — "tamanho" passou a ser perguntado depois de quantidade
+  // (nunca bloqueia preço — troféu nunca precifica automaticamente de
+  // qualquer forma — só enriquece o briefing de handoff humano).
+  test("troféu com quantidade mas sem tamanho: pergunta o tamanho desejado antes de dar por qualificado", () => {
     const g = computeQualificationGaps(
       trofeu({ modeloReferencia: "mandei uma foto", arquivoRecebido: true, arquivoEhProdutivo: false, quantity: 10 })
+    );
+    expect(g.nextField).toBe("trofeuTamanhoDesejado");
+  });
+
+  test("troféu totalmente qualificado (incluindo tamanho): nenhuma pergunta pendente", () => {
+    const g = computeQualificationGaps(
+      trofeu({ modeloReferencia: "mandei uma foto", arquivoRecebido: true, arquivoEhProdutivo: false, quantity: 10, trofeuTamanhoDesejado: "médio, uns 25cm" })
     );
     expect(g.missingQualificationFields).toEqual([]);
     expect(g.nextField).toBeNull();
@@ -93,35 +104,44 @@ describe("computeQualificationGaps — placa: espaço disponível e arte/conteú
     expect(g.nextField).toBe("larguraMm");
   });
 
-  test("placa com medida: próximo passo é perguntar se já tem arte — nunca pula direto para material/espessura", () => {
+  // Fase 3.6D — "finalidade e local de aplicação" passou a ser perguntado
+  // logo após a medida (mesma ordem da Instrução-Mãe), nunca bloqueando
+  // preço (reaproveita o campo genérico finalidadeUso, já usado por
+  // caixa — nunca um campo novo).
+  test("placa com medida mas sem finalidade: pergunta a finalidade antes de arte — nunca pula direto para material/espessura", () => {
     const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null } }));
+    expect(g.nextField).toBe("finalidadeUso");
+  });
+
+  test("placa com medida e finalidade: próximo passo é perguntar se já tem arte — nunca pula direto para material/espessura", () => {
+    const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala" }));
     expect(g.nextField).toBe("temArte");
   });
 
   test("placa com arte confirmada mas arquivo ainda não enviado: pede o arquivo", () => {
     const g = computeQualificationGaps(
-      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, temArte: true })
+      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala", temArte: true })
     );
     expect(g.nextField).toBe("arquivoRecebido");
   });
 
   test("placa com arte e arquivo recebido: confirma se é produtivo", () => {
     const g = computeQualificationGaps(
-      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, temArte: true, arquivoRecebido: true })
+      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala", temArte: true, arquivoRecebido: true })
     );
     expect(g.nextField).toBe("arquivoEhProdutivo");
   });
 
   test("placa SEM arte: pergunta o que o cliente quer colocar na peça, nunca pede arquivo", () => {
     const g = computeQualificationGaps(
-      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, temArte: false })
+      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala", temArte: false })
     );
     expect(g.nextField).toBe("conteudoDesejado");
   });
 
-  test("placa 50x40 com conteúdo definido: continua pedindo espessura/material/quantidade — nunca para aqui (teste do Gabriel)", () => {
+  test("placa 50x40 com finalidade e conteúdo definidos: continua pedindo espessura/material/quantidade — nunca para aqui (teste do Gabriel)", () => {
     const g = computeQualificationGaps(
-      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, temArte: false, conteudoDesejado: "logo + telefone + instagram" })
+      placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null }, finalidadeUso: "identificação de sala", temArte: false, conteudoDesejado: "logo + telefone + instagram" })
     );
     expect(g.missingQualificationFields).toEqual(["thicknessMm", "materialId", "quantity"]);
   });

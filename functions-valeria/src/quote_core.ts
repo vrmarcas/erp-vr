@@ -96,6 +96,30 @@ export const UNSUPPORTED_COMMERCIAL_FIELDS: Record<string, { reasonCode: string;
     reasonCode: "REQUIRES_HUMAN_COMMERCIAL_DECISION",
     motivo: "Acréscimo/ajuste comercial exige aprovação humana — a Valéria nunca aplica acréscimo sozinha.",
   },
+  // Fase 3.6D ("qualificação comercial e orçamentos integrados",
+  // 2026-10-21) — entradas puramente ADITIVAS (mesmo padrão das acima),
+  // documentando lacunas REAIS já existentes, nunca uma fórmula nova:
+  // nenhuma delas tem tabela de preço cadastrada no ERP hoje.
+  divisorias: {
+    reasonCode: "NO_CANONICAL_PRICE_SOURCE",
+    motivo: "Divisórias internas não têm tabela de preço cadastrada no ERP — custo hoje é informado manualmente pelo vendedor.",
+  },
+  pecas_internas: {
+    reasonCode: "NO_CANONICAL_PRICE_SOURCE",
+    motivo: "Peças internas adicionais não têm tabela de preço cadastrada no ERP — custo hoje é informado manualmente pelo vendedor.",
+  },
+  base_caixa: {
+    reasonCode: "NO_CANONICAL_PRICE_SOURCE",
+    motivo: "Base/suporte adicional não tem tabela de preço cadastrada no ERP — custo hoje é informado manualmente pelo vendedor.",
+  },
+  impressao: {
+    reasonCode: "NO_CANONICAL_PRICE_SOURCE",
+    motivo: "Impressão (placa) não tem tabela de preço cadastrada no ERP — custo hoje é informado manualmente pelo vendedor.",
+  },
+  acabamento: {
+    reasonCode: "NO_CANONICAL_PRICE_SOURCE",
+    motivo: "Acabamento especial não tem tabela de preço cadastrada no ERP — custo hoje é informado manualmente pelo vendedor.",
+  },
 };
 
 export interface PersonalizedProductResult {

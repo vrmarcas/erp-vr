@@ -12,7 +12,7 @@
  * número puro sem unidade é CM aqui, não MM (mesmo cuidado documentado em
  * technical_briefing.ts:151-159 — um bug real de outra sprint).
  */
-import { parseDimensionLengthMm } from "./technical_briefing";
+import { parseDimensionLengthMm, parseFlexibleLength } from "./technical_briefing";
 import type { CategoriaComercial, TechnicalBriefing } from "./technical_briefing";
 
 /**
@@ -34,6 +34,59 @@ export interface CategoryQualificationSignals {
   conteudoDesejado?: string | null;
   temArte?: boolean | null;
   catalogoReferenciaOferecido?: boolean | null;
+  /**
+   * Fase 3.6D — consumíveis com fórmula REAL já existente (pricing.ts) —
+   * nunca um campo novo de preço, só torna estes dois flags já existentes
+   * em TechnicalBriefing alcançáveis pelo canal Meta (até aqui só o
+   * pipeline V1/V2 os populava).
+   */
+  adesivo?: boolean | null;
+  adesivoBranco?: boolean | null;
+  /**
+   * Fase 3.6D — chaves de UNSUPPORTED_COMMERCIAL_FIELDS (quote_core.ts)
+   * que o cliente mencionou (gravação/spray/extra/divisórias/peças
+   * internas/base/impressão/acabamento/montagem/desconto/etc.) — SEMPRE
+   * roteado para validação humana (nunca precificado), nunca uma chave
+   * nova inventada aqui: só as já cadastradas em UNSUPPORTED_COMMERCIAL_FIELDS
+   * têm efeito; uma chave desconhecida é ignorada silenciosamente pelo
+   * motor (quote_core.ts já filtra por `UNSUPPORTED_COMMERCIAL_FIELDS[k]`).
+   */
+  itensAdicionaisSolicitados?: string[] | null;
+  /** Fase 3.6D — reaproveita o campo genérico já existente (dataNecessidadeCliente/wantsDeadlineCheck), nunca um campo de prazo novo. */
+  prazoSolicitadoISO?: string | null;
+  /** Fase 3.6D — troféu: só enriquece o briefing de handoff humano, nunca afeta preço (troféu nunca precifica automaticamente). */
+  trofeuTamanhoDesejado?: string | null;
+  trofeuPersonalizacaoTexto?: string | null;
+  /** Fase 3.6D — placa: opcionais, nunca perguntados proativamente pelo motor — só capturados se o cliente mencionar. */
+  placaAmbiente?: "interno" | "externo" | null;
+  placaNecessitaInstalacao?: boolean | null;
+  /** Fase 3.6D — texto livre do material (ex.: "acrílico cristal 3mm") — resolvido para um matKey real em meta_brain_tools.ts (nunca aqui, nunca um palpite). */
+  materialTexto?: string | null;
+  /**
+   * Fase 3.6D — ACHADO REAL: `thicknessMm` também nunca era alcançável
+   * pelo canal Meta (nenhum sinal existia para ele, só o default herdado
+   * de grupo de catálogo — inexistente no fluxo 100% personalizado).
+   * Aceita número (mm) ou texto com unidade explícita ("3mm"/"0.3cm") —
+   * mesma função já usada para espessura em todo o resto do sistema
+   * (`parseFlexibleLength`), nunca uma conversão nova.
+   */
+  espessura?: string | number | null;
+}
+
+/**
+ * Fase 3.6D — ACHADO REAL: `materialId` nunca era setado em nenhum ponto
+ * do fluxo personalizado do canal Meta (confirmado por busca no
+ * código) — `computeQualificationGaps`/`computeTechnicalReadiness`
+ * SEMPRE reportariam "materialId" faltando, mesmo com tudo mais
+ * informado. A RESOLUÇÃO em si (texto livre → matKey real) exige acesso
+ * a Firestore (`resolveMaterialId`/`loadErpConfig`) — por isso acontece
+ * em `meta_brain_tools.ts` (que já tem esse acesso), nunca aqui (este
+ * módulo continua puro/sem I/O). Este input recebe o resultado JÁ
+ * resolvido (ou `null` se o texto não bateu com nenhum material real —
+ * nunca um palpite).
+ */
+export interface MaterialResolutionInput {
+  materialIdResolvido: string | null;
 }
 
 export interface CustomBriefingPatchInput {
@@ -56,6 +109,10 @@ export interface CustomBriefingPatchInput {
    */
   categoriaComercial?: CategoriaComercial | null;
   categorySignals?: CategoryQualificationSignals | null;
+  /** Fase 3.6D — lista JÁ gravada no briefing atual (nunca lida/alterada por este módulo) — necessária para UNIR (nunca substituir) com novos itens mencionados nesta chamada. */
+  solicitacoesNaoSuportadasAtuais?: string[] | null;
+  /** Fase 3.6D — ver MaterialResolutionInput acima. `undefined` (nenhum texto de material nesta chamada) nunca apaga um materialId já confirmado. */
+  materialResolution?: MaterialResolutionInput | null;
 }
 
 export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInput): Partial<TechnicalBriefing> {
@@ -81,6 +138,39 @@ export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInpu
     if (sig.conteudoDesejado !== undefined) patch.conteudoDesejado = sig.conteudoDesejado;
     if (sig.temArte !== undefined) patch.temArte = sig.temArte;
     if (sig.catalogoReferenciaOferecido !== undefined) patch.catalogoReferenciaOferecido = sig.catalogoReferenciaOferecido;
+    // Fase 3.6D — adesivo/adesivoBranco: fórmula REAL já existente
+    // (pricing.ts), só torna os campos alcançáveis pelo canal Meta.
+    if (sig.adesivo !== undefined) patch.adesivo = sig.adesivo;
+    if (sig.adesivoBranco !== undefined) patch.adesivoBranco = sig.adesivoBranco;
+    // Itens sem fonte canônica de preço — UNIÃO com o que já estava
+    // gravado (nunca substitui, nunca "esquece" um item já sinalizado em
+    // outro turno). A validade de cada chave é decidida só por
+    // quote_core.ts (UNSUPPORTED_COMMERCIAL_FIELDS) — aqui só unimos.
+    if (sig.itensAdicionaisSolicitados !== undefined && sig.itensAdicionaisSolicitados !== null) {
+      const atuais = input.solicitacoesNaoSuportadasAtuais ?? [];
+      patch.solicitacoesNaoSuportadas = Array.from(new Set([...atuais, ...sig.itensAdicionaisSolicitados]));
+    }
+    // Prazo — reaproveita o campo genérico já existente, nunca um campo novo.
+    if (sig.prazoSolicitadoISO !== undefined && sig.prazoSolicitadoISO !== null) {
+      patch.dataNecessidadeCliente = sig.prazoSolicitadoISO;
+      patch.wantsDeadlineCheck = true;
+    }
+    if (sig.trofeuTamanhoDesejado !== undefined) patch.trofeuTamanhoDesejado = sig.trofeuTamanhoDesejado;
+    if (sig.trofeuPersonalizacaoTexto !== undefined) patch.trofeuPersonalizacaoTexto = sig.trofeuPersonalizacaoTexto;
+    if (sig.placaAmbiente !== undefined) patch.placaAmbiente = sig.placaAmbiente;
+    if (sig.espessura !== undefined && sig.espessura !== null) {
+      const mm = parseFlexibleLength(sig.espessura);
+      if (mm !== null && mm > 0) patch.thicknessMm = mm; // nunca sobrescreve com um valor que não resolveu
+    }
+    if (sig.placaNecessitaInstalacao !== undefined) {
+      patch.placaNecessitaInstalacao = sig.placaNecessitaInstalacao;
+      // Instalação já tem reason code real (REQUIRES_HUMAN_LOGISTICS_DECISION,
+      // "montagem"/"deslocamento") — reaproveita, nunca uma regra nova.
+      if (sig.placaNecessitaInstalacao === true) {
+        const atuais = patch.solicitacoesNaoSuportadas ?? input.solicitacoesNaoSuportadasAtuais ?? [];
+        patch.solicitacoesNaoSuportadas = Array.from(new Set([...atuais, "montagem", "deslocamento"]));
+      }
+    }
   }
 
   if (input.customDimensions) {
@@ -98,10 +188,19 @@ export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInpu
     };
   }
 
+  // Fase 3.6D — só grava quando a resolução teve sucesso (matKey real
+  // encontrado) — nunca sobrescreve um materialId já confirmado com
+  // `null` quando o texto desta vez não bateu com nenhum material.
+  if (input.materialResolution?.materialIdResolvido) {
+    patch.materialId = input.materialResolution.materialIdResolvido;
+  }
+
   // Default herdado do grupo — só quando o cliente ainda não informou
-  // nenhuma espessura (nunca sobrescreve um valor já confirmado pelo
-  // cliente: source=CUSTOMER sempre vence source=CATALOG_GROUP).
-  if (input.espessuraPadraoMmDoGrupo && !input.thicknessMmAtual) {
+  // nenhuma espessura NEM NESTA CHAMADA NEM ANTES (nunca sobrescreve um
+  // valor já confirmado pelo cliente: source=CUSTOMER sempre vence
+  // source=CATALOG_GROUP — Fase 3.6D: `patch.thicknessMm` já setado acima
+  // pelo sinal `espessura` desta própria chamada conta como CUSTOMER).
+  if (input.espessuraPadraoMmDoGrupo && !input.thicknessMmAtual && patch.thicknessMm === undefined) {
     patch.thicknessMm = input.espessuraPadraoMmDoGrupo;
   }
 

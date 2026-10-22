@@ -77,3 +77,20 @@ export async function describeQuoteReviewForShadow(input: RequestQuoteReviewInpu
 export async function describeAtendimentoIdentityForShadow(context: { conversationId: string; organizationId: string }): Promise<{ ok: true; atendimentoId: string; organizationId: string }> {
   return { ok: true, atendimentoId: `shadow_${context.conversationId}`, organizationId: context.organizationId };
 }
+
+/**
+ * Drop-in sombra para `prepareCustomQuote` (meta_custom_quote_orchestrator.ts,
+ * Fase 3.6D) — NUNCA chama action_executor.ts/quote_core.ts de verdade,
+ * nunca cria orçamento real nem simula um preço. Sempre devolve o mesmo
+ * resultado neutro (nenhum efeito), consistente com o resto do modo
+ * sombra: "estruturalmente impossível que isso dispare um efeito real".
+ */
+export async function describeCustomQuoteForShadow(): Promise<{
+  outcome: "ALWAYS_HUMAN_TROFEU" | "REQUIRES_HUMAN_VALIDATION" | "UNSUPPORTED" | "TEMPORARILY_UNAVAILABLE" | "NEEDS_MORE_INFO" | "DRAFT_CREATED_PENDING_REVIEW" | "ALREADY_PREPARED" | "ENVIRONMENT_BLOCKED" | "IDENTITY_UNRESOLVED";
+  orcamentoId: string | null;
+  atendimentoId: string | null;
+  handoffRequested: boolean;
+  reason: string | null;
+}> {
+  return { outcome: "REQUIRES_HUMAN_VALIDATION", orcamentoId: null, atendimentoId: null, handoffRequested: false, reason: "modo sombra — nunca prepara orçamento de verdade" };
+}

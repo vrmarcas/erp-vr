@@ -100,7 +100,7 @@ export interface CatalogDraft {
   missingFields: string[];
 
   promovido: boolean;
-  promovidoParaTipo?: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | null;
+  promovidoParaTipo?: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff" | null;
   promovidoParaId?: string | null;
 
   createdAt: number;
@@ -299,7 +299,7 @@ export async function saveCatalogDraft(draft: CatalogDraft): Promise<void> {
 
 export async function markCatalogDraftPromoted(
   conversationId: string,
-  tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff",
+  tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff",
   id: string
 ): Promise<void> {
   await admin

@@ -51,7 +51,8 @@ import {
   saveTechnicalBriefing,
   mergeTechnicalBriefing,
 } from "./technical_briefing_store";
-import { computeQualificationGaps, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
+import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
+import { loadErpConfig } from "./pricing";
 import type { CategoryQualificationSignals } from "./custom_briefing_patch";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
 import { getActiveCatalogConfig, getAllActiveCatalogConfigs, catalogGroupsFromConfig } from "./catalog";
@@ -63,6 +64,7 @@ import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveAtendimentoIdForHandoff, type HandoffIdentityResolution } from "./meta_identity_bridge";
+import { prepareCustomQuote, type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
 
@@ -147,6 +149,46 @@ function optPositiveNumber(v: unknown, field: string): number | null {
 }
 
 /**
+ * Fase 3.6D — lista de chaves de itens adicionais mencionados pelo
+ * cliente (gravação/spray/extra/divisórias/etc.). SEGURANÇA: só chaves já
+ * cadastradas em `UNSUPPORTED_COMMERCIAL_FIELDS` (quote_core.ts) têm
+ * efeito real — uma chave desconhecida/inventada pelo LLM é silenciosamente
+ * ignorada pelo motor (nunca vira um "item sem preço" fictício, nunca
+ * bloqueia nada sozinha). Aqui só validamos a FORMA (array de strings),
+ * nunca o conteúdo — a whitelist de efeito real vive em quote_core.ts.
+ */
+function optStringArray(v: unknown, field: string): string[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v)) throw new ToolValidationError(`${field}: esperado array de strings.`);
+  if (v.length > 20) throw new ToolValidationError(`${field}: excede o limite de 20 itens.`);
+  return v.map((item, i) => {
+    if (typeof item !== "string") throw new ToolValidationError(`${field}[${i}]: esperado string.`);
+    const trimmed = item.trim();
+    if (trimmed.length > 100) throw new ToolValidationError(`${field}[${i}]: excede o limite de 100 caracteres.`);
+    return trimmed;
+  }).filter(Boolean);
+}
+
+/** Espessura aceita número (mm) ou texto com unidade explícita ("3mm") — validação de FORMA só; a conversão real é feita por parseFlexibleLength (technical_briefing.ts), nunca duplicada aqui. */
+function optStringOrNumber(v: unknown, field: string): string | number | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new ToolValidationError(`${field}: número não finito.`);
+    return v;
+  }
+  if (typeof v === "string") return optString(v, field);
+  throw new ToolValidationError(`${field}: esperado string ou número.`);
+}
+
+function optEnum<T extends string>(v: unknown, field: string, allowed: readonly T[]): T | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string" || !allowed.includes(v as T)) {
+    throw new ToolValidationError(`${field}: esperado um de [${allowed.join(", ")}].`);
+  }
+  return v as T;
+}
+
+/**
  * Sinais category-specific — mesmas regras de `parseOptionalCategoryQualificationSignals`
  * (http_field_parsers.ts), mas operando sobre JSON já tipado (tool-calling),
  * não string HTTP. `arquivoEhProdutivo` NUNCA é aceito como `true` aqui —
@@ -155,7 +197,10 @@ function optPositiveNumber(v: unknown, field: string): number | null {
 function parseCategorySignals(v: unknown, field: string): CategoryQualificationSignals | null {
   if (v === undefined || v === null) return null;
   const obj = assertPlainObject(v, field);
-  const allowed = ["finalidadeUso", "temTampa", "tampaModelo", "modeloReferencia", "arquivoRecebido", "arquivoEhProdutivo", "conteudoDesejado", "temArte", "catalogoReferenciaOferecido"];
+  const allowed = [
+    "finalidadeUso", "temTampa", "tampaModelo", "modeloReferencia", "arquivoRecebido", "arquivoEhProdutivo", "conteudoDesejado", "temArte", "catalogoReferenciaOferecido",
+    "adesivo", "adesivoBranco", "itensAdicionaisSolicitados", "prazoSolicitadoISO", "trofeuTamanhoDesejado", "trofeuPersonalizacaoTexto", "placaAmbiente", "placaNecessitaInstalacao", "materialTexto", "espessura",
+  ];
   assertOnlyKnownKeys(obj, allowed, field);
   return {
     finalidadeUso: optString(obj.finalidadeUso, `${field}.finalidadeUso`),
@@ -174,6 +219,16 @@ function parseCategorySignals(v: unknown, field: string): CategoryQualificationS
     conteudoDesejado: optString(obj.conteudoDesejado, `${field}.conteudoDesejado`),
     temArte: optBoolean(obj.temArte, `${field}.temArte`),
     catalogoReferenciaOferecido: optBoolean(obj.catalogoReferenciaOferecido, `${field}.catalogoReferenciaOferecido`),
+    adesivo: optBoolean(obj.adesivo, `${field}.adesivo`),
+    adesivoBranco: optBoolean(obj.adesivoBranco, `${field}.adesivoBranco`),
+    itensAdicionaisSolicitados: optStringArray(obj.itensAdicionaisSolicitados, `${field}.itensAdicionaisSolicitados`),
+    prazoSolicitadoISO: optString(obj.prazoSolicitadoISO, `${field}.prazoSolicitadoISO`),
+    trofeuTamanhoDesejado: optString(obj.trofeuTamanhoDesejado, `${field}.trofeuTamanhoDesejado`),
+    trofeuPersonalizacaoTexto: optString(obj.trofeuPersonalizacaoTexto, `${field}.trofeuPersonalizacaoTexto`),
+    placaAmbiente: optEnum(obj.placaAmbiente, `${field}.placaAmbiente`, ["interno", "externo"] as const),
+    placaNecessitaInstalacao: optBoolean(obj.placaNecessitaInstalacao, `${field}.placaNecessitaInstalacao`),
+    materialTexto: optString(obj.materialTexto, `${field}.materialTexto`),
+    espessura: optStringOrNumber(obj.espessura, `${field}.espessura`),
   };
 }
 
@@ -310,8 +365,12 @@ export interface AtualizarQualificacaoOutput {
   quoteReviewCreated: boolean;
   productMappingReviewRequested: boolean;
   unsupportedHandoffRequested: boolean;
-  /** true quando o personalizado (caixa/troféu/placa) está qualificado, mas o orçamento ainda NÃO foi criado — lacuna da Fase 3.1B, ver nota no topo do arquivo. */
+  /** true quando o personalizado (caixa/troféu/placa) está totalmente qualificado nesta chamada (ver customQuoteDraftCreated/customQuoteHandoffRequested para o que foi feito com isso). */
   customBriefingReady: boolean;
+  /** Fase 3.6D — true quando um rascunho de orçamento personalizado (status "pre_orc_valeria") foi preparado nesta chamada ou em uma anterior — NUNCA um preço, nunca comunicado como final ao cliente. */
+  customQuoteDraftCreated: boolean;
+  /** Fase 3.6D — true quando o personalizado foi encaminhado para revisão humana (troféu sempre; caixa/placa sem elegibilidade automática ou sem identidade de cliente confirmada). */
+  customQuoteHandoffRequested: boolean;
 }
 
 function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacaoInput {
@@ -347,6 +406,25 @@ function forceCustomForCategory(categoria: string | null): boolean {
 }
 
 /**
+ * Fase 3.6D — ACHADO REAL (achava-se que não era necessário até esta
+ * fase): o caminho Meta sempre mandava `receitaProductId: null` para
+ * `buildCustomTechnicalBriefingPatch`, então `TechnicalBriefing.productId`
+ * nunca era setado para o personalizado — `computeTechnicalReadiness`
+ * SEMPRE reportava "productId" faltando, então nenhum cálculo automático
+ * de caixa personalizada jamais teria sido alcançável, mesmo com todos os
+ * outros campos completos. Mesma constante EXATA já usada pelo pipeline
+ * V1/V2 (`catalog_tools.ts::CATEGORIA_PARA_RECEITA` — nunca exportada de
+ * lá, por isso duplicada aqui como valor idêntico, nunca um mapeamento
+ * novo/presumido): só "caixas" tem receita embutida (`recipes.ts`) hoje.
+ * Placas NUNCA tiveram receita mapeada nem no pipeline antigo — não é uma
+ * lacuna desta fase, é um limite real e pré-existente do motor
+ * (`recipes.ts` não tem geometria de placa) — por isso placa personalizada
+ * continua sempre indo para validação humana (nunca inventamos uma
+ * receita de placa aqui).
+ */
+const CATEGORIA_PARA_RECEITA: Record<string, string> = { caixas: "Caixa" };
+
+/**
  * FASE 3.4 — dependências de ESTADO/EFEITO injetáveis (seção 2 do pedido:
  * "refatore apenas o necessário para permitir dois modos de execução").
  * Default = exatamente as mesmas funções que esta função já chamava
@@ -360,7 +438,7 @@ function forceCustomForCategory(categoria: string | null): boolean {
 export interface AtualizarQualificacaoDeps {
   loadCatalogDraft: (conversationId: string) => Promise<CatalogDraft | null>;
   saveCatalogDraft: (draft: CatalogDraft) => Promise<void>;
-  markCatalogDraftPromoted: (conversationId: string, tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff", id: string) => Promise<void>;
+  markCatalogDraftPromoted: (conversationId: string, tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff", id: string) => Promise<void>;
   loadTechnicalBriefing: (conversationId: string) => Promise<TechnicalBriefing>;
   saveTechnicalBriefing: (conversationId: string, b: TechnicalBriefing) => Promise<void>;
   executeReadyCatalogDraftSideEffects: (input: CommercialSideEffectInput) => Promise<CommercialSideEffectResult>;
@@ -373,6 +451,13 @@ export interface AtualizarQualificacaoDeps {
    * corresponde a um documento real (ver meta_identity_bridge.ts).
    */
   resolveHandoffIdentity: (context: TrustedExecutionContext) => Promise<HandoffIdentityResolution>;
+  /**
+   * FASE 3.6D — prepara (quando elegível) ou encaminha para revisão
+   * humana (quando não) o orçamento personalizado final —
+   * meta_custom_quote_orchestrator.ts, que reaproveita
+   * action_executor.ts/quote_core.ts/pricing.ts sem reimplementar nada.
+   */
+  prepareCustomQuote: (context: TrustedExecutionContext, briefing: TechnicalBriefing, category: CategoriaComercial, opts: { isTest: boolean }) => Promise<CustomQuoteResult>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -384,6 +469,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   executeReadyCatalogDraftSideEffects,
   requestQuoteReview,
   resolveHandoffIdentity: resolveAtendimentoIdForHandoff,
+  prepareCustomQuote,
 };
 
 export async function executeAtualizarQualificacao(
@@ -444,6 +530,8 @@ export async function executeAtualizarQualificacao(
     quoteReviewCreated: false,
     productMappingReviewRequested: false,
     unsupportedHandoffRequested: false,
+    customQuoteDraftCreated: false,
+    customQuoteHandoffRequested: false,
   };
 
   if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !draftAtualizado.promovido) {
@@ -499,11 +587,23 @@ export async function executeAtualizarQualificacao(
     const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
     const atual = await deps.loadTechnicalBriefing(context.conversationId);
     const categoriaComercialParaPatch = atual.categoriaComercial == null ? categoriaComercialDe(categoria) : undefined;
+
+    // Fase 3.6D — resolve material (texto livre → matKey real) ANTES do
+    // patch — só aqui (meta_brain_tools.ts) tem acesso a Firestore; nunca
+    // inventa/aproxima (resolveMaterialId já é fail-closed: devolve null
+    // em caso de ambiguidade ou material desconhecido).
+    let materialIdResolvido: string | null = null;
+    if (input.categoryQualificationSignals?.materialTexto) {
+      const cfg = await loadErpConfig();
+      const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
+      materialIdResolvido = resolveMaterialId(input.categoryQualificationSignals.materialTexto, materiaisReais, atual.thicknessMm ?? null);
+    }
+
     const patch = buildCustomTechnicalBriefingPatch({
       baseCatalogGroupId: draftAtualizado.baseCatalogGroupId,
       baseProductId: draftAtualizado.baseProductId,
       baseProductSku: draftAtualizado.baseProductSku,
-      receitaProductId: null,
+      receitaProductId: categoria ? CATEGORIA_PARA_RECEITA[categoria] ?? null : null,
       quantity: draftAtualizado.fields.quantity,
       customDimensions: draftAtualizado.fields.customDimensions,
       espessuraPadraoMmDoGrupo: groupCustom?.espessuraPadraoMm ?? null,
@@ -511,6 +611,8 @@ export async function executeAtualizarQualificacao(
       isTest: draftAtualizado.isTest,
       categoriaComercial: categoriaComercialParaPatch,
       categorySignals: input.categoryQualificationSignals,
+      solicitacoesNaoSuportadasAtuais: atual.solicitacoesNaoSuportadas,
+      materialResolution: { materialIdResolvido },
     });
     const atualizado = mergeTechnicalBriefing(atual, patch);
     await deps.saveTechnicalBriefing(context.conversationId, atualizado);
@@ -519,8 +621,30 @@ export async function executeAtualizarQualificacao(
     technicalNextField = gaps.nextField;
     technicalCategoryAtual = gaps.category;
     customBriefingReady = gaps.nextField === null;
-    // LACUNA (ver nota no topo do arquivo): orçamento personalizado final
-    // NUNCA é criado aqui, mesmo com customBriefingReady===true.
+
+    // Fase 3.6D — fecha a lacuna registrada acima: quando o briefing
+    // personalizado está completo (nunca antes), prepara o orçamento via
+    // meta_custom_quote_orchestrator.ts (que reaproveita 100%
+    // action_executor.ts/quote_core.ts/pricing.ts, nunca reimplementa
+    // nada) — idempotente via draftAtualizado.promovido, igual aos 3
+    // outros ramos acima.
+    if (customBriefingReady && !draftAtualizado.promovido) {
+      const result = await deps.prepareCustomQuote(context, atualizado, gaps.category, { isTest: !!draftAtualizado.isTest });
+      if (result.outcome === "DRAFT_CREATED_PENDING_REVIEW") {
+        persistence.customQuoteDraftCreated = true;
+        persistence.customQuoteHandoffRequested = result.handoffRequested;
+        await deps.markCatalogDraftPromoted(context.conversationId, "custom_quote_draft", result.orcamentoId ?? "sem_id");
+      } else if (result.outcome === "ALWAYS_HUMAN_TROFEU" || result.outcome === "REQUIRES_HUMAN_VALIDATION" || result.outcome === "UNSUPPORTED" || result.outcome === "TEMPORARILY_UNAVAILABLE") {
+        persistence.customQuoteHandoffRequested = result.handoffRequested;
+        await deps.markCatalogDraftPromoted(context.conversationId, "custom_trofeu_handoff", result.outcome);
+      }
+      // NEEDS_MORE_INFO/ENVIRONMENT_BLOCKED/IDENTITY_UNRESOLVED: nunca
+      // marca promovido — próxima chamada pode tentar de novo (ex.:
+      // ambiente mudou, identidade ficou resolvível).
+    } else if (draftAtualizado.promovido && (draftAtualizado.promovidoParaTipo === "custom_quote_draft" || draftAtualizado.promovidoParaTipo === "custom_trofeu_handoff")) {
+      if (draftAtualizado.promovidoParaTipo === "custom_quote_draft") persistence.customQuoteDraftCreated = true;
+      persistence.customQuoteHandoffRequested = true;
+    }
   }
 
   const groupOfDraft = findGroupOf(groups, draftAtualizado.catalogGroupId);
@@ -544,6 +668,8 @@ export async function executeAtualizarQualificacao(
     productMappingReviewRequested: persistence.productMappingReviewRequested,
     unsupportedHandoffRequested: persistence.unsupportedHandoffRequested,
     customBriefingReady,
+    customQuoteDraftCreated: persistence.customQuoteDraftCreated,
+    customQuoteHandoffRequested: persistence.customQuoteHandoffRequested,
   };
 }
 
@@ -694,6 +820,16 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
             conteudoDesejado: { type: ["string", "null"] },
             temArte: { type: ["boolean", "null"] },
             catalogoReferenciaOferecido: { type: ["boolean", "null"] },
+            adesivo: { type: ["boolean", "null"] },
+            adesivoBranco: { type: ["boolean", "null"] },
+            itensAdicionaisSolicitados: { type: ["array", "null"], items: { type: "string" } },
+            prazoSolicitadoISO: { type: ["string", "null"] },
+            trofeuTamanhoDesejado: { type: ["string", "null"] },
+            trofeuPersonalizacaoTexto: { type: ["string", "null"] },
+            placaAmbiente: { type: ["string", "null"], enum: ["interno", "externo", null] },
+            placaNecessitaInstalacao: { type: ["boolean", "null"] },
+            materialTexto: { type: ["string", "null"] },
+            espessura: { type: ["string", "number", "null"] },
           },
           additionalProperties: false,
         },

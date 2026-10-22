@@ -93,6 +93,21 @@ export interface TechnicalBriefing {
    */
   catalogoReferenciaOferecido?: boolean | null;
   /**
+   * Fase 3.6D ("qualificação comercial e orçamentos integrados",
+   * 2026-10-21) — campos puramente informativos para o BRIEFING DE
+   * HANDOFF humano (troféu nunca precifica automaticamente — ver
+   * `computeTechnicalReadiness` — então estes campos nunca entram em
+   * `technicalBriefingFingerprint`/preço, só enriquecem o que o humano vê
+   * ao assumir o atendimento).
+   */
+  trofeuTamanhoDesejado?: string | null;
+  /** Texto/nomes/logotipo desejados no troféu — um único campo livre (nunca 3 perguntas separadas; ver diretriz "uma pergunta boa é melhor que cinco"). */
+  trofeuPersonalizacaoTexto?: string | null;
+  /** Placa — nunca pergunta proativa (opcional, só capturado se o cliente mencionar) — não há regra de preço que dependa disso hoje. */
+  placaAmbiente?: "interno" | "externo" | null;
+  /** Placa — sinal de que o cliente quer instalação incluída; reaproveita o reason code "montagem"/"deslocamento" já existente (quote_core.ts) quando true — nunca uma regra de preço nova. */
+  placaNecessitaInstalacao?: boolean | null;
+  /**
    * Sprint P0.4 — consumíveis que afetam preço (Bloco C), rastreados aqui
    * para que technicalBriefingFingerprint() detecte mudança neles também
    * (nunca só geometria/material). null/undefined = nunca informado
@@ -196,6 +211,10 @@ export function emptyTechnicalBriefing(): TechnicalBriefing {
     conteudoDesejado: null,
     temArte: null,
     catalogoReferenciaOferecido: null,
+    trofeuTamanhoDesejado: null,
+    trofeuPersonalizacaoTexto: null,
+    placaAmbiente: null,
+    placaNecessitaInstalacao: null,
     confirmedFields: [],
     missingRequiredFields: [...CAMPO_ORDEM],
   };
@@ -377,6 +396,12 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
     }
     if (b.arquivoRecebido === true && b.arquivoEhProdutivo == null) ordem.push("arquivoEhProdutivo");
     if (!(b.quantity && b.quantity > 0)) ordem.push("quantity");
+    // Fase 3.6D — "tamanho" é parte do que a Instrução-Mãe pede para
+    // troféu mesmo sem receita/geometria (o humano que vai orçar precisa
+    // saber o porte aproximado); pergunta DEPOIS de quantidade, nunca
+    // bloqueia leadiness de preço (troféu nunca precifica automaticamente
+    // de qualquer forma).
+    if (!b.trofeuTamanhoDesejado) ordem.push("trofeuTamanhoDesejado");
     return { category, missingQualificationFields: ordem, nextField: ordem[0] ?? null };
   }
 
@@ -386,6 +411,11 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
     if (!(b.dimensions.larguraMm && b.dimensions.larguraMm > 0)) ordem.push("larguraMm");
     if (!(b.dimensions.alturaMm && b.dimensions.alturaMm > 0)) ordem.push("alturaMm");
     if (rec?.dim3d && !(b.dimensions.profundidadeMm && b.dimensions.profundidadeMm > 0)) ordem.push("profundidadeMm");
+    // Fase 3.6D — finalidade/aplicação da placa (mesmo campo genérico já
+    // usado por caixa, reaproveitado — nunca um campo novo). Perguntada
+    // logo após a medida, como a Instrução-Mãe pede; nunca bloqueia
+    // readiness de preço (computeTechnicalReadiness não exige isso).
+    if (!b.finalidadeUso) ordem.push("finalidadeUso");
     if (b.temArte == null) ordem.push("temArte");
     else if (b.temArte === true) {
       if (b.arquivoRecebido !== true) ordem.push("arquivoRecebido"); // pede o arquivo em si

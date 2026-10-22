@@ -93,3 +93,66 @@ describe("buildCustomTechnicalBriefingPatch", () => {
     expect(Object.keys(patch).sort()).toEqual(["baseCatalogGroupId", "baseProductId", "baseProductSku"]);
   });
 });
+
+// Fase 3.6D ("qualificação comercial e orçamentos integrados", 2026-10-21)
+describe("buildCustomTechnicalBriefingPatch — campos novos da Fase 3.6D", () => {
+  const BASE = { baseCatalogGroupId: null, baseProductId: null, baseProductSku: null, receitaProductId: null, quantity: null, customDimensions: null, espessuraPadraoMmDoGrupo: null, thicknessMmAtual: null };
+
+  test("adesivo/adesivoBranco — fórmula real já existente (pricing.ts), só alcançável pelo Meta a partir desta fase", () => {
+    const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { adesivo: true, adesivoBranco: false } });
+    expect(patch.adesivo).toBe(true);
+    expect(patch.adesivoBranco).toBe(false);
+  });
+
+  test("itensAdicionaisSolicitados — UNE com o que já estava gravado, nunca substitui nem perde item de outro turno", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      solicitacoesNaoSuportadasAtuais: ["gravacao"],
+      categorySignals: { itensAdicionaisSolicitados: ["divisorias"] },
+    });
+    expect(patch.solicitacoesNaoSuportadas?.sort()).toEqual(["divisorias", "gravacao"]);
+  });
+
+  test("itensAdicionaisSolicitados repetido (mesmo item em dois turnos) — nunca duplica a chave", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      solicitacoesNaoSuportadasAtuais: ["gravacao"],
+      categorySignals: { itensAdicionaisSolicitados: ["gravacao"] },
+    });
+    expect(patch.solicitacoesNaoSuportadas).toEqual(["gravacao"]);
+  });
+
+  test("prazoSolicitadoISO — reaproveita dataNecessidadeCliente/wantsDeadlineCheck já existentes, nunca um campo de prazo novo", () => {
+    const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { prazoSolicitadoISO: "2026-11-01" } });
+    expect(patch.dataNecessidadeCliente).toBe("2026-11-01");
+    expect(patch.wantsDeadlineCheck).toBe(true);
+  });
+
+  test("troféu — tamanho/personalização são só informativos (nunca aparecem em technicalBriefingFingerprint, testado em technical_briefing.test.ts)", () => {
+    const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { trofeuTamanhoDesejado: "grande, uns 40cm", trofeuPersonalizacaoTexto: "Nome: João — Campeão 2026" } });
+    expect(patch.trofeuTamanhoDesejado).toBe("grande, uns 40cm");
+    expect(patch.trofeuPersonalizacaoTexto).toBe("Nome: João — Campeão 2026");
+  });
+
+  test("placa — ambiente é só capturado, nunca inferido/assumido quando ausente", () => {
+    const semSinal = buildCustomTechnicalBriefingPatch({ ...BASE });
+    expect(semSinal.placaAmbiente).toBeUndefined();
+    const comSinal = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { placaAmbiente: "externo" } });
+    expect(comSinal.placaAmbiente).toBe("externo");
+  });
+
+  test("placaNecessitaInstalacao:true — reaproveita os reason codes reais já existentes (montagem/deslocamento), nunca uma regra de preço nova", () => {
+    const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { placaNecessitaInstalacao: true } });
+    expect(patch.placaNecessitaInstalacao).toBe(true);
+    expect(patch.solicitacoesNaoSuportadas?.sort()).toEqual(["deslocamento", "montagem"]);
+  });
+
+  test("placaNecessitaInstalacao:true JUNTO com itensAdicionaisSolicitados — une os dois, nunca um sobrescreve o outro", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      solicitacoesNaoSuportadasAtuais: ["gravacao"],
+      categorySignals: { placaNecessitaInstalacao: true, itensAdicionaisSolicitados: ["impressao"] },
+    });
+    expect(patch.solicitacoesNaoSuportadas?.sort()).toEqual(["deslocamento", "gravacao", "impressao", "montagem"]);
+  });
+});

@@ -55,6 +55,7 @@ export type NextAction =
   | "ASK_WALL_SPACE" // placa — espaço disponível, antes de medida exata
   | "ASK_HAS_ART" // placa — já tem arte pronta?
   | "ASK_ART_OR_CONTENT" // placa sem arte — o que colocar na peça (texto/logo/conteúdo)
+  | "ASK_TROFEU_SIZE" // troféu — tamanho/porte desejado (Fase 3.6D — não bloqueia preço, troféu nunca precifica automaticamente)
   | "REQUEST_QUOTE_REVIEW" // backend JÁ criou o rascunho e JÁ acionou o handoff — LLM só avisa o cliente
   /**
    * Fase E.2.27 — dados comerciais completos (produto+tamanho+quantidade),
@@ -184,6 +185,8 @@ export function mapTechnicalFieldToNextAction(
       return { nextAction: "ASK_ART_OR_CONTENT", questionContext: {} };
     case "quantity":
       return { nextAction: "ASK_QUANTITY", questionContext: {} };
+    case "trofeuTamanhoDesejado":
+      return { nextAction: "ASK_TROFEU_SIZE", questionContext: {} };
     default:
       return { nextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING", questionContext: {} };
   }
@@ -292,6 +295,16 @@ export interface QualificationPersistence {
    * nem orçamento VR automático.
    */
   unsupportedHandoffRequested: boolean;
+  /**
+   * Fase 3.6D — true quando esta chamada preparou um RASCUNHO de orçamento
+   * personalizado (caixa/placa, status "pre_orc_valeria") via
+   * action_executor.ts (executeCalculateQuote/executeCreateQuote,
+   * REUTILIZADOS, nunca reimplementados) e acionou revisão humana. Nunca
+   * comunicado ao cliente como preço final (ver meta_custom_quote_orchestrator.ts).
+   */
+  customQuoteDraftCreated: boolean;
+  /** Fase 3.6D — true quando esta chamada decidiu que o personalizado precisa de validação humana (troféu sempre; caixa/placa sem elegibilidade automática) e acionou o handoff — nunca cria orçamento nesse caso. */
+  customQuoteHandoffRequested: boolean;
 }
 
 export interface QualificationEngineOutput {

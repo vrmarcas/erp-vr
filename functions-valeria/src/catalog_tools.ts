@@ -345,6 +345,8 @@ export const valeriaUpdateCatalogQualification = RUN_OPTS.https.onRequest(async 
       quoteReviewCreated: false,
       productMappingReviewRequested: false,
       unsupportedHandoffRequested: false,
+      customQuoteDraftCreated: false,
+      customQuoteHandoffRequested: false,
     };
 
     // ── Transição determinística 1: catálogo completo → cria rascunho Vitre
