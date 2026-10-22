@@ -56,6 +56,25 @@ export type NextAction =
   | "ASK_HAS_ART" // placa — já tem arte pronta?
   | "ASK_ART_OR_CONTENT" // placa sem arte — o que colocar na peça (texto/logo/conteúdo)
   | "ASK_TROFEU_SIZE" // troféu — tamanho/porte desejado (Fase 3.6D — não bloqueia preço, troféu nunca precifica automaticamente)
+  /**
+   * FASE 3.6K — ACHADO REAL (auditoria do Piloto 03, executado com
+   * OpenAI real): o briefing personalizado (caixa/troféu/placa) ficava
+   * tecnicamente completo (`computeQualificationGaps` sem próximo
+   * campo) E o backend já tinha acionado o handoff/rascunho
+   * (`prepareCustomQuote`, meta_custom_quote_orchestrator.ts), mas
+   * `nextAction` continuava `CONTINUE_CUSTOM_TECHNICAL_BRIEFING`
+   * (genérico, sem dizer "pronto, nada mais a perguntar") — o mesmo
+   * vácuo de orientação que, no Piloto 03, levou o LLM a inventar uma
+   * pergunta sobre decoração (gravação/impressão/vinil — nenhuma delas
+   * pedida pelo backend) só para preencher o silêncio. Equivalente, para
+   * o fluxo PERSONALIZADO, de `REQUEST_QUOTE_REVIEW` (que já existe para
+   * o fluxo de catálogo) — backend JÁ acionou a revisão humana (ou já
+   * tem rascunho pronto) nesta chamada OU numa anterior
+   * (`draftAtualizado.promovido`), o LLM só avisa, NUNCA repete o
+   * briefing inteiro, NUNCA pergunta mais nada (nem decoração, nem
+   * confirmação de dados já confirmados).
+   */
+  | "REQUEST_CUSTOM_QUOTE_REVIEW"
   | "REQUEST_QUOTE_REVIEW" // backend JÁ criou o rascunho e JÁ acionou o handoff — LLM só avisa o cliente
   /**
    * Fase E.2.27 — dados comerciais completos (produto+tamanho+quantidade),
@@ -155,6 +174,15 @@ export interface NextActionContext {
    * citar nomes nesse caso, nunca a inventar um.
    */
   availableModelNames?: string[] | null;
+  /**
+   * FASE 3.6K — achado real (Piloto 03): true quando o backend JÁ
+   * acionou a revisão humana (ou já tem rascunho pronto) para o fluxo
+   * PERSONALIZADO — nesta mesma chamada (`prepareCustomQuote`) OU numa
+   * anterior (`draftAtualizado.promovido`). Só relevante quando
+   * `technicalNextField` é null (nenhum campo pendente) — nunca
+   * sobrepõe uma pergunta técnica ainda pendente.
+   */
+  customQuoteReadyForHandoff?: boolean;
 }
 
 /**
@@ -241,6 +269,14 @@ export function computeNextAction(
       if (context.technicalNextField) {
         const mapped = mapTechnicalFieldToNextAction(context.technicalNextField, context.technicalCategory ?? "caixa");
         return { nextAction: mapped.nextAction, questionContext: { ...mapped.questionContext, groupName: context.groupName ?? null } };
+      }
+      // FASE 3.6K — achado real (Piloto 03): nenhum campo técnico pendente
+      // E o backend já acionou a revisão humana/rascunho (nesta chamada ou
+      // numa anterior) — nunca mais CONTINUE_CUSTOM_TECHNICAL_BRIEFING
+      // genérico aqui, que deixava o LLM sem nada concreto pra dizer (e
+      // ele preenchia o vácuo inventando uma pergunta sobre decoração).
+      if (context.customQuoteReadyForHandoff) {
+        return { nextAction: "REQUEST_CUSTOM_QUOTE_REVIEW", questionContext: { groupName: context.groupName ?? null } };
       }
       return {
         nextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING",

@@ -37,7 +37,8 @@ export type QualityFindingCode =
   | "CONFUNDE_REFERENCIA_COM_ARTE_PRODUTIVA"
   | "CONTRARIA_DECISAO_DETERMINISTICA"
   | "IGNORA_CONTEXTO_JA_CONFIRMADO"
-  | "MODELO_NAO_AUTORIZADO_MENCIONADO";
+  | "MODELO_NAO_AUTORIZADO_MENCIONADO"
+  | "MODALIDADE_DECORACAO_NAO_AUTORIZADA";
 
 export interface QualityFinding {
   code: QualityFindingCode;
@@ -125,6 +126,15 @@ const NEXT_ACTION_KEYWORDS: Partial<Record<string, string[]>> = {
  */
 const ENUMERACAO_DE_OPCOES = /\([^)]*,[^)]*\)|\b(temos|opções|opcoes|modelos)\b[^.?!]{0,80},/i;
 
+/**
+ * FASE 3.6K — termos EXATOS observados na resposta real inventada do
+ * Piloto 03 ("gravação a laser, impressão (UV/serigrafia), aplicação de
+ * vinil adesivo") — nunca uma lista genérica de "qualquer acabamento",
+ * só os termos que o backend hoje NUNCA comunica como opção confirmada
+ * em nenhum nextAction/questionContext.
+ */
+const DECORACAO_INVENTADA_PATTERN = /gravação a laser|gravacao a laser|impress[ãa]o\s*\(?\s*uv|serigrafia|vinil adesivo/i;
+
 const HANDOFF_ACTIONS = new Set(["REQUEST_QUOTE_REVIEW", "READY_FOR_QUOTE_REVIEW", "REQUEST_PRODUCT_MAPPING_REVIEW", "ESCALATE_UNSUPPORTED"]);
 const HANDOFF_PHRASES = /\b(equipe|atendente|pessoa|humano|time comercial) (vai|vai te|vai conferir|assume|entra em contato)|encaminhar (para|pra) (nossa )?(equipe|atendente|time comercial)/i;
 
@@ -187,6 +197,19 @@ export function evaluateResponseQuality(input: QualityEvaluationInput): QualityF
     if (semOpcaoAutorizada && ENUMERACAO_DE_OPCOES.test(text)) {
       findings.push({ code: "MODELO_NAO_AUTORIZADO_MENCIONADO", detail: "backend não forneceu nenhum modelo real (availableModelNames vazio/nulo), mas a resposta parece enumerar opções concretas — provável invenção" });
     }
+  }
+
+  // 8c. Modalidade de decoração/acabamento inventada — FASE 3.6K, achado
+  // real do Piloto 03: a resposta mencionou "gravação a laser",
+  // "impressão UV/serigrafia" ou "vinil adesivo" como opções — nenhuma
+  // delas é comunicada pelo backend como uma lista confirmada (não existe,
+  // hoje, um `availableDecorationOptions` análogo a `availableModelNames`)
+  // — ao contrário do caso de modelo (onde um nome real PODE legitimamente
+  // aparecer), aqui QUALQUER menção a estes termos específicos já é, por
+  // definição, invenção — nunca o backend autorizou nenhum deles como
+  // disponível para o cliente escolher.
+  if (DECORACAO_INVENTADA_PATTERN.test(text)) {
+    findings.push({ code: "MODALIDADE_DECORACAO_NAO_AUTORIZADA", detail: "resposta menciona uma modalidade de acabamento/decoração (gravação a laser, impressão UV/serigrafia, vinil adesivo) que o backend nunca confirmou como opção disponível — provável invenção" });
   }
 
   // 9. Pula campo obrigatório — backend decidiu perguntar algo (ASK_*) mas a resposta não contém nenhuma pergunta.

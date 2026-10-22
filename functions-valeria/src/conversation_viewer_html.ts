@@ -55,6 +55,7 @@ const NEXT_ACTION_RATIONALE: Record<string, string> = {
   REQUEST_PRODUCT_MAPPING_REVIEW: "Modelo comercial reconhecido, mas sem productId mapeado — backend já acionou revisão humana.",
   ESCALATE_UNSUPPORTED: "Categoria fora de qualquer catálogo ativo — backend decidiu escalar.",
   CONTINUE_CUSTOM_TECHNICAL_BRIEFING: "Backend seedou o briefing personalizado, mas sem um próximo campo específico calculado ainda.",
+  REQUEST_CUSTOM_QUOTE_REVIEW: "Backend confirmou que o briefing personalizado está completo e já acionou a revisão humana (ou já tem rascunho pronto) — nunca repetir o briefing nem perguntar mais nada.",
   CONFIRM_CATALOG_OPTION: "Backend sugeriu uma opção de catálogo e aguarda confirmação do cliente.",
 };
 

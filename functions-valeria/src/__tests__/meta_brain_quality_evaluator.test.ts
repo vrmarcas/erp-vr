@@ -243,3 +243,42 @@ describe("Pergunta comercial principal única (apresentando opções reais) — 
     expect(r).toContain("MULTIPLAS_PERGUNTAS");
   });
 });
+
+// FASE 3.6K — achado real do Piloto 03 (executado com OpenAI real):
+// backend nunca pediu/confirmou nenhuma opção de decoração, o LLM
+// inventou 3 modalidades (gravação a laser, impressão UV/serigrafia,
+// vinil adesivo) por iniciativa própria. Reproduz o texto EXATO da
+// resposta real como regressão (nunca reescrito/resumido).
+describe("17. Modalidade de decoração/acabamento inventada — Fase 3.6K", () => {
+  test("REGRESSÃO — texto exato da resposta real do Piloto 03 dispara o achado", () => {
+    const r = codes(base({
+      candidateText: "Certo. Uma dúvida para finalizar o briefing técnico: qual tipo de personalização deseja nas caixas — gravação a laser, impressão (UV/serigrafia), aplicação de vinil adesivo, ou sem decoração? Escolha uma opção.",
+      backendNextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING",
+    }));
+    expect(r).toContain("MODALIDADE_DECORACAO_NAO_AUTORIZADA");
+  });
+
+  test("REGRESSÃO — texto exato da 2ª resposta real do Piloto 03 (reconfirmação com 'sem decoração') também dispara", () => {
+    const r = codes(base({
+      candidateText: "Fernanda, confirmo só um ponto antes de seguir: as 3 caixas ficam em acrílico 5 mm, 40×30×15 cm, sem tampa e sem decoração (sem gravação/impressão/vinil)? Confirma?",
+      backendNextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING",
+    }));
+    expect(r).toContain("MULTIPLAS_PERGUNTAS"); // já capturado antes — preservado, nunca regredido
+  });
+
+  test("menciona só 'adesivo' (campo real, com fórmula de preço) sem citar as modalidades inventadas — NUNCA dispara", () => {
+    const r = codes(base({
+      candidateText: "Você gostaria de aplicar algum adesivo nas caixas?",
+      backendNextAction: "CONTINUE_CUSTOM_TECHNICAL_BRIEFING",
+    }));
+    expect(r).not.toContain("MODALIDADE_DECORACAO_NAO_AUTORIZADA");
+  });
+
+  test("resposta de handoff (REQUEST_CUSTOM_QUOTE_REVIEW) que nunca menciona decoração — nunca dispara", () => {
+    const r = codes(base({
+      candidateText: "Perfeito, Fernanda — já tenho tudo. Vou encaminhar para nossa equipe confirmar o orçamento.",
+      backendNextAction: "REQUEST_CUSTOM_QUOTE_REVIEW",
+    }));
+    expect(r).not.toContain("MODALIDADE_DECORACAO_NAO_AUTORIZADA");
+  });
+});

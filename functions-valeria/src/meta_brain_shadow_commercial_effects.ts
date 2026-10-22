@@ -104,5 +104,15 @@ export async function describeCustomQuoteForShadow(): Promise<{
   handoffRequested: boolean;
   reason: string | null;
 }> {
-  return { outcome: "REQUIRES_HUMAN_VALIDATION", orcamentoId: null, atendimentoId: null, handoffRequested: false, reason: "modo sombra — nunca prepara orçamento de verdade" };
+  // FASE 3.6K — achado real (auditoria do Piloto 03): `handoffRequested`
+  // aqui SEMPRE era `false`, mesmo descrevendo o outcome
+  // "REQUIRES_HUMAN_VALIDATION" (que, pela própria definição, SEMPRE
+  // significa "um handoff seria/foi solicitado") — isso fazia o relatório
+  // mostrar `customQuoteHandoffRequested:false` no turno em que o
+  // handoff é "descrito" por aqui e `true` nos turnos seguintes (onde
+  // meta_brain_tools.ts já marca como promovido e hardcoda `true`),
+  // uma inconsistência só de relato, nunca um efeito real (este
+  // descritor nunca grava nada de verdade, com ou sem este campo).
+  // `true` aqui é só mais fiel ao que o outcome já significa.
+  return { outcome: "REQUIRES_HUMAN_VALIDATION", orcamentoId: null, atendimentoId: null, handoffRequested: true, reason: "modo sombra — nunca prepara orçamento de verdade" };
 }

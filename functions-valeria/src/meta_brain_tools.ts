@@ -753,6 +753,11 @@ export async function executeAtualizarQualificacao(
     technicalNextField,
     technicalCategory: technicalCategoryAtual,
     availableModelNames,
+    // FASE 3.6K — achado real (Piloto 03): handoff/rascunho já acionado
+    // (nesta chamada OU numa anterior, via draftAtualizado.promovido) —
+    // nunca mais deixa o LLM sem orientação concreta quando não há mais
+    // nenhum campo técnico pendente.
+    customQuoteReadyForHandoff: persistence.customQuoteHandoffRequested || persistence.customQuoteDraftCreated,
   });
 
   const output = buildQualificationOutput(draftAtualizado, qualification, next, persistence);
