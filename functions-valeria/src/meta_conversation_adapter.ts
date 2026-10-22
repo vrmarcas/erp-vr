@@ -145,6 +145,15 @@ export async function persistOutboundHomolog(opts: {
         direction: "outbound",
         origem: opts.origem,
         text: opts.text,
+        // Fase 3.6F — ACHADO REAL: este documento nunca tinha `timestampMs`.
+        // `getRecentHomologMessages` usa `.orderBy("timestampMs", "desc")` —
+        // o Firestore exclui do resultado qualquer documento que não tenha
+        // o campo usado no orderBy, então toda mensagem de SAÍDA (a
+        // própria resposta da Valéria) ficava INVISÍVEL para o histórico
+        // que o cérebro lê no próximo turno — só as mensagens do cliente
+        // apareciam. Corrigido adicionando o mesmo campo que as mensagens
+        // inbound já têm (ver persistInboundHomolog acima).
+        timestampMs: now,
         createdAt: now,
       },
       { merge: false }
