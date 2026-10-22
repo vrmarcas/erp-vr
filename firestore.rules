@@ -624,6 +624,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── Classificação de problema + casos de regressão (Fase 3.7I,
+    // 2026-10-22) — transforma uma avaliação da Central em teste. Leitura
+    // só Master; escrita exclusiva via Cloud Function (ciaClassificarFeedback/
+    // ciaGerarCasoRegressao, functions/src/central_inteligencia.ts) OU via
+    // Admin SDK do executor local (functions-valeria/src/run_regression_cases_cli.ts,
+    // nunca publicado, só gravação local via emulador/credencial de serviço)
+    // — nunca o client.
+    match /valeria_feedback_classificacao/{feedbackId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+    match /valeria_regression_case/{caseId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
     // ── Nega por padrão qualquer coleção não listada explicitamente acima ────
     // ACHADO CRÍTICO desta rodada (autodescoberto e autocorrigido): a versão
     // anterior deste catch-all fazia `allow read,write: if isAuthenticated()

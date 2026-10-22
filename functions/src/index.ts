@@ -184,4 +184,4 @@ export {
 } from "./atendimentos";
 
 // ── Central de Inteligência da Valéria (Fase 3.7G) ────────────────────────────
-export { ciaRegistrarFeedback } from "./central_inteligencia";
+export { ciaRegistrarFeedback, ciaClassificarFeedback, ciaGerarCasoRegressao } from "./central_inteligencia";

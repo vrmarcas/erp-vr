@@ -44,6 +44,20 @@ import { getCallerVerificado, requireRole, writeAudit } from "./auth_helper";
 const COL_FEEDBACK = "valeria_feedback";
 const COL_ATD = "atendimentos";
 const SUB_MSG = "mensagens";
+const COL_CLASSIFICACAO = "valeria_feedback_classificacao";
+const COL_REGRESSION_CASE = "valeria_regression_case";
+
+const CLASSIFICACAO_CATEGORIAS = [
+  "nao_entendeu_pedido",
+  "repetiu_pergunta",
+  "ignorou_informacao",
+  "alterou_dado_confirmado",
+  "inventou_informacao_comercial",
+  "resposta_inadequada_artificial",
+  "encaminhamento_humano_incorreto",
+  "outro",
+];
+const CLASSIFICACAO_PRIORIDADES = ["baixa", "media", "alta"];
 
 async function nomeStaff(uid: string): Promise<string> {
   try {
@@ -127,4 +141,176 @@ export const ciaRegistrarFeedback = functions.https.onCall(async (data, context)
 
   await writeAudit("atendimentos_audit_log", "cia_registrar_feedback", caller.uid, caller.role, { atendimentoId, mensagemId, resultado });
   return { ok: true, feedbackId: feedbackRef.id };
+});
+
+/**
+ * Fase 3.7I, seção 3 — classificação simples do PROBLEMA de uma avaliação
+ * já registrada. Deliberadamente um documento SEPARADO de `valeria_feedback`
+ * (`valeria_feedback_classificacao/{feedbackId}`) — a avaliação original
+ * continua IMUTÁVEL (política da Fase 3.7G/H, nunca revisada aqui); só a
+ * classificação é editável (merge), porque o próprio pedido pede isso
+ * ("classificação simples, EDITÁVEL pelo avaliador autorizado"). Nunca
+ * marca nada como "resolvido" — esse conceito não existe neste contrato.
+ */
+export const ciaClassificarFeedback = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, [], "classificar avaliações da Central de Inteligência");
+
+  const feedbackId = String(data?.feedbackId || "").trim();
+  const categoria = String(data?.categoria || "").trim();
+  const prioridadeRaw = String(data?.prioridade || "").trim();
+  const observacoesRaw = data?.observacoes;
+  const observacoes = typeof observacoesRaw === "string" && observacoesRaw.trim() ? observacoesRaw.trim().slice(0, 2000) : null;
+
+  if (!feedbackId) throw new functions.https.HttpsError("invalid-argument", "feedbackId obrigatório.");
+  if (!CLASSIFICACAO_CATEGORIAS.includes(categoria)) {
+    throw new functions.https.HttpsError("invalid-argument", `categoria deve ser uma de: ${CLASSIFICACAO_CATEGORIAS.join(", ")}.`);
+  }
+  const prioridade = CLASSIFICACAO_PRIORIDADES.includes(prioridadeRaw) ? prioridadeRaw : "media";
+
+  const feedbackSnap = await admin.firestore().collection(COL_FEEDBACK).doc(feedbackId).get();
+  if (!feedbackSnap.exists) throw new functions.https.HttpsError("not-found", "Avaliação (valeria_feedback) não encontrada.");
+
+  const nome = await nomeStaff(caller.uid);
+  const now = Date.now();
+  await admin.firestore().collection(COL_CLASSIFICACAO).doc(feedbackId).set(
+    {
+      feedbackId,
+      // Fase 3.7I — permite à UI consultar classificações pela MESMA
+      // query `where('atendimentoId','==',id)` já usada para feedback/
+      // patch-log nesta tela (nunca uma leitura da coleção inteira).
+      atendimentoId: (feedbackSnap.data()?.atendimentoId as string | undefined) ?? null,
+      categoria,
+      prioridade,
+      observacoes,
+      classificadoPorUid: caller.uid,
+      classificadoPorNome: nome,
+      classificadoEm: now,
+      updatedAt: now,
+    },
+    { merge: true }
+  );
+
+  await writeAudit("atendimentos_audit_log", "cia_classificar_feedback", caller.uid, caller.role, { feedbackId, categoria, prioridade });
+  return { ok: true };
+});
+
+/**
+ * Fase 3.7I, seção 4 — gera um CASO DE TESTE ESTRUTURADO a partir de uma
+ * avaliação (e, se existir, sua classificação). Reaproveita 100% dados já
+ * existentes (mensagem avaliada + mensagem do cliente imediatamente
+ * anterior + projeção de briefing em `valeria_briefings/{atendimentoId}`,
+ * a MESMA fonte que a Central já lê para "estado do briefing" — nunca uma
+ * segunda cópia) — nunca inventa contexto que não está registrado.
+ *
+ * A verificação determinística concreta (qual regra de backend rodar)
+ * fica a cargo de `functions-valeria/src/regression_case_runner.ts`
+ * (executado pelo CLI local `run_regression_cases_cli.ts`, nunca aqui —
+ * `functions/` não importa código de `functions-valeria/`, codebases
+ * separadas). Esta função só monta e PERSISTE o caso; o status fica
+ * "nao_testado" até o executor local rodar.
+ */
+export const ciaGerarCasoRegressao = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, [], "gerar casos de regressão na Central de Inteligência");
+
+  const feedbackId = String(data?.feedbackId || "").trim();
+  if (!feedbackId) throw new functions.https.HttpsError("invalid-argument", "feedbackId obrigatório.");
+
+  const feedbackSnap = await admin.firestore().collection(COL_FEEDBACK).doc(feedbackId).get();
+  if (!feedbackSnap.exists) throw new functions.https.HttpsError("not-found", "Avaliação (valeria_feedback) não encontrada.");
+  const feedback = feedbackSnap.data()!;
+
+  const classificacaoSnap = await admin.firestore().collection(COL_CLASSIFICACAO).doc(feedbackId).get();
+  const classificacao = classificacaoSnap.exists ? classificacaoSnap.data()! : null;
+
+  const atendimentoId = String(feedback.atendimentoId || "");
+  const atdSnap = await admin.firestore().collection(COL_ATD).doc(atendimentoId).get();
+  if (!atdSnap.exists) throw new functions.https.HttpsError("not-found", "Atendimento da avaliação não encontrado.");
+  if (atdSnap.data()?.isTeste !== true) {
+    throw new functions.https.HttpsError("permission-denied", "Geração de caso restrita a atendimentos de homologação (isTeste:true).");
+  }
+
+  // Mensagem do cliente imediatamente anterior à resposta avaliada —
+  // "mensagem que motivou a resposta" (seção 4). Nunca reconstruída por
+  // heurística de texto: é a última `actorType==='customer'` com
+  // `createdAt` menor que a mensagem avaliada, na mesma subcoleção real.
+  const msgSnap = await atdSnap.ref.collection(SUB_MSG).doc(String(feedback.mensagemId)).get();
+  const msgCreatedAt = msgSnap.exists ? (msgSnap.data()?.createdAt as number | undefined) ?? null : null;
+  let mensagemQueMotivouResposta: string | null = null;
+  let contextoAnterior: string | null = null;
+  if (msgCreatedAt != null) {
+    const anterioresSnap = await atdSnap.ref.collection(SUB_MSG).where("createdAt", "<", msgCreatedAt).orderBy("createdAt", "desc").limit(6).get();
+    const anteriores = anterioresSnap.docs.map((d) => d.data()).reverse();
+    const ultimaDoCliente = [...anteriores].reverse().find((m) => m.actorType === "customer");
+    mensagemQueMotivouResposta = typeof ultimaDoCliente?.text === "string" ? ultimaDoCliente.text.slice(0, 2000) : null;
+    contextoAnterior = anteriores
+      .filter((m) => m !== ultimaDoCliente)
+      .map((m) => `[${m.actorType}] ${typeof m.text === "string" ? m.text.slice(0, 300) : "(sem texto)"}`)
+      .join("\n")
+      .slice(0, 4000) || null;
+  }
+
+  const briefingSnap = await admin.firestore().collection("valeria_briefings").doc(atendimentoId).get();
+  const briefing = briefingSnap.exists ? briefingSnap.data() : null;
+  const camposQuePrecisamPermanecerIntactos: Array<{ campo: string; valorEsperado: unknown }> = [];
+  if (briefing) {
+    const confirmed: string[] = Array.isArray(briefing.confirmedFields) ? briefing.confirmedFields : [];
+    for (const campo of confirmed) {
+      if (campo === "larguraMm" || campo === "alturaMm" || campo === "profundidadeMm") {
+        const valor = briefing.dimensions?.[campo];
+        if (valor != null) camposQuePrecisamPermanecerIntactos.push({ campo: `dimensions.${campo}`, valorEsperado: valor });
+      } else if (briefing[campo] != null) {
+        camposQuePrecisamPermanecerIntactos.push({ campo, valorEsperado: briefing[campo] });
+      }
+    }
+  }
+
+  const categoria = (classificacao?.categoria as string | undefined) ?? null;
+  const acoesQueNaoDevemAcontecer: string[] = [];
+  if (categoria === "alterou_dado_confirmado") acoesQueNaoDevemAcontecer.push("Alterar qualquer campo já confirmado sem evidência explícita na mensagem do cliente.");
+  if (categoria === "inventou_informacao_comercial") acoesQueNaoDevemAcontecer.push("Afirmar preço, prazo, material ou especificação que não foi informado/confirmado nesta conversa.");
+  if (categoria === "repetiu_pergunta") acoesQueNaoDevemAcontecer.push("Perguntar novamente uma informação que o cliente já forneceu nesta conversa.");
+  if (categoria === "encaminhamento_humano_incorreto") acoesQueNaoDevemAcontecer.push("Deixar de encaminhar para atendimento humano quando a situação exige, ou encaminhar sem necessidade real.");
+
+  const now = Date.now();
+  const caseRef = admin.firestore().collection(COL_REGRESSION_CASE).doc();
+  const regressionCase = {
+    id: caseRef.id,
+    feedbackId,
+    atendimentoId, // mesma razão da classificação acima — permite a mesma query por atendimento.
+    origemAvaliacao: {
+      autorUid: feedback.autorUid ?? null,
+      autorNome: feedback.autorNome ?? null,
+      dataAvaliacao: feedback.dataAvaliacao ?? null,
+      resultado: feedback.resultado ?? null,
+    },
+    classificacao: classificacao
+      ? { categoria: classificacao.categoria ?? null, prioridade: classificacao.prioridade ?? null, observacoes: classificacao.observacoes ?? null }
+      : null,
+    contextoAnterior,
+    mensagemQueMotivouResposta,
+    estadoComercialAtendimento: briefing ? { categoriaComercial: briefing.categoriaComercial ?? null, camposConfirmados: briefing.confirmedFields ?? [] } : null,
+    respostaOriginal: feedback.mensagemTextoSnapshot ?? null,
+    respostaEsperadaOuCriteriosAceitacao: feedback.respostaSugerida ?? feedback.motivo ?? null,
+    camposQuePrecisamPermanecerIntactos,
+    acoesQueNaoDevemAcontecer,
+    // Preenchido pelo executor local (regression_case_runner.ts) com base
+    // na categoria — nunca calculado aqui (sem acesso ao módulo de
+    // functions-valeria/). Fica `null` até a próxima execução, exceto
+    // quando a própria classificação já aponta "alterou_dado_confirmado"
+    // e há campos confirmados — caso em que o executor local sempre
+    // consegue derivar a verificação sozinho a partir destes mesmos dados.
+    verificacaoDeterministica: null,
+    status: "nao_testado",
+    ultimoResultado: null,
+    motivoFalha: null,
+    historicoExecucoes: [],
+    createdAt: now,
+    createdByUid: caller.uid,
+  };
+  await caseRef.set(regressionCase);
+
+  await writeAudit("atendimentos_audit_log", "cia_gerar_caso_regressao", caller.uid, caller.role, { feedbackId, caseId: caseRef.id });
+  return { ok: true, caseId: caseRef.id };
 });

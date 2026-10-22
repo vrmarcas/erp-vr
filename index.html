@@ -38603,6 +38603,12 @@ var CIA_ATD_CACHE = [];
 var CIA_BRIEFING_UNSUB = null;
 var CIA_BRIEFING_CACHE = null;
 var CIA_SELECTED_FEEDBACK_IDS = {};
+// Fase 3.7I — classificação de problema (seção 3) + casos de regressão (seção 4/6).
+var CIA_CLASSIF_UNSUB = null;
+var CIA_CLASSIF_CACHE = {}; // por feedbackId
+var CIA_CASES_UNSUB = null;
+var CIA_CASES_CACHE = [];
+var CIA_CLASSIF_FORM_OPEN = null; // feedbackId com o formulário de classificação aberto
 
 function ciaInit(){
   var body = document.getElementById('ciaListaBody');
@@ -38671,6 +38677,80 @@ function ciaSelecionar(id){
   ciaFeedbackListenerInit(id);
   ciaPatchLogListenerInit(id);
   ciaBriefingListenerInit(id);
+  ciaClassificacaoListenerInit(id);
+  ciaCasosListenerInit(id);
+}
+
+// Fase 3.7I, seção 3 — classificação (editável) de cada avaliação desta
+// conversa. Documento SEPARADO de valeria_feedback (nunca altera a
+// avaliação original — ver central_inteligencia.ts::ciaClassificarFeedback).
+function ciaClassificacaoListenerInit(atendimentoId){
+  if(CIA_CLASSIF_UNSUB){ CIA_CLASSIF_UNSUB(); CIA_CLASSIF_UNSUB=null; }
+  CIA_CLASSIF_CACHE = {};
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_CLASSIF_UNSUB = _db.collection('valeria_feedback_classificacao').where('atendimentoId','==',atendimentoId).onSnapshot(function(snap){
+    var map = {};
+    snap.docs.forEach(function(d){ var v=d.data(); map[v.feedbackId]=v; });
+    CIA_CLASSIF_CACHE = map;
+    ciaRenderPainel();
+  }, function(e){ console.warn('[CentralInteligencia] classificação indisponível:', e&&e.code); CIA_CLASSIF_CACHE={}; });
+}
+
+// Fase 3.7I, seção 6 — casos de regressão gerados a partir de avaliações
+// desta conversa (status/último resultado — nunca um sistema de
+// analytics amplo, só a consulta pedida).
+function ciaCasosListenerInit(atendimentoId){
+  if(CIA_CASES_UNSUB){ CIA_CASES_UNSUB(); CIA_CASES_UNSUB=null; }
+  CIA_CASES_CACHE = [];
+  if(typeof _db==='undefined' || !_db) return;
+  CIA_CASES_UNSUB = _db.collection('valeria_regression_case').where('atendimentoId','==',atendimentoId).onSnapshot(function(snap){
+    CIA_CASES_CACHE = snap.docs.map(function(d){ return d.data(); }).sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    ciaRenderPainel();
+  }, function(e){ console.warn('[CentralInteligencia] casos de regressão indisponíveis:', e&&e.code); CIA_CASES_CACHE=[]; });
+}
+
+function ciaAbrirClassificacao(feedbackId){
+  CIA_CLASSIF_FORM_OPEN = (CIA_CLASSIF_FORM_OPEN===feedbackId) ? null : feedbackId;
+  ciaRenderPainel();
+}
+
+var CIA_CLASSIF_CATEGORIAS = [
+  ['nao_entendeu_pedido', 'Não entendeu o pedido'],
+  ['repetiu_pergunta', 'Repetiu pergunta'],
+  ['ignorou_informacao', 'Ignorou informação já fornecida'],
+  ['alterou_dado_confirmado', 'Alterou dado confirmado'],
+  ['inventou_informacao_comercial', 'Inventou informação comercial'],
+  ['resposta_inadequada_artificial', 'Resposta inadequada ou artificial'],
+  ['encaminhamento_humano_incorreto', 'Encaminhamento humano incorreto'],
+  ['outro', 'Outro'],
+];
+
+function ciaSalvarClassificacao(feedbackId){
+  if(CIA_BUSY) return;
+  var categoria = (document.getElementById('ciaClassCategoria_'+feedbackId)||{}).value;
+  var prioridade = (document.getElementById('ciaClassPrioridade_'+feedbackId)||{}).value || 'media';
+  var observacoes = (document.getElementById('ciaClassObs_'+feedbackId)||{}).value || '';
+  if(!categoria){ showToast('Selecione uma classificação.','erro'); return; }
+  CIA_BUSY = true;
+  firebase.functions().httpsCallable('ciaClassificarFeedback')({ feedbackId: feedbackId, categoria: categoria, prioridade: prioridade, observacoes: observacoes })
+    .then(function(){ showToast('Classificação salva.','ok'); CIA_CLASSIF_FORM_OPEN = null; })
+    .catch(function(e){ console.error(e); showToast('Erro ao salvar classificação: '+(e&&e.message||''),'erro'); })
+    .finally(function(){ CIA_BUSY = false; ciaRenderPainel(); });
+}
+
+function ciaGerarCasoRegressao(feedbackId){
+  if(CIA_BUSY) return;
+  CIA_BUSY = true;
+  firebase.functions().httpsCallable('ciaGerarCasoRegressao')({ feedbackId: feedbackId })
+    .then(function(){ showToast('Caso de regressão gerado — execute o runner local para obter o resultado.','ok'); })
+    .catch(function(e){ console.error(e); showToast('Erro ao gerar caso: '+(e&&e.message||''),'erro'); })
+    .finally(function(){ CIA_BUSY = false; ciaRenderPainel(); });
+}
+
+function ciaStatusCasoLabel(status){
+  if(status==='passou') return { texto:'✅ Passou', cls:'cia-sync-ok' };
+  if(status==='falhou') return { texto:'❌ Falhou', cls:'cia-sync-falha' };
+  return { texto:'⏳ Não testado', cls:'' };
 }
 
 // Fase 3.7H, seção 7 — "exibir estado de sincronização do briefing".
@@ -38840,6 +38920,35 @@ function ciaRenderPainel(){
       var hora = f.dataAvaliacao ? new Date(f.dataAvaliacao).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
       var ehMaisRecente = maisRecentePorMsg[f.mensagemId]===f;
       var marcado = CIA_SELECTED_FEEDBACK_IDS[f.id] ? ' checked' : '';
+      // Fase 3.7I, seção 3 — classificação do problema (editável, nunca altera f.* original).
+      var classif = CIA_CLASSIF_CACHE[f.id] || null;
+      var formAberto = CIA_CLASSIF_FORM_OPEN === f.id;
+      var classifHtml = '<div style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">';
+      if(classif && !formAberto){
+        var catLabel = (CIA_CLASSIF_CATEGORIAS.find(function(c){return c[0]===classif.categoria;})||[null,classif.categoria])[1];
+        classifHtml += '<div style="font-size:11px"><strong>Classificação:</strong> '+ciaEsc(catLabel)+' · prioridade '+ciaEsc(classif.prioridade||'media')+'</div>';
+        if(classif.observacoes) classifHtml += '<div style="font-size:10.5px;color:var(--muted)">'+ciaEsc(classif.observacoes)+'</div>';
+        classifHtml += '<button class="cia-btn-cancel" style="margin-top:4px" onclick="ciaAbrirClassificacao(\''+f.id+'\')">✏️ Editar classificação</button>';
+      } else if(formAberto){
+        classifHtml += '<select id="ciaClassCategoria_'+f.id+'" style="width:100%;margin-bottom:4px;font-size:11px">'
+          + '<option value="">Selecione o problema…</option>'
+          + CIA_CLASSIF_CATEGORIAS.map(function(c){ return '<option value="'+c[0]+'"'+((classif&&classif.categoria===c[0])?' selected':'')+'>'+ciaEsc(c[1])+'</option>'; }).join('')
+          + '</select>'
+          + '<select id="ciaClassPrioridade_'+f.id+'" style="width:100%;margin-bottom:4px;font-size:11px">'
+          +   '<option value="baixa"'+((classif&&classif.prioridade==='baixa')?' selected':'')+'>Prioridade baixa</option>'
+          +   '<option value="media"'+((!classif||classif.prioridade==='media')?' selected':'')+'>Prioridade média</option>'
+          +   '<option value="alta"'+((classif&&classif.prioridade==='alta')?' selected':'')+'>Prioridade alta</option>'
+          + '</select>'
+          + '<textarea id="ciaClassObs_'+f.id+'" placeholder="Observações (opcional)" style="width:100%;font-size:11px;min-height:40px">'+ciaEsc((classif&&classif.observacoes)||'')+'</textarea>'
+          + '<div class="cia-form-actions" style="margin-top:4px">'
+          +   '<button class="cia-btn-avaliar" onclick="ciaSalvarClassificacao(\''+f.id+'\')">Salvar classificação</button>'
+          +   '<button class="cia-btn-cancel" onclick="ciaAbrirClassificacao(\''+f.id+'\')">Cancelar</button>'
+          + '</div>';
+      } else {
+        classifHtml += '<button class="cia-btn-cancel" onclick="ciaAbrirClassificacao(\''+f.id+'\')">🏷️ Classificar problema</button>';
+      }
+      classifHtml += '<button class="cia-btn-cancel" style="margin-top:4px" onclick="ciaGerarCasoRegressao(\''+f.id+'\')">🧪 Gerar caso de regressão</button>';
+      classifHtml += '</div>';
       return '<div class="cia-feedback-card cia-feedback-'+(f.resultado==='adequada'?'ok':'warn')+'">'
         + '<div style="display:flex;align-items:flex-start;gap:7px">'
         +   '<input type="checkbox" onclick="ciaToggleSelecao(\''+f.id+'\', this.checked)"'+marcado+' style="margin-top:2px">'
@@ -38849,6 +38958,7 @@ function ciaRenderPainel(){
         +     (f.respostaSugerida ? ('<div class="cia-feedback-label">Resposta sugerida</div><div>'+ciaEsc(f.respostaSugerida)+'</div>') : '')
         +     (f.versaoInstrucao ? ('<div class="cia-feedback-label">Versão</div><div>'+ciaEsc(f.versaoInstrucao)+'</div>') : '')
         +     '<div style="font-size:10px;color:var(--muted);margin-top:5px">'+ciaEsc(f.autorNome||'')+' · '+hora+'</div>'
+        +     classifHtml
         +   '</div>'
         + '</div></div>';
     }).join('');
@@ -38870,6 +38980,27 @@ function ciaRenderPainel(){
     }).join('');
   }
   html += '</div>';
+
+  // ── Casos de regressão (Fase 3.7I, seção 6) ─────────────────────────────
+  html += '<div class="atd-painel-sec"><h4>Casos de regressão</h4>';
+  if(!CIA_CASES_CACHE.length){
+    html += '<div style="font-size:11.5px;color:var(--muted)">Nenhum caso gerado ainda nesta conversa.</div>';
+  } else {
+    html += CIA_CASES_CACHE.map(function(c){
+      var st = ciaStatusCasoLabel(c.status);
+      var dataGer = c.createdAt ? new Date(c.createdAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+      return '<div class="cia-patchlog-card">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center">'
+        +   '<div class="'+st.cls+'" style="font-weight:700">'+st.texto+'</div>'
+        +   '<div style="font-size:10px;color:var(--muted)">'+dataGer+'</div>'
+        + '</div>'
+        + (c.classificacao ? ('<div style="font-size:11px;margin-top:3px">'+ciaEsc((CIA_CLASSIF_CATEGORIAS.find(function(x){return x[0]===c.classificacao.categoria;})||[null,c.classificacao.categoria])[1])+'</div>') : '')
+        + (c.motivoFalha ? ('<div class="cia-patchlog-row">⚠️ '+ciaEsc(c.motivoFalha)+'</div>') : '')
+        + '</div>';
+    }).join('');
+  }
+  html += '</div>';
+
   el.innerHTML = html;
 }
 
