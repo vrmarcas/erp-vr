@@ -303,6 +303,49 @@ d("meta_webhook_local_integration — Firestore Emulator real (Fase 3.7C)", () =
     expect(sender).not.toHaveBeenCalled();
   });
 
+  test("8/9 (pipeline completo novo). A mesma corrida, mas através do ValeriaLlmBrain real + webhook local — prova o GATE FINAL (finalSendAuthorizer) de ponta a ponta", async () => {
+    const { handleMetaWebhookLocalIntegrationPost } = require("../meta_webhook_local_integration");
+    const { atendimentoIdForMeta } = require("../meta_identity_bridge");
+    const { assumirAtendimentoHumano } = require("../meta_human_control");
+    const from = uniq("5511900010011");
+    const atendimentoId = atendimentoIdForMeta(ORG_ID, "phone_3_7c", from);
+
+    // Troca TEMPORARIAMENTE o cliente LLM roteirizado do módulo por um que,
+    // na 1ª iteração (decidindo a tool call), simula "o modelo real
+    // demorou" assumindo o atendimento ANTES de devolver a chamada de
+    // ferramenta — exatamente o cenário "resposta gerada antes, concluída
+    // depois de uma tomada humana".
+    const { __TEST_ONLY_setScriptedClientFactory } = require("../meta_webhook_local_integration");
+    const FUNC = { uid: "uid_corrida_pipeline", nome: "[TESTE] Corrida Pipeline" };
+    let assumiuUmaVez = false;
+    __TEST_ONLY_setScriptedClientFactory(() => ({
+      providerName: "scripted_corrida_teste",
+      chat: async (request: any) => {
+        if (!assumiuUmaVez) {
+          assumiuUmaVez = true;
+          await assumirAtendimentoHumano(atendimentoId, FUNC); // "o modelo demorou" — humano assume no meio
+        }
+        return {
+          ok: true, text: "Resposta que NUNCA deveria sair", toolCalls: [],
+          usage: { inputTokens: 5, outputTokens: 5 }, model: request.model, latencyMs: 1,
+          errorCode: null, errorMessage: null, finishReason: "stop",
+        };
+      },
+    }));
+
+    try {
+      const payload = wrap({ metadata: { phone_number_id: "phone_3_7c" }, messages: [msg(uniq("wamid"), from, "oi, quero um orçamento")] });
+      await handleMetaWebhookLocalIntegrationPost(fakePostReq(payload), fakeRes());
+    } finally {
+      __TEST_ONLY_setScriptedClientFactory(null);
+    }
+
+    const historico = await lerHistorico(atendimentoId);
+    expect(historico.some((m) => m.actorType === "valeria")).toBe(false); // nunca enviada
+    expect(historico.some((m) => m.text === "Resposta que NUNCA deveria sair")).toBe(false);
+    expect(historico.some((m) => m.actorType === "customer")).toBe(true); // mensagem do cliente continua registrada
+  });
+
   test("13/15. Pedido personalizado VR Marcas (caixa) vs briefing que exige revisão humana (troféu)", async () => {
     const { handleMetaWebhookLocalIntegrationPost } = require("../meta_webhook_local_integration");
     const { atendimentoIdForMeta } = require("../meta_identity_bridge");
@@ -318,7 +361,13 @@ d("meta_webhook_local_integration — Firestore Emulator real (Fase 3.7C)", () =
     const atdTrofeu = atendimentoIdForMeta(ORG_ID, "phone_3_7c", fromTrofeu);
     await handleMetaWebhookLocalIntegrationPost(fakePostReq(wrap({ metadata: { phone_number_id: "phone_3_7c" }, messages: [msg(uniq("wamid"), fromTrofeu, "2 troféus")] })), fakeRes());
     const painelTrofeu = await lerPainel(atdTrofeu);
-    expect(painelTrofeu!.produto).toBe("Troféu");
+    // Achado real (auditoria desta fase): troféu/placa NUNCA tiveram
+    // receita embutida (CATEGORIA_PARA_RECEITA só mapeia "caixas" —
+    // meta_brain_tools.ts, decisão pré-existente, não desta fase) — por
+    // isso `produto` fica null por design para troféu, nunca um bug;
+    // `categoriaComercial` é o campo correto para diferenciar.
+    expect(painelTrofeu!.categoriaComercial).toBe("trofeu");
+    expect(painelTrofeu!.quantidade).toBe(2);
     expect(painelTrofeu!.revisaoHumanaNecessaria).toBe(true); // 15 — troféu nunca precifica automaticamente
   });
 
@@ -359,6 +408,15 @@ d("meta_webhook_local_integration — Firestore Emulator real (Fase 3.7C)", () =
     expect(moduloFonte).not.toMatch(/graph\.facebook\.com/i);
   });
 
+  test("Zero chamadas OpenAI — estrutural: este módulo nunca importa nenhum provedor LLM real (llm_provider_openai/llm_provider_anthropic/meta_brain_cost_guard)", () => {
+    const moduloFonte = require("fs").readFileSync(require.resolve("../meta_webhook_local_integration.ts"), "utf8");
+    expect(moduloFonte).not.toMatch(/^import .*llm_provider_openai/m);
+    expect(moduloFonte).not.toMatch(/^import .*llm_provider_anthropic/m);
+    expect(moduloFonte).not.toMatch(/api\.openai\.com|api\.anthropic\.com/i);
+    // O cliente LLM usado é SEMPRE o roteirizado — nunca um provedor real injetado.
+    expect(moduloFonte).toMatch(/buildScriptedLlmToolCallingClient/);
+  });
+
   test("Fail-closed fora do Emulator — assertLocalIntegrationEmulatorOnly lança quando FIRESTORE_EMULATOR_HOST está ausente", () => {
     const { assertLocalIntegrationEmulatorOnly } = require("../meta_webhook_local_integration");
     const original = process.env.FIRESTORE_EMULATOR_HOST;
@@ -368,5 +426,69 @@ d("meta_webhook_local_integration — Firestore Emulator real (Fase 3.7C)", () =
     } finally {
       process.env.FIRESTORE_EMULATOR_HOST = original;
     }
+  });
+
+  test("Fase 3.7D, seção 8 — conversa completa pelo orquestrador real: 3mm→5mm→nome, depois funcionário assume/responde/devolve, Valéria retoma com histórico e briefing corretos", async () => {
+    const { handleMetaWebhookLocalIntegrationPost } = require("../meta_webhook_local_integration");
+    const { atendimentoIdForMeta } = require("../meta_identity_bridge");
+    const { assumirAtendimentoHumano, devolverAtendimentoParaIa } = require("../meta_human_control");
+    const { recordHumanReplyFromErp } = require("../meta_human_message_flow");
+    const { loadNameState } = require("../meta_identity_bridge");
+    const from = uniq("5511900010012");
+    const atendimentoId = atendimentoIdForMeta(ORG_ID, "phone_3_7c", from);
+
+    async function enviar(texto: string) {
+      const payload = wrap({ metadata: { phone_number_id: "phone_3_7c" }, messages: [msg(uniq("wamid"), from, texto)] });
+      const res = fakeRes();
+      await handleMetaWebhookLocalIntegrationPost(fakePostReq(payload), res);
+      return res;
+    }
+
+    // Mensagem 1 — pedido inicial completo, 3mm.
+    const r1 = await enviar("Bom dia! Quero três caixas personalizadas de acrílico de 40x30x15 cm, com 3 mm, sem tampa.");
+    expect(r1.statusCode).toBe(200);
+    const painel1 = await lerPainel(atendimentoId);
+    expect(painel1).toMatchObject({ categoriaComercial: "caixa", quantidade: 3, larguraMm: 400, alturaMm: 300, profundidadeMm: 150, espessuraMm: 3, temTampa: false });
+
+    // Mensagem 2 — correção de espessura.
+    const r2 = await enviar("Na verdade, pode ser 5 mm.");
+    expect(r2.statusCode).toBe(200);
+    const painel2 = await lerPainel(atendimentoId);
+    expect(painel2!.espessuraMm).toBe(5);
+    expect(painel2).toMatchObject({ quantidade: 3, larguraMm: 400, alturaMm: 300, profundidadeMm: 150, temTampa: false }); // resto preservado
+
+    // Mensagem 3 — nome do cliente.
+    const r3 = await enviar("Pode me chamar de Fernanda.");
+    expect(r3.statusCode).toBe(200);
+    const nameState = await loadNameState(atendimentoId);
+    expect(nameState?.firstName).toBe("Fernanda");
+
+    const historicoAntesHumano = await lerHistorico(atendimentoId);
+    expect(historicoAntesHumano.filter((m) => m.actorType === "customer").length).toBe(3);
+    expect(historicoAntesHumano.filter((m) => m.actorType === "valeria").length).toBe(3);
+
+    // Funcionário assume.
+    const FUNC = { uid: "uid_fernanda_3_7d", nome: "[TESTE] Atendente" };
+    await assumirAtendimentoHumano(atendimentoId, FUNC);
+
+    // Funcionário responde.
+    await recordHumanReplyFromErp(atendimentoId, "Oi Fernanda! Já vi seu pedido, um momento.", FUNC, uniq("req"), ORG_ID);
+
+    // Funcionário devolve.
+    await devolverAtendimentoParaIa(atendimentoId, FUNC);
+
+    // Valéria retoma — histórico e briefing permanecem corretos; nenhuma mensagem antiga é reenviada.
+    const r4 = await enviar("Ainda está aí?");
+    expect(r4.statusCode).toBe(200);
+    const painelFinal = await lerPainel(atendimentoId);
+    expect(painelFinal).toMatchObject({ quantidade: 3, espessuraMm: 5, larguraMm: 400, alturaMm: 300, profundidadeMm: 150, temTampa: false }); // nunca regrediu
+
+    const historicoFinal = await lerHistorico(atendimentoId);
+    expect(historicoFinal.filter((m) => m.actorType === "customer").length).toBe(4); // 3 + "ainda está aí?"
+    expect(historicoFinal.filter((m) => m.actorType === "human").length).toBe(1);
+    expect(historicoFinal.filter((m) => m.actorType === "valeria").length).toBe(4); // 3 + a retomada
+    // Nunca duplica nenhuma mensagem antiga da Valéria como se fosse nova.
+    const textosValeria = historicoFinal.filter((m) => m.actorType === "valeria").map((m) => m.text);
+    expect(new Set(textosValeria).size).toBe(textosValeria.length);
   });
 });

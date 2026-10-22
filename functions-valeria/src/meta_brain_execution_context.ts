@@ -80,6 +80,23 @@ export interface TrustedExecutionContext {
    * fornecido pelo modelo (mesma regra de ouro de todo este arquivo).
    */
   profileName?: string | null;
+  /**
+   * Fase 3.7D — seção 4 do pedido: "sequência de processamento não é
+   * necessariamente a mesma coisa que ordem da intenção do cliente".
+   * Este campo é a ÚNICA fonte de ordenação aceita para decidir se um
+   * patch de briefing técnico pode sobrescrever outro: um contador
+   * monotônico por conversa, atribuído no RECEBIMENTO do evento pelo
+   * webhook (nunca o `timestampMs` do payload do cliente, nunca o
+   * horário em que o processamento termina). Opcional de propósito —
+   * `undefined`/`null` preserva EXATAMENTE o comportamento anterior a
+   * esta fase (merge simples, sem ordenação) em todo chamador que não o
+   * define, incluindo o webhook publicado (`meta_webhook.ts`, que usa
+   * `NoOpBrain` e nunca chega a construir este campo de qualquer forma).
+   * Ver `technical_briefing_store.ts::allocateBriefingEventSeq`/
+   * `applyTechnicalBriefingPatchOrdered` e
+   * `meta_brain_tools.ts::executeAtualizarQualificacao`.
+   */
+  briefingEventSeq?: number | null;
 }
 
 /** Mesma fórmula de `meta_conversation_adapter.ts::conversaDocId` — nunca duplicar a lógica, só reexportar o formato por um nome mais explícito neste módulo de segurança. */

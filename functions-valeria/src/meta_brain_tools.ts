@@ -53,7 +53,9 @@ import {
   projectTechnicalBriefingToAtendimentoPainel,
   reconcileTechnicalBriefingProjection,
   markTechnicalBriefingPainelSyncFailure,
+  applyTechnicalBriefingPatchOrdered,
   type TechnicalBriefingPainelExtra,
+  type ApplyBriefingPatchOutcome,
 } from "./technical_briefing_store";
 import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import { loadErpConfig } from "./pricing";
@@ -531,6 +533,13 @@ export interface AtualizarQualificacaoDeps {
   reconcileTechnicalBriefingProjection: (atendimentoId: string, conversationId: string, extra: TechnicalBriefingPainelExtra) => Promise<{ ok: true } | { ok: false; erro: string }>;
   /** FASE 3.7C — registra, no próprio painel, que a sincronização falhou (mesmo depois da reconciliação) — nunca lança, nunca retry em loop. */
   markTechnicalBriefingPainelSyncFailure: (atendimentoId: string, erro: string) => Promise<void>;
+  /**
+   * FASE 3.7D — opcional de propósito (ver `TrustedExecutionContext.briefingEventSeq`):
+   * só é chamado quando o chamador forneceu uma sequência de recebimento
+   * real. Ausente (`undefined`) preserva o merge simples de sempre —
+   * nenhuma mudança de comportamento para quem não optar por isto.
+   */
+  applyTechnicalBriefingPatchOrdered?: (conversationId: string, patch: Partial<TechnicalBriefing>, eventSeq: number) => Promise<ApplyBriefingPatchOutcome>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -547,6 +556,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   projectTechnicalBriefingToPainel: projectTechnicalBriefingToAtendimentoPainel,
   reconcileTechnicalBriefingProjection,
   markTechnicalBriefingPainelSyncFailure,
+  applyTechnicalBriefingPatchOrdered,
 };
 
 export async function executeAtualizarQualificacao(
@@ -746,8 +756,31 @@ export async function executeAtualizarQualificacao(
     // vez que o briefing fica completo).
     const fingerprintAntesDesteTurno = technicalBriefingFingerprint(atual);
 
-    const atualizado = mergeTechnicalBriefing(atual, patch);
-    await deps.saveTechnicalBriefing(context.conversationId, atualizado);
+    // FASE 3.7D — seção 4 do pedido: o merge simples (load+merge+save em
+    // passos separados) nunca protegia contra um evento processado fora
+    // de ordem escrevendo uma instrução antiga por cima de uma mais nova
+    // — corrigido na Fase 3.7C só para o adaptador local; agora conectado
+    // também ao caminho REAL de execução de ferramentas. Só ativa quando
+    // o CHAMADOR (webhook) forneceu `context.briefingEventSeq` — nunca
+    // um comportamento novo por padrão, nunca um 3º conceito de
+    // persistência: é a MESMA `applyTechnicalBriefingPatchOrdered`
+    // (technical_briefing_store.ts) já usada e testada na Fase 3.7C.
+    let atualizado: TechnicalBriefing;
+    if (context.briefingEventSeq != null && deps.applyTechnicalBriefingPatchOrdered) {
+      const outcome = await deps.applyTechnicalBriefingPatchOrdered(context.conversationId, patch, context.briefingEventSeq);
+      if (outcome.applied) {
+        atualizado = outcome.briefing;
+      } else {
+        // Evento obsoleto — um evento mais recente já foi aplicado.
+        // NUNCA sobrescreve; o resto deste turno segue com o estado REAL
+        // mais atual (relido agora), nunca com o patch rejeitado.
+        console.warn(`[meta_brain_tools] patch de briefing técnico descartado por ser mais antigo que o já aplicado (conversationId=${context.conversationId}, eventSeq=${context.briefingEventSeq}).`);
+        atualizado = await deps.loadTechnicalBriefing(context.conversationId);
+      }
+    } else {
+      atualizado = mergeTechnicalBriefing(atual, patch);
+      await deps.saveTechnicalBriefing(context.conversationId, atualizado);
+    }
     persistence.technicalBriefingUpdated = true;
 
     // FASE 3.7B — torna o briefing técnico visível no painel real da aba

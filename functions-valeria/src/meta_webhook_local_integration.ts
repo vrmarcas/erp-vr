@@ -1,68 +1,78 @@
 /**
- * meta_webhook_local_integration.ts — Fase 3.7C (2026-10-22).
+ * meta_webhook_local_integration.ts — Fase 3.7C (2026-10-22), reescrita
+ * na Fase 3.7D (2026-10-22) para usar o ORQUESTRADOR REAL da Valéria
+ * (`ValeriaLlmBrain` + `executeTool`, meta_brain_llm.ts/meta_brain_tools.ts)
+ * em vez de um extrator de texto isolado por fora dele.
  *
  * NUNCA o webhook publicado (`meta_webhook.ts`, que continua intocado:
  * `NoOpBrain`, grava só em `valeria_meta_homolog_*`, nunca chama nenhum
  * módulo deste arquivo). Este é um SEGUNDO ponto de entrada, exclusivo
- * de testes locais, que recebe o MESMO formato de payload assinado da
- * Meta mas processa pela cadeia REAL de integração com o ERP — os
- * mesmos componentes já construídos e testados nas Fases 3.6B/C/3.7A/B:
+ * de testes locais, nunca registrado em `index.ts`/`firebase.json`.
  *
- *   meta_signature → meta_event_parser → meta_idempotency →
- *   meta_identity_bridge (atendimentos REAL, nunca uma coleção isolada
- *   nova) → meta_human_control/meta_human_message_flow → cérebro
- *   MOCKADO/determinístico (nunca a OpenAI real) → technical_briefing_store
- *   (agora com ordenação por sequência de recebimento, seção 5) →
- *   projeção para `valeria_briefings/{atendimentoId}` (o MESMO painel da
- *   aba Atendimentos, Fase 3.7B — nunca uma tela nova).
+ * DIFERENÇA REAL ENTRE OS DOIS PIPELINES (auditoria da Fase 3.7D, seção
+ * 2 do pedido):
+ *  - `meta_webhook.ts`: assinatura → kill switch → parse → dedupe →
+ *    allowlist → `persistInboundHomolog` (coleção ISOLADA de
+ *    homologação) → `NoOpBrain` (lê `getRecentHomologMessages`, a MESMA
+ *    coleção isolada) → nunca alcança envio.
+ *  - Este módulo: assinatura → parse → dedupe (MESMOS módulos
+ *    `meta_signature.ts`/`meta_event_parser.ts`/`meta_idempotency.ts`) →
+ *    `resolveOrCreateIdentity` (atendimento REAL) →
+ *    `recordInboundMessageOnRealAtendimento` → `ValeriaLlmBrain` real,
+ *    mas com HISTÓRICO lido do atendimento REAL (nunca da coleção
+ *    isolada) e ferramentas executadas por `executeTool`
+ *    (`meta_brain_tools.ts`, os MESMOS deps reais que qualquer chamador
+ *    de produção usaria) → `recordOutboundMessageOnRealAtendimento`.
  *
- * FAIL-CLOSED FORA DO EMULATOR (seção 11 do pedido: "qualquer novo
- * adaptador deverá falhar de forma segura fora do Firestore Emulator"):
- * `assertLocalIntegrationEmulatorOnly()` é chamada no TOPO do único
- * ponto de entrada HTTP (`handleMetaWebhookLocalIntegrationPost`) e
- * lança se `FIRESTORE_EMULATOR_HOST` não estiver definido — nunca grava
- * nada, nunca prossegue, mesmo que alguém publique este arquivo por
- * engano num ambiente real. Mesmo padrão já estabelecido em
- * `environment_guard.ts`/`local_real_test_harness_tools.ts`, replicado
- * aqui (nunca importa esses módulos diretamente para não herdar
- * nenhuma outra permissão além desta checagem).
+ * Os dois pipelines NUNCA compartilhavam `meta_identity_bridge.ts`/
+ * `meta_human_control.ts`/`technical_briefing_store.ts` antes desta
+ * fase — o "terceiro pipeline" que a Fase 3.7D pediu para EVITAR seria
+ * reimplementar de novo a leitura de histórico/gate humano/persistência
+ * de mensagens; em vez disso, `meta_brain_llm.ts::ValeriaLlmBrain`
+ * ganhou 3 dependências OPCIONAIS (`historyLoader`/`finalSendAuthorizer`/
+ * `briefingEventSeqAllocator`, todas `undefined` por padrão — o webhook
+ * publicado nunca as define, comportamento idêntico ao de antes desta
+ * fase) que este módulo preenche com as implementações REAIS.
  *
- * CÉREBRO MOCKADO (seção 3 do pedido): `extractDeterministicTechnicalSignals`
- * é um extrator de texto por regex, deliberadamente simples — NUNCA o
- * NLU real (`meta_brain_llm.ts`/`meta_brain_tools.ts`, que dependem de
- * OpenAI, proibido nesta fase). Serve só para que o teste de integração
- * tenha sinais determinísticos e realistas para exercitar
- * `technical_briefing_store.ts` ponta a ponta.
+ * FAIL-CLOSED FORA DO EMULATOR: `assertLocalIntegrationEmulatorOnly()`
+ * no topo do único ponto de entrada HTTP.
  *
- * ENVIO EXTERNO: `simulatedSender` (meta_human_message_flow.ts) NUNCA
- * chama `meta_message_sender.ts`/Graph API real — só marca a mensagem
- * como "enviada" no Firestore, exatamente como os testes da Fase 3.6C/
- * 3.7A já fazem. Nenhuma mensagem sai pelo WhatsApp real por este
- * caminho, em nenhuma circunstância.
+ * CLIENTE LLM ROTEIRIZADO (seção 3 do pedido): `ScriptedLlmToolCallingClient`
+ * implementa `LlmToolCallingClient` (a MESMA interface que um provedor
+ * OpenAI/Anthropic real implementaria) com respostas determinísticas —
+ * NUNCA a OpenAI real. As FERRAMENTAS que ele "decide" chamar
+ * (`atualizar_qualificacao`) são executadas por `executeTool` REAL — o
+ * mesmo caminho que um LLM de verdade percorreria.
+ *
+ * ENVIO EXTERNO: este arquivo nunca importa `meta_message_sender.ts`.
+ * `markOutboundMessageDeliveryStatus` só marca "sent" no Firestore —
+ * nenhuma chamada HTTP real em nenhum caminho.
  */
 import type { Response as FnResponse } from "express";
 import * as functions from "firebase-functions";
+import * as admin from "firebase-admin";
 type FnRequest = functions.https.Request;
 
 import { verifyMetaSignature } from "./meta_signature";
 import { parseMetaWebhookPayload } from "./meta_event_parser";
 import { reserveInboundEvent, releaseInboundEventReservation } from "./meta_idempotency";
 import type { MetaCanonicalEvent, MetaInboundMessage } from "./meta_types";
-import { atendimentoIdForMeta } from "./meta_identity_bridge";
-import { buildTrustedExecutionContext } from "./meta_brain_execution_context";
-import type { TrustedExecutionContext } from "./meta_brain_execution_context";
-import { processInboundMetaMessageSimulated, type SimulatedInboundEvent, type GeneratedReply, type SimulatedSenderFn } from "./meta_human_message_flow";
-import type { TechnicalBriefing } from "./technical_briefing";
-import { resolveMaterialId, materiaisParaResolucao } from "./technical_briefing";
-import { loadErpConfig } from "./pricing";
 import {
-  allocateBriefingEventSeq,
-  applyTechnicalBriefingPatchOrdered,
-  projectTechnicalBriefingToAtendimentoPainel,
-  reconcileTechnicalBriefingProjection,
-  markTechnicalBriefingPainelSyncFailure,
-  type TechnicalBriefingPainelExtra,
-} from "./technical_briefing_store";
+  atendimentoIdForMeta,
+  resolveOrCreateIdentity,
+  recordInboundMessageOnRealAtendimento,
+  recordOutboundMessageOnRealAtendimento,
+  markOutboundMessageDeliveryStatus,
+  ATENDIMENTOS_COL,
+  MENSAGENS_SUBCOL,
+} from "./meta_identity_bridge";
+import { computeEffectiveControlMode, authorizeAutomaticSend } from "./meta_human_control";
+import { buildTrustedExecutionContext, resolveOrganizationIdForPhoneNumber } from "./meta_brain_execution_context";
+import { ValeriaLlmBrain, DEFAULT_BRAIN_LIMITS } from "./meta_brain_llm";
+import { executeTool } from "./meta_brain_tools";
+import type { LlmChatRequest, LlmChatResult, LlmMessage, LlmToolCallingClient } from "./llm_tool_calling_client";
+import type { TechnicalBriefing } from "./technical_briefing";
+import { allocateBriefingEventSeq } from "./technical_briefing_store";
 
 /**
  * Nunca remove/contorna — este é o ÚNICO guard de segurança deste
@@ -78,120 +88,218 @@ export function assertLocalIntegrationEmulatorOnly(): void {
   }
 }
 
-// ── Cérebro mockado/determinístico (seção 3) ────────────────────────────────
+// ── Cliente LLM roteirizado (seção 3 do pedido) ─────────────────────────────
+// NUNCA o NLU real — um extrator de texto por regex, deliberadamente
+// simples, que decide os ARGUMENTOS de uma chamada real da ferramenta
+// `atualizar_qualificacao`. Quem VALIDA/EXECUTA esses argumentos é
+// sempre `executeTool` (meta_brain_tools.ts), nunca este módulo.
 
 const RE_DIMENSOES = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i;
-const RE_QUANTIDADE = /(\d+)\s*(caixas?|unidades?|pe[çc]as?|trof[eé]us?)/i;
+// Mock determinístico — NUNCA o NLU real: reconhece dígitos E os
+// numerais por extenso mais comuns em pedidos (1-10), já que mensagens
+// reais de cliente dizem "três caixas", nunca só "3 caixas".
+const NUMERO_POR_EXTENSO: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, "três": 3, tres: 3, quatro: 4, cinco: 5,
+  seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+};
+const RE_QUANTIDADE = /(\d+|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez)\s*(caixas?|unidades?|pe[çc]as?|trof[eé]us?)/i;
 const RE_ESPESSURA = /(\d+(?:[.,]\d+)?)\s*mm/i;
 const RE_SEM_TAMPA = /sem\s+tampa/i;
 const RE_COM_TAMPA = /\bcom\s+tampa\b/i;
 const RE_MATERIAL_TEXTO = /(acr[íi]lico(?:\s+\w+)?|mdf|acm)/i;
+const RE_CHAME_DE = /\b(?:me\s+chame\s+de|pode\s+me\s+chamar\s+de|meu\s+nome\s+[ée]|sou\s+a|sou\s+o)\s+([A-ZÀ-Ü][a-zà-ü]+)/i;
 
-/**
- * Extrator determinístico — NUNCA o NLU real. Só reconhece um
- * subconjunto mínimo de sinais de texto livre, suficiente para exercitar
- * `technical_briefing_store.ts` de ponta a ponta nos testes desta fase.
- * Nunca decide preço, nunca confirma nada que o texto não disse
- * literalmente (mesma disciplina de "nunca inventar campo ausente").
- */
-export function extractDeterministicTechnicalSignals(text: string | null): { patch: Partial<TechnicalBriefing>; materialTexto: string | null } {
-  if (!text) return { patch: {}, materialTexto: null };
-  const patch: Partial<TechnicalBriefing> = {};
+interface ExtractedSignals {
+  categoriaComercial: "caixa" | "trofeu" | "placa" | null;
+  dimensoesCm: { larguraCm: number; alturaCm: number; profundidadeCm: number } | null;
+  quantity: number | null;
+  thicknessMm: number | null;
+  temTampa: boolean | null;
+  materialTexto: string | null;
+  clientStatedFirstName: string | null;
+}
+
+/** NUNCA o NLU real — ver header do arquivo. Só reconhece um subconjunto mínimo de sinais de texto livre. */
+export function extractScriptedSignals(text: string | null): ExtractedSignals {
+  const out: ExtractedSignals = {
+    categoriaComercial: null, dimensoesCm: null, quantity: null, thicknessMm: null,
+    temTampa: null, materialTexto: null, clientStatedFirstName: null,
+  };
+  if (!text) return out;
+
   const dims = text.match(RE_DIMENSOES);
   if (dims) {
-    patch.dimensions = {
-      larguraMm: Math.round(parseFloat(dims[1].replace(",", ".")) * 10),
-      alturaMm: Math.round(parseFloat(dims[2].replace(",", ".")) * 10),
-      profundidadeMm: Math.round(parseFloat(dims[3].replace(",", ".")) * 10),
+    out.dimensoesCm = {
+      larguraCm: parseFloat(dims[1].replace(",", ".")),
+      alturaCm: parseFloat(dims[2].replace(",", ".")),
+      profundidadeCm: parseFloat(dims[3].replace(",", ".")),
     };
   }
   const qtd = text.match(RE_QUANTIDADE);
-  if (qtd) patch.quantity = parseInt(qtd[1], 10);
-  const esp = text.match(RE_ESPESSURA);
-  if (esp) patch.thicknessMm = parseFloat(esp[1].replace(",", "."));
-  if (RE_SEM_TAMPA.test(text)) patch.temTampa = false;
-  else if (RE_COM_TAMPA.test(text)) patch.temTampa = true;
-  if (/trof[eé]u/i.test(text)) {
-    patch.productId = "Troféu";
-    patch.categoriaComercial = "trofeu";
-  } else if (/caixa/i.test(text)) {
-    patch.productId = "Caixa";
-    patch.categoriaComercial = "caixa";
+  if (qtd) {
+    const bruto = qtd[1].toLowerCase();
+    out.quantity = /^\d+$/.test(bruto) ? parseInt(bruto, 10) : NUMERO_POR_EXTENSO[bruto] ?? null;
   }
+  const esp = text.match(RE_ESPESSURA);
+  if (esp) out.thicknessMm = parseFloat(esp[1].replace(",", "."));
+  if (RE_SEM_TAMPA.test(text)) out.temTampa = false;
+  else if (RE_COM_TAMPA.test(text)) out.temTampa = true;
+  if (/trof[eé]u/i.test(text)) out.categoriaComercial = "trofeu";
+  else if (/caixa/i.test(text)) out.categoriaComercial = "caixa";
+  else if (/placa/i.test(text)) out.categoriaComercial = "placa";
   const materialMatch = text.match(RE_MATERIAL_TEXTO);
-  return { patch, materialTexto: materialMatch ? materialMatch[1] : null };
+  if (materialMatch) out.materialTexto = materialMatch[1];
+  const nomeMatch = text.match(RE_CHAME_DE);
+  if (nomeMatch) out.clientStatedFirstName = nomeMatch[1];
+
+  return out;
 }
 
-function resumoDoPatch(patch: Partial<TechnicalBriefing>): string {
-  const partes: string[] = [];
-  if (patch.quantity) partes.push(`${patch.quantity}x`);
-  if (patch.dimensions) partes.push(`${patch.dimensions.larguraMm}x${patch.dimensions.alturaMm}x${patch.dimensions.profundidadeMm}mm`);
-  if (patch.thicknessMm) partes.push(`espessura ${patch.thicknessMm}mm`);
-  if (patch.temTampa === false) partes.push("sem tampa");
-  else if (patch.temTampa === true) partes.push("com tampa");
-  return partes.length ? `Anotado: ${partes.join(", ")}.` : "Certo, pode me dar mais detalhes?";
+function hasAnySignal(s: ExtractedSignals): boolean {
+  return s.categoriaComercial !== null || s.dimensoesCm !== null || s.quantity !== null || s.thicknessMm !== null || s.temTampa !== null || s.materialTexto !== null || s.clientStatedFirstName !== null;
 }
 
-/**
- * Monta o `generateReply` injetado em `processInboundMetaMessageSimulated`
- * — é AQUI que a ordenação por `eventSeq` (seção 5) e a projeção com
- * reconciliação (seção 6) acontecem, fechando o laço entre a mensagem
- * recebida e o painel real da aba Atendimentos.
- */
-function buildMockBrainGenerateReply(atendimentoId: string, eventSeq: number) {
-  return async (evt: SimulatedInboundEvent): Promise<GeneratedReply | null> => {
-    const { patch, materialTexto } = extractDeterministicTechnicalSignals(evt.text);
+function buildAtualizarQualificacaoArgs(s: ExtractedSignals): Record<string, unknown> {
+  const categoria = s.categoriaComercial === "trofeu" ? "trofeus" : s.categoriaComercial === "placa" ? "placas" : s.categoriaComercial === "caixa" ? "caixas" : null;
+  const categoryQualificationSignals: Record<string, unknown> = {};
+  if (s.temTampa !== null) categoryQualificationSignals.temTampa = s.temTampa;
+  if (s.materialTexto) categoryQualificationSignals.materialTexto = s.materialTexto;
+  if (s.thicknessMm !== null) categoryQualificationSignals.espessura = s.thicknessMm;
 
-    if (materialTexto) {
-      const cfg = await loadErpConfig();
-      const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
-      const resolvido = resolveMaterialId(materialTexto, materiaisReais, patch.thicknessMm ?? null);
-      if (resolvido) patch.materialId = resolvido;
-    }
-
-    if (Object.keys(patch).length === 0) {
-      return { text: "Oi! Pode me contar o que você precisa (produto, medidas, material)?" };
-    }
-
-    // Seção 5 — aplica o patch de forma ATÔMICA e ORDENADA (nunca
-    // load+merge+save em 3 passos separados). `eventSeq` foi alocado no
-    // RECEBIMENTO do evento (handleMetaWebhookLocalIntegrationPost),
-    // nunca no timestamp do payload do cliente.
-    const outcome = await applyTechnicalBriefingPatchOrdered(evt.context.conversationId, patch, eventSeq);
-    if (!outcome.applied) {
-      // Evento atrasado — um evento mais recente já foi aplicado. Nunca
-      // reverte o briefing, nunca envia uma resposta como se tivesse
-      // aplicado a instrução antiga.
-      console.warn(`[meta_webhook_local_integration] evento atrasado descartado (conversationId=${evt.context.conversationId}, eventSeq=${eventSeq}, lastAppliedSeq=${outcome.lastAppliedSeq})`);
-      return { text: "Já tenho essa informação atualizada por aqui, obrigada!" };
-    }
-
-    // Seção 6 — projeção com reconciliação de fallback (nunca retry em loop).
-    let materialNomeResolvido: string | null = null;
-    if (outcome.briefing.materialId) {
-      const cfg = await loadErpConfig();
-      const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
-      materialNomeResolvido = materiaisReais.find((m) => m.matKey === outcome.briefing.materialId)?.nome ?? null;
-    }
-    const origemFluxo: TechnicalBriefingPainelExtra["origemFluxo"] =
-      outcome.briefing.baseCatalogGroupId || outcome.briefing.baseProductId ? "vitre_catalogo" : "vr_personalizado";
-    try {
-      await projectTechnicalBriefingToAtendimentoPainel(atendimentoId, outcome.briefing, { materialNome: materialNomeResolvido, origemFluxo });
-    } catch (e) {
-      console.error(`[meta_webhook_local_integration] falha ao projetar briefing (atendimentoId=${atendimentoId}) — reconciliando uma vez:`, (e as Error).message);
-      const reconciliado = await reconcileTechnicalBriefingProjection(atendimentoId, evt.context.conversationId, { materialNome: materialNomeResolvido, origemFluxo });
-      if (!reconciliado.ok) {
-        console.error(`[meta_webhook_local_integration] reconciliação também falhou (atendimentoId=${atendimentoId}):`, reconciliado.erro);
-        await markTechnicalBriefingPainelSyncFailure(atendimentoId, reconciliado.erro);
-      }
-    }
-
-    return { text: resumoDoPatch(patch) };
+  return {
+    categoria,
+    explicitSkuOrProductId: null,
+    groupNameOrAlias: null,
+    quantity: s.quantity,
+    customDimensions: s.dimensoesCm,
+    // Mock SIMPLIFICADO, deliberadamente conservador: só força
+    // personalizado quando reconhece uma categoria nesta mensagem —
+    // nunca decide sozinho fora disso (nunca o LLM real decidiria por
+    // regex; esta é só a aproximação determinística desta fase).
+    customerExplicitlyRequestsCustom: categoria !== null,
+    customerExplicitlyRequestsCatalogInstead: false,
+    categoryQualificationSignals: Object.keys(categoryQualificationSignals).length ? categoryQualificationSignals : null,
+    clientStatedFirstName: s.clientStatedFirstName,
   };
 }
 
-/** Nunca a Graph API real — só marca a mensagem como "enviada" no Firestore (mesma convenção dos testes 3.6C/3.7A). */
-const mockSimulatedSender: SimulatedSenderFn = async () => ({ accepted: true, providerMessageId: `mock_local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}` });
+function resumoDeTexto(s: ExtractedSignals): string {
+  if (s.clientStatedFirstName && !hasAnySignal({ ...s, clientStatedFirstName: null })) {
+    return `Prazer, ${s.clientStatedFirstName}! Como posso te ajudar?`;
+  }
+  const partes: string[] = [];
+  if (s.quantity) partes.push(`${s.quantity}x`);
+  if (s.dimensoesCm) partes.push(`${s.dimensoesCm.larguraCm}x${s.dimensoesCm.alturaCm}x${s.dimensoesCm.profundidadeCm}cm`);
+  if (s.thicknessMm) partes.push(`${s.thicknessMm}mm`);
+  if (s.temTampa === false) partes.push("sem tampa");
+  else if (s.temTampa === true) partes.push("com tampa");
+  const base = partes.length ? `Anotado: ${partes.join(", ")}.` : "Certo, pode me dar mais detalhes?";
+  return s.clientStatedFirstName ? `${base} Prazer, ${s.clientStatedFirstName}!` : base;
+}
+
+function lastRole(messages: LlmMessage[]): LlmMessage["role"] | null {
+  return messages.length ? messages[messages.length - 1].role : null;
+}
+
+function lastUserText(messages: LlmMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") return messages[i].text;
+  }
+  return null;
+}
+
+function baseChatResult(request: LlmChatRequest, partial: Partial<LlmChatResult>): LlmChatResult {
+  return {
+    ok: true, text: null, toolCalls: [], usage: { inputTokens: 8, outputTokens: 8 },
+    model: request.model, latencyMs: 1, errorCode: null, errorMessage: null, finishReason: "stop",
+    ...partial,
+  };
+}
+
+/** NUNCA a OpenAI real — ver header do arquivo. */
+export function buildScriptedLlmToolCallingClient(): LlmToolCallingClient {
+  return {
+    providerName: "scripted_local_integration_3_7d",
+    async chat(request: LlmChatRequest): Promise<LlmChatResult> {
+      const text = lastUserText(request.messages);
+      const signals = extractScriptedSignals(text);
+
+      if (lastRole(request.messages) === "tool") {
+        // Já emitimos a chamada de ferramenta nesta iteração — hora do texto final.
+        return baseChatResult(request, { text: resumoDeTexto(signals) });
+      }
+
+      if (!hasAnySignal(signals)) {
+        return baseChatResult(request, { text: "Oi! Pode me contar o que você precisa (produto, medidas, material)?" });
+      }
+
+      return baseChatResult(request, {
+        text: null,
+        finishReason: "tool_calls",
+        toolCalls: [{ id: `scripted_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, toolName: "atualizar_qualificacao", arguments: buildAtualizarQualificacaoArgs(signals) }],
+      });
+    },
+  };
+}
+
+// ── Histórico REAL (seção 2/3 do pedido) — lê `atendimentos/{id}/mensagens` ──
+
+/**
+ * Exclui SEMPRE a última mensagem (a mais recente) — por construção, o
+ * chamador (`processEventLocally`) grava a mensagem ATUAL do cliente
+ * ANTES de invocar o cérebro, e `ValeriaLlmBrain.runTurn` já adiciona
+ * essa mesma mensagem de novo como `{role:"user", ...}` ao montar o
+ * prompt — incluí-la aqui duplicaria a mensagem atual no histórico.
+ */
+async function loadRealAtendimentoHistoryForBrain(phoneNumberId: string, from: string, limit: number): Promise<LlmMessage[]> {
+  const organizationId = await resolveOrganizationIdForPhoneNumber(phoneNumberId);
+  const atendimentoId = atendimentoIdForMeta(organizationId, phoneNumberId, from);
+  const snap = await admin
+    .firestore()
+    .collection(ATENDIMENTOS_COL)
+    .doc(atendimentoId)
+    .collection(MENSAGENS_SUBCOL)
+    .orderBy("createdAt", "desc")
+    .limit(limit + 1)
+    .get();
+  const docsAsc = snap.docs.map((d) => d.data() as { actorType?: string; text?: string | null }).reverse();
+  const semMensagemAtual = docsAsc.slice(0, -1);
+  return semMensagemAtual
+    .filter((m) => m.actorType === "customer" || m.actorType === "valeria" || m.actorType === "human")
+    .map((m) => ({ role: (m.actorType === "customer" ? "user" : "assistant") as LlmMessage["role"], text: m.text ?? null }));
+}
+
+/**
+ * Indireção EXCLUSIVA de teste (seção 8 do pedido: "inclua a corrida em
+ * que uma resposta da IA está sendo gerada quando o funcionário
+ * assume") — permite um teste trocar TEMPORARIAMENTE o cliente
+ * roteirizado por um que simula "o modelo demorou" (ex.: assume o
+ * atendimento no meio do `chat()`), sem precisar reimplementar o
+ * webhook inteiro. Nunca usada fora de testes — o caminho real sempre
+ * usa `buildScriptedLlmToolCallingClient` diretamente.
+ */
+let scriptedClientFactoryOverride: (() => LlmToolCallingClient) | null = null;
+export function __TEST_ONLY_setScriptedClientFactory(factory: (() => LlmToolCallingClient) | null): void {
+  scriptedClientFactoryOverride = factory;
+}
+
+function buildLocalIntegrationBrain(): ValeriaLlmBrain {
+  return new ValeriaLlmBrain(
+    (scriptedClientFactoryOverride ?? buildScriptedLlmToolCallingClient)(),
+    "scripted-local-model",
+    DEFAULT_BRAIN_LIMITS,
+    executeTool, // REAL — mesmos deps (REAL_ATUALIZAR_QUALIFICACAO_DEPS) que qualquer chamador de produção usaria
+    loadRealAtendimentoHistoryForBrain,
+    authorizeAutomaticSend, // GATE FINAL real (seção 6 do pedido)
+    allocateBriefingEventSeq // ordenação real (seção 4/5 do pedido)
+  );
+}
+
+// ── Orquestração do evento (nunca reimplementa `processInboundMetaMessageSimulated`
+// por fora — reaproveita as MESMAS primitivas de persistência/controle
+// humano/concorrência que ela usa, mas precisa de controle fino sobre a
+// ORDEM leitura-de-histórico vs gravação-da-mensagem-atual para o cérebro
+// real funcionar corretamente — ver `loadRealAtendimentoHistoryForBrain`) ──
 
 export interface LocalWebhookProcessResult {
   eventKind: MetaCanonicalEvent["kind"];
@@ -199,39 +307,75 @@ export interface LocalWebhookProcessResult {
   outcome: string;
 }
 
-/** Processa UM evento já reservado na idempotência — espelha `processEvent` de `meta_webhook.ts`, mas pela cadeia REAL de integração. */
 async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhookProcessResult> {
   if (evt.kind !== "inbound_message") {
     return { eventKind: evt.kind, atendimentoId: null, outcome: "ignored_non_inbound" };
   }
   const inbound = evt as MetaInboundMessage;
 
-  // Seção 4 — organizationId SEMPRE resolvido server-side
-  // (buildTrustedExecutionContext → resolveOrganizationIdForPhoneNumber),
-  // nunca aceito de um campo do payload/LLM.
-  const context: TrustedExecutionContext = await buildTrustedExecutionContext(inbound.phoneNumberId, inbound.from, inbound.profileName ?? null);
-  const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+  // Seção 5 do pedido ("associação com organizações"): SEMPRE resolvido
+  // server-side (`buildTrustedExecutionContext` → `resolveOrganizationIdForPhoneNumber`),
+  // nunca aceito de um campo do payload/LLM. A arquitetura real é
+  // single-tenant hoje (mesma constante sempre) — ver relatório da Fase
+  // 3.7D, seção 5, para a auditoria completa e a restrição documentada.
+  const context = await buildTrustedExecutionContext(inbound.phoneNumberId, inbound.from, inbound.profileName ?? null);
 
-  // Seção 5 — sequência de RECEBIMENTO, alocada agora (nunca o
-  // timestamp do payload do cliente, que `inbound.timestampMs` carrega
-  // mas nunca é usado para ordenação).
-  const eventSeq = await allocateBriefingEventSeq(context.conversationId);
+  const identity = await resolveOrCreateIdentity(context, { isInboundCustomerMessage: true });
+  if (!identity.ok) return { eventKind: evt.kind, atendimentoId: null, outcome: "identity_unresolved" };
+  const atendimentoId = identity.record.atendimentoId;
 
-  const result = await processInboundMetaMessageSimulated(
-    {
-      context,
-      externalMessageId: inbound.externalMessageId,
-      text: inbound.text,
-      attachments: [],
-      timestampMs: inbound.timestampMs,
+  await recordInboundMessageOnRealAtendimento(atendimentoId, {
+    externalMessageId: inbound.externalMessageId,
+    text: inbound.text,
+    attachments: [],
+    timestampMs: inbound.timestampMs,
+  });
+
+  const atdSnap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  const mode = computeEffectiveControlMode(atdSnap.data() ?? {});
+  if (mode === "HUMANO_ASSUMIU") {
+    // Seção 6 do pedido: a mensagem JÁ foi gravada acima (histórico
+    // permanece completo) — só não aciona o cérebro.
+    return { eventKind: evt.kind, atendimentoId, outcome: "skipped_human_in_control" };
+  }
+
+  // Concorrência: NUNCA adquirido aqui por fora — `ValeriaLlmBrain.handleInboundEventWithTrace`
+  // já adquire o MESMO `acquireBrainTurnLock` internamente (mesma chave
+  // `phoneNumberId__from`); adquiri-lo aqui TAMBÉM faria a 2ª aquisição
+  // (a de dentro do brain) falhar sempre com `LOCK_NOT_ACQUIRED` —
+  // achado real desta fase, corrigido removendo a aquisição duplicada.
+  const brain = buildLocalIntegrationBrain();
+  const { reply, trace } = await brain.handleInboundEventWithTrace({
+    message: {
+      kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: inbound.phoneNumberId, wabaId: inbound.wabaId,
+      externalMessageId: inbound.externalMessageId, from: inbound.from, timestampMs: inbound.timestampMs, direction: "inbound",
+      type: inbound.type, text: inbound.text, mediaRef: inbound.mediaRef, contextMessageId: inbound.contextMessageId,
+      profileName: inbound.profileName, dedupeKey: inbound.dedupeKey, raw: inbound.raw,
     },
-    {
-      generateReply: buildMockBrainGenerateReply(atendimentoId, eventSeq),
-      simulatedSender: mockSimulatedSender,
-    }
-  );
+    // Já checamos `mode` acima (fora do brain) — sempre "ia" aqui;
+    // o brain tem seu PRÓPRIO gate inicial idêntico (redundante, nunca incorreto),
+    // e agora também o GATE FINAL (finalSendAuthorizer) para a corrida
+    // "humano assume DURANTE o processamento" (seção 6/8 do pedido).
+    conversationState: { modoAtendimento: "ia", resolvido: atdSnap.data()?.status === "resolvido" },
+  });
 
-  return { eventKind: evt.kind, atendimentoId, outcome: result.outcome };
+  if (!reply) {
+    return { eventKind: evt.kind, atendimentoId, outcome: trace.stopReason === "HUMAN_MODE" ? "discarded_human_took_over" : `no_reply_${trace.stopReason}` };
+  }
+
+  const { messageDocId } = await recordOutboundMessageOnRealAtendimento(atendimentoId, context.organizationId, {
+    idempotencyKey: reply.idempotencyKey,
+    text: reply.text,
+    origem: "valeria",
+    deliveryStatus: "pending",
+  });
+  // Nunca a Graph API real — só marca "sent" no Firestore (mesma
+  // convenção de `meta_human_message_flow.ts`'s `simulatedSender`).
+  await markOutboundMessageDeliveryStatus(atendimentoId, messageDocId, {
+    status: "sent", providerMessageId: null, organizationId: context.organizationId, text: reply.text,
+  });
+
+  return { eventKind: evt.kind, atendimentoId, outcome: "sent" };
 }
 
 export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse): Promise<void> {
@@ -280,5 +424,7 @@ export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res:
   res.status(hadFailure ? 500 : 200).json({ results });
 }
 
-/** Exportado só para teste — nunca registrada como Cloud Function publicada (ver header do arquivo: este módulo nunca é incluído em `index.ts`/`firebase.json`). */
+/** Exportado só para teste — nunca registrada como Cloud Function publicada. */
 export const __TEST_ONLY_processEventLocally = processEventLocally;
+export type { ExtractedSignals as __TestOnlyExtractedSignals };
+export type { TechnicalBriefing as __TestOnlyTechnicalBriefing };

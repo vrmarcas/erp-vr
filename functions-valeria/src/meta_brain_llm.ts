@@ -211,6 +211,46 @@ function historyToLlmMessages(history: HomologMensagem[]): LlmMessage[] {
   }));
 }
 
+/**
+ * FASE 3.7D — seção 2/3 do pedido: até esta fase, o histórico sempre
+ * vinha de `getRecentHomologMessages` (coleção ISOLADA de homologação,
+ * `valeria_meta_homolog_conversas/*` — nunca `atendimentos`), um dos
+ * "contratos duplicados" identificados na auditoria desta fase (o
+ * webhook publicado e a ponte real de identidade/histórico
+ * — `meta_identity_bridge.ts`/`meta_human_control.ts` — nunca se
+ * falavam). Opcional, nunca uma mudança de comportamento por padrão:
+ * ausente, preserva EXATAMENTE a leitura antiga.
+ */
+export type BrainHistoryLoader = (phoneNumberId: string, from: string, limit: number) => Promise<LlmMessage[]>;
+
+/**
+ * FASE 3.7D — seção 6 do pedido: "o gate de controle humano deve ser
+ * aplicado IMEDIATAMENTE antes de qualquer tentativa de envio, além das
+ * verificações anteriores". Até esta fase, `runTurn` só verificava
+ * `evt.conversationState.modoAtendimento` uma única vez, no INÍCIO do
+ * turno (linha ~245) — nunca relido depois de potencialmente várias
+ * iterações de tool-calling, que podem levar segundos reais. Um
+ * funcionário que assume a conversa NO MEIO dessas iterações nunca era
+ * detectado — exatamente a mesma classe de corrida já corrigida em
+ * `meta_human_message_flow.ts::processInboundMetaMessageSimulated` via
+ * `authorizeAutomaticSend` (Fase 3.6C). Opcional, nunca uma mudança de
+ * comportamento por padrão: ausente, preserva o comportamento antigo
+ * (só a checagem do início).
+ */
+export type BrainFinalSendAuthorizer = (atendimentoId: string) => Promise<{ authorized: boolean; reason?: string }>;
+
+/**
+ * FASE 3.7D — seção 4 do pedido: aloca a sequência de RECEBIMENTO do
+ * evento (nunca o timestamp do payload) para enriquecer o
+ * `TrustedExecutionContext` construído internamente por `runTurn` antes
+ * de qualquer chamada de ferramenta — é assim que
+ * `context.briefingEventSeq` chega até `meta_brain_tools.ts::executeAtualizarQualificacao`
+ * sem este módulo precisar conhecer `technical_briefing_store.ts`
+ * diretamente. Opcional: ausente, `briefingEventSeq` nunca é definido —
+ * mesmo comportamento de sempre.
+ */
+export type BrainBriefingEventSeqAllocator = (conversationId: string) => Promise<number>;
+
 export class ValeriaLlmBrain implements ValeriaBrain {
   readonly nome: string;
   private readonly client: LlmToolCallingClient;
@@ -218,14 +258,28 @@ export class ValeriaLlmBrain implements ValeriaBrain {
   private readonly limits: BrainLimits;
   private readonly tools: LlmToolSchema[];
   private readonly toolExecutor: BrainToolExecutor;
+  private readonly historyLoader?: BrainHistoryLoader;
+  private readonly finalSendAuthorizer?: BrainFinalSendAuthorizer;
+  private readonly briefingEventSeqAllocator?: BrainBriefingEventSeqAllocator;
 
-  constructor(client: LlmToolCallingClient, model: string, limits: BrainLimits = DEFAULT_BRAIN_LIMITS, toolExecutor: BrainToolExecutor = executeTool) {
+  constructor(
+    client: LlmToolCallingClient,
+    model: string,
+    limits: BrainLimits = DEFAULT_BRAIN_LIMITS,
+    toolExecutor: BrainToolExecutor = executeTool,
+    historyLoader?: BrainHistoryLoader,
+    finalSendAuthorizer?: BrainFinalSendAuthorizer,
+    briefingEventSeqAllocator?: BrainBriefingEventSeqAllocator
+  ) {
     this.client = client;
     this.model = model;
     this.limits = limits;
     this.nome = `llm_${client.providerName}_fase3.2`;
     this.tools = listToolSchemas();
     this.toolExecutor = toolExecutor;
+    this.historyLoader = historyLoader;
+    this.finalSendAuthorizer = finalSendAuthorizer;
+    this.briefingEventSeqAllocator = briefingEventSeqAllocator;
   }
 
   async handleInboundEvent(evt: InboundConversationEvent): Promise<OutboundReplyRequest | null> {
@@ -279,11 +333,16 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     // partir do evento recebido (nunca do modelo) — a MESMA instância é
     // usada em toda chamada de ferramenta deste turno.
     const executionContext = await buildTrustedExecutionContext(evt.message.phoneNumberId, evt.message.from, evt.message.profileName);
-    const history = await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit);
+    if (this.briefingEventSeqAllocator) {
+      executionContext.briefingEventSeq = await this.briefingEventSeqAllocator(executionContext.conversationId);
+    }
+    const history = this.historyLoader
+      ? await this.historyLoader(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)
+      : historyToLlmMessages(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit));
 
     const messages: LlmMessage[] = [
       { role: "system", text: buildSystemPrompt() },
-      ...historyToLlmMessages(history),
+      ...history,
       { role: "user", text: describeInboundForLlm(evt.message.text, evt.message.type) },
     ];
 
@@ -492,6 +551,25 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       const handoffIdentity = await resolveAtendimentoIdForHandoff(executionContext);
       if (handoffIdentity.ok) {
         await confirmNameAskedIfSuggested(handoffIdentity.atendimentoId);
+      }
+    }
+
+    // FASE 3.7D — GATE FINAL (seção 6 do pedido), nunca substitui a
+    // checagem do início do turno — a COMPLEMENTA. Entre o início deste
+    // turno e aqui, várias iterações reais de tool-calling podem ter
+    // levado segundos; um funcionário pode ter assumido a conversa nesse
+    // meio-tempo. Opcional: só roda quando o chamador injetou
+    // `finalSendAuthorizer` (a integração local real, Fase 3.7D) — o
+    // webhook publicado nunca passa isso, comportamento idêntico ao de
+    // antes desta fase.
+    if (this.finalSendAuthorizer) {
+      const handoffIdentity = await resolveAtendimentoIdForHandoff(executionContext);
+      if (handoffIdentity.ok) {
+        const authorization = await this.finalSendAuthorizer(handoffIdentity.atendimentoId);
+        if (!authorization.authorized) {
+          console.warn(`[meta_brain_llm] resposta final DESCARTADA — controle humano assumido durante o turno (conversa=${evt.message.phoneNumberId}__${evt.message.from.slice(-4)}, motivo=${authorization.reason ?? "desconhecido"})`);
+          return { reply: null, trace: { ...baseTrace(), stopReason: "HUMAN_MODE", finalText: null, lockStillOwnedAtEnd: true } };
+        }
       }
     }
 
