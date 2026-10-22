@@ -93,6 +93,96 @@ describe("mergeSignalsIntoDraft", () => {
   });
 });
 
+// FASE 3.6H.4 — achado real da auditoria do Piloto 02: uma mensagem sem
+// `customerExplicitlyRequestsCustom:true` fazia um draft já
+// CUSTOM_REQUIRED/CUSTOM_REQUESTED cair de volta para AMBIGUOUS/
+// QUALIFYING_CATALOG. Corrigido em `mergeSignalsIntoDraft` — estes
+// testes cobrem a distinção exigida pelo usuário entre os 4 casos:
+// ausência de sinal, atualização de especificação, correção de
+// informação anterior, e mudança explícita de intenção comercial.
+describe("mergeSignalsIntoDraft — preservação do fluxo personalizado (Fase 3.6H.4)", () => {
+  function draftJaPersonalizado(resolutionType: "CUSTOM_REQUIRED" | "CUSTOM_REQUESTED" = "CUSTOM_REQUIRED"): CatalogDraft {
+    return mergeSignalsIntoDraft(
+      emptyCatalogDraft("conv1"),
+      resolution({ resolutionType, customizationRequired: true, customizationReason: "Cliente pediu personalizado." }),
+      { quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 } },
+      "CUSTOMER"
+    );
+  }
+
+  test("1. AUSÊNCIA DE NOVO SINAL — turno sem nenhum sinal de grupo/SKU/personalização preserva resolutionType/customizationRequired/customizationReason anteriores", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }), {}, "CUSTOMER");
+    expect(next.resolutionType).toBe("CUSTOM_REQUIRED");
+    expect(next.customizationRequired).toBe(true);
+    expect(next.customizationReason).toBe("Cliente pediu personalizado.");
+  });
+
+  test("2. ATUALIZAÇÃO DE ESPECIFICAÇÃO (ex.: só a quantidade mudou) — mesma preservação, campo novo aplicado normalmente", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }), { quantity: 5 }, "CUSTOMER");
+    expect(next.resolutionType).toBe("CUSTOM_REQUIRED");
+    expect(next.fields.quantity).toBe(5);
+    expect(next.fields.customDimensions).toEqual({ larguraCm: 40, alturaCm: 30, profundidadeCm: 15 }); // preservado, nunca apagado
+  });
+
+  test("3. CORREÇÃO DE INFORMAÇÃO ANTERIOR (achado real — '5mm em vez de 3mm') — mesma preservação; a espessura em si é corrigida em TechnicalBriefing, nunca aqui (ver custom_briefing_patch.test.ts)", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }), {}, "CUSTOMER");
+    expect(next.resolutionType).toBe("CUSTOM_REQUIRED");
+    expect(next.customizationRequired).toBe(true);
+  });
+
+  test("CUSTOM_REQUESTED (com base de catálogo) também é preservado, nunca só CUSTOM_REQUIRED", () => {
+    const draft = draftJaPersonalizado("CUSTOM_REQUESTED");
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }), {}, "CUSTOMER");
+    expect(next.resolutionType).toBe("CUSTOM_REQUESTED");
+  });
+
+  test("4a. MUDANÇA EXPLÍCITA DE INTENÇÃO (customerExplicitlyRequestsCatalogInstead:true) — NUNCA bloqueada; reavalia a partir da resolução fresca", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }),
+      {},
+      "CUSTOMER",
+      { customerExplicitlyRequestsCatalogInstead: true }
+    );
+    expect(next.resolutionType).toBe("AMBIGUOUS"); // volta a ser reavaliado — nunca preso em CUSTOM_REQUIRED
+    expect(next.customizationRequired).toBe(false);
+  });
+
+  test("4b. MUDANÇA EXPLÍCITA DE INTENÇÃO citando um grupo real do catálogo — já funciona pela prioridade normal de match, sem precisar do novo campo (resolução desta vez aponta algo, não é mero AMBIGUOUS)", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "CATALOG_OPTION_AVAILABLE", catalogGroupId: "caixa_tampa_correr", customizationRequired: false }),
+      {},
+      "CUSTOMER"
+    );
+    expect(next.resolutionType).toBe("CATALOG_OPTION_AVAILABLE");
+  });
+
+  test("resolução fresca que aponta um NOVO pedido de personalização (ex.: trocou de grupo personalizado) nunca é bloqueada pela preservação — aplica normalmente", () => {
+    const draft = draftJaPersonalizado();
+    const next = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "CUSTOM_REQUESTED", customizationRequired: true, customizationReason: "Novo grupo de referência.", baseCatalogGroupId: "caixa_gaveta" }),
+      {},
+      "CUSTOMER"
+    );
+    expect(next.resolutionType).toBe("CUSTOM_REQUESTED");
+    expect(next.customizationReason).toBe("Novo grupo de referência.");
+    expect(next.baseCatalogGroupId).toBe("caixa_gaveta");
+  });
+
+  test("draft que NUNCA esteve em fluxo personalizado — uma resolução AMBIGUOUS aplica normalmente (preservação só vale para quem já estava em CUSTOM_REQUIRED/CUSTOM_REQUESTED)", () => {
+    const draft = emptyCatalogDraft("conv1"); // resolutionType inicial: null
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "AMBIGUOUS", customizationRequired: false }), {}, "CUSTOMER");
+    expect(next.resolutionType).toBe("AMBIGUOUS");
+  });
+});
+
 describe("computeQualificationState", () => {
   function draftWith(overrides: Partial<CatalogDraft>): CatalogDraft {
     return { ...emptyCatalogDraft("conv1"), ...overrides };

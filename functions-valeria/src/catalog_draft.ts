@@ -169,11 +169,27 @@ export function formatPersonalizationForObservacoes(personalization: string[] | 
  * turno. `source` é aplicado a cada campo realmente alterado por esta
  * chamada (nunca retroativo aos campos já existentes).
  */
+/** Nunca inferido — SEMPRE um sinal explícito extraído pelo LLM desta mensagem (ver `AtualizarQualificacaoInput.customerExplicitlyRequestsCatalogInstead`), nunca uma decisão deste módulo. */
+export interface MergeSignalsOptions {
+  /**
+   * FASE 3.6H.4 — achado real (auditoria do Piloto 02): o cliente disse
+   * de forma explícita que mudou de ideia e agora quer um produto do
+   * catálogo (nunca inferido de "o cliente não mencionou personalização
+   * desta vez" — isso é ausência de sinal, não mudança de intenção).
+   * Único jeito de REBAIXAR um draft já `CUSTOM_REQUIRED`/`CUSTOM_REQUESTED`
+   * de volta para o fluxo de catálogo quando o cliente não citou nenhum
+   * grupo/modelo/SKU específico nesta mensagem (citar um grupo real já
+   * basta por si só — ver `resolveProductMatch`, prioridade de match).
+   */
+  customerExplicitlyRequestsCatalogInstead?: boolean;
+}
+
 export function mergeSignalsIntoDraft(
   draft: CatalogDraft,
   resolution: ResolutionResult | null,
   fieldUpdate: FieldUpdate,
-  source: FieldSource
+  source: FieldSource,
+  opts: MergeSignalsOptions = {}
 ): CatalogDraft {
   const next: CatalogDraft = {
     ...draft,
@@ -183,7 +199,47 @@ export function mergeSignalsIntoDraft(
   };
 
   if (resolution) {
-    next.resolutionType = resolution.resolutionType;
+    // FASE 3.6H.4 — ACHADO REAL corrigido: antes, QUALQUER turno sem um
+    // sinal de grupo/SKU claro (resolution AMBIGUOUS) sobrescrevia
+    // incondicionalmente um `resolutionType` já CUSTOM_REQUIRED/
+    // CUSTOM_REQUESTED — uma mensagem que só atualiza uma especificação
+    // (ex.: "pode ser 5mm em vez de 3mm", sem repetir "personalizado")
+    // fazia o atendimento "esquecer" que já estava no fluxo personalizado,
+    // perdendo a chance de aplicar a correção no TechnicalBriefing.
+    //
+    // Distinção exigida (nunca confundir os quatro casos):
+    //  - AUSÊNCIA DE NOVO SINAL / ATUALIZAÇÃO DE ESPECIFICAÇÃO / CORREÇÃO
+    //    DE INFORMAÇÃO ANTERIOR: a resolução desta chamada não aponta
+    //    nenhum grupo/SKU/pedido de personalização (AMBIGUOUS,
+    //    customizationRequired:false) — o draft PRESERVA o
+    //    resolutionType/customizationRequired/customizationReason
+    //    anteriores. Isso cobre tanto "cliente só mandou a quantidade"
+    //    quanto "cliente corrigiu a espessura" — nenhum dos dois é uma
+    //    mudança de intenção comercial.
+    //  - MUDANÇA EXPLÍCITA DE INTENÇÃO (quer catálogo agora): só quando
+    //    `opts.customerExplicitlyRequestsCatalogInstead===true` (sinal
+    //    extraído pelo LLM da frase do cliente, nunca inferido) — aí sim
+    //    o draft é reavaliado a partir da resolução fresca (volta para
+    //    QUALIFYING_CATALOG se nenhum grupo foi citado, ou casa um grupo
+    //    real se um nome de modelo veio junto).
+    //  - Qualquer resolução que REALMENTE aponte algo (grupo casado,
+    //    SKU, novo pedido de personalização com base) nunca passa por
+    //    este desvio — já é, por definição, um sinal explícito mais forte
+    //    que preservar o estado anterior, sempre aplicado normalmente.
+    const estavaEmFluxoPersonalizado = draft.resolutionType === "CUSTOM_REQUIRED" || draft.resolutionType === "CUSTOM_REQUESTED";
+    const resolucaoDesteTurnoSemSinalDeRetomada = resolution.resolutionType === "AMBIGUOUS" && !resolution.customizationRequired;
+    const clientePediuCatalogoExplicitamente = opts.customerExplicitlyRequestsCatalogInstead === true;
+    const preservaFluxoPersonalizado = estavaEmFluxoPersonalizado && resolucaoDesteTurnoSemSinalDeRetomada && !clientePediuCatalogoExplicitamente;
+
+    if (preservaFluxoPersonalizado) {
+      next.resolutionType = draft.resolutionType;
+      next.customizationRequired = draft.customizationRequired;
+      next.customizationReason = draft.customizationReason;
+    } else {
+      next.resolutionType = resolution.resolutionType;
+      next.customizationRequired = resolution.customizationRequired;
+      next.customizationReason = resolution.customizationReason ?? draft.customizationReason;
+    }
     next.catalogGroupId = resolution.catalogGroupId ?? draft.catalogGroupId;
     // matchedProductId/matchedProductSku/baseCatalogGroupId/baseProductId/baseProductSku só são
     // sobrescritos quando a resolução deste turno realmente aponta algo — nunca apaga um valor
@@ -194,8 +250,6 @@ export function mergeSignalsIntoDraft(
     if (resolution.baseProductId) next.baseProductId = resolution.baseProductId;
     if (resolution.baseProductSku) next.baseProductSku = resolution.baseProductSku;
     next.clientConfirmed = resolution.clientConfirmed || draft.clientConfirmed;
-    next.customizationRequired = resolution.customizationRequired;
-    next.customizationReason = resolution.customizationReason ?? draft.customizationReason;
   }
 
   if (fieldUpdate.category !== undefined && fieldUpdate.category !== null) {

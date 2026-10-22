@@ -354,6 +354,21 @@ export interface AtualizarQualificacaoInput {
    * mesmo assim quer fugir do padrão.
    */
   customerExplicitlyRequestsCustom: boolean;
+  /**
+   * FASE 3.6H.4 — achado real (auditoria do Piloto 02): sinal EXTRAÍDO
+   * pelo LLM (nunca uma decisão) para o caso INVERSO — o cliente, que já
+   * estava no fluxo personalizado, disse explicitamente que mudou de
+   * ideia e prefere um produto de catálogo agora (ex.: "na verdade,
+   * prefiro escolher uma caixa pronta do catálogo"). Nunca inferido da
+   * simples ausência de `customerExplicitlyRequestsCustom` nesta
+   * chamada — isso é só "o cliente não repetiu o pedido de
+   * personalização", não "o cliente mudou de ideia" (ver
+   * catalog_draft.ts::mergeSignalsIntoDraft). Mencionar um grupo/modelo
+   * real do catálogo já basta por si só para retomar o catálogo — este
+   * campo só cobre quando o cliente pede isso SEM citar nenhum modelo
+   * específico.
+   */
+  customerExplicitlyRequestsCatalogInstead: boolean;
   categoryQualificationSignals: CategoryQualificationSignals | null;
   /**
    * Fase 3.6G.1 — primeiro nome que o CLIENTE informou explicitamente
@@ -395,7 +410,17 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
   const obj = assertPlainObject(raw, "atualizar_qualificacao");
   assertOnlyKnownKeys(
     obj,
-    ["categoria", "explicitSkuOrProductId", "groupNameOrAlias", "quantity", "customDimensions", "customerExplicitlyRequestsCustom", "categoryQualificationSignals", "clientStatedFirstName"],
+    [
+      "categoria",
+      "explicitSkuOrProductId",
+      "groupNameOrAlias",
+      "quantity",
+      "customDimensions",
+      "customerExplicitlyRequestsCustom",
+      "customerExplicitlyRequestsCatalogInstead",
+      "categoryQualificationSignals",
+      "clientStatedFirstName",
+    ],
     "atualizar_qualificacao"
   );
   let customDimensions: AtualizarQualificacaoInput["customDimensions"] = null;
@@ -414,6 +439,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
     quantity: optPositiveNumber(obj.quantity, "quantity"),
     customDimensions,
     customerExplicitlyRequestsCustom: optBoolean(obj.customerExplicitlyRequestsCustom, "customerExplicitlyRequestsCustom") === true,
+    customerExplicitlyRequestsCatalogInstead: optBoolean(obj.customerExplicitlyRequestsCatalogInstead, "customerExplicitlyRequestsCatalogInstead") === true,
     categoryQualificationSignals: parseCategorySignals(obj.categoryQualificationSignals, "categoryQualificationSignals"),
     clientStatedFirstName: optString(obj.clientStatedFirstName, "clientStatedFirstName"),
   };
@@ -586,7 +612,9 @@ export async function executeAtualizarQualificacao(
   }
 
   const fieldUpdate: FieldUpdate = { category: categoria, quantity: input.quantity, customDimensions: input.customDimensions, personalization: undefined, desiredDeadline: null, deliveryData: null };
-  const draftAtualizado = mergeSignalsIntoDraft(draftAtual, resolution, fieldUpdate, "CUSTOMER");
+  const draftAtualizado = mergeSignalsIntoDraft(draftAtual, resolution, fieldUpdate, "CUSTOMER", {
+    customerExplicitlyRequestsCatalogInstead: input.customerExplicitlyRequestsCatalogInstead,
+  });
   const qualification = computeQualificationState(draftAtualizado);
   draftAtualizado.qualificationStatus = qualification.qualificationStatus;
   draftAtualizado.missingFields = qualification.missingFields;
@@ -883,7 +911,12 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
         explicitSkuOrProductId: { type: ["string", "null"] },
         groupNameOrAlias: { type: ["string", "null"] },
         quantity: { type: ["number", "null"] },
-        customerExplicitlyRequestsCustom: { type: "boolean" },
+        customerExplicitlyRequestsCustom: { type: "boolean", description: "true SÓ quando o cliente pede explicitamente um produto sob medida/fora do catálogo padrão." },
+        customerExplicitlyRequestsCatalogInstead: {
+          type: "boolean",
+          description:
+            'true SÓ quando o cliente, já no meio de um pedido personalizado, diz explicitamente que mudou de ideia e prefere um produto pronto do catálogo agora (ex.: "prefiro escolher uma caixa pronta"). NUNCA marque true só porque esta mensagem não repete o pedido de personalização — ausência de sinal é diferente de mudança de intenção.',
+        },
         clientStatedFirstName: { type: ["string", "null"] },
         customDimensions: {
           type: ["object", "null"],

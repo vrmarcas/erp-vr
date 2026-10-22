@@ -142,6 +142,18 @@ export function mergeTechnicalBriefing(atual: TechnicalBriefing, patch: Partial<
     ...(patch.conteudoDesejado !== undefined ? { conteudoDesejado: patch.conteudoDesejado } : {}),
     ...(patch.temArte !== undefined ? { temArte: patch.temArte } : {}),
     ...(patch.catalogoReferenciaOferecido !== undefined ? { catalogoReferenciaOferecido: patch.catalogoReferenciaOferecido } : {}),
+    // FASE 3.6H.4 — ACHADO REAL (descoberto testando a regressão de
+    // placas/troféus pedida pelo usuário): estes 4 campos da Fase 3.6D
+    // (custom_briefing_patch.ts já os calcula corretamente em `patch`)
+    // nunca eram mesclados aqui — ficavam perdidos silenciosamente em
+    // TODA chamada, mesmo na primeira vez que o cliente informava o
+    // dado (nunca era sequer um problema de "correção apagando valor
+    // antigo" — o valor nunca chegava a ser salvo). Mesma disciplina de
+    // merge progressivo do resto da função.
+    ...(patch.trofeuTamanhoDesejado !== undefined ? { trofeuTamanhoDesejado: patch.trofeuTamanhoDesejado } : {}),
+    ...(patch.trofeuPersonalizacaoTexto !== undefined ? { trofeuPersonalizacaoTexto: patch.trofeuPersonalizacaoTexto } : {}),
+    ...(patch.placaAmbiente !== undefined ? { placaAmbiente: patch.placaAmbiente } : {}),
+    ...(patch.placaNecessitaInstalacao !== undefined ? { placaNecessitaInstalacao: patch.placaNecessitaInstalacao } : {}),
     dimensions: {
       larguraMm: patchEfetivo.dimensions?.larguraMm !== undefined ? patchEfetivo.dimensions.larguraMm : atual.dimensions.larguraMm,
       alturaMm: patchEfetivo.dimensions?.alturaMm !== undefined ? patchEfetivo.dimensions.alturaMm : atual.dimensions.alturaMm,

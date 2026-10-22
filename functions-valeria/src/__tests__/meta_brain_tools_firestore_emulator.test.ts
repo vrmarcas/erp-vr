@@ -278,20 +278,14 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     expect(depoisTurno2.updatedAt).toBeGreaterThanOrEqual(depoisTurno1.updatedAt ?? 0);
   });
 
-  // FASE 3.6H.3 — ACHADO NOVO (não corrigido nesta rodada, aguardando
-  // autorização — ver relatório da auditoria): descoberto ao escrever o
-  // teste acima. `mergeSignalsIntoDraft` (catalog_draft.ts:186) sempre
-  // sobrescreve `resolutionType` com a resolução FRESCA do turno atual,
-  // mesmo quando ela é "AMBIGUOUS" (nenhum sinal de grupo/categoria claro)
-  // e o draft já estava `CUSTOM_REQUIRED`/`ROUTED_TO_CUSTOM`. Isso NUNCA
-  // aconteceu no Piloto 02 real (o turno 2 nunca chegou a executar — ver
-  // COST_GUARD_BLOCKED), mas este teste prova que, se um turno de
-  // correção NÃO reafirmar `customerExplicitlyRequestsCustom:true`, o
-  // draft cai de volta para QUALIFYING_CATALOG e a correção de espessura
-  // NUNCA é persistida — silenciosamente perdida, nunca um erro visível.
-  // Assertions abaixo documentam o comportamento ATUAL (o bug) de
-  // propósito — se corrigido no futuro, este teste deve ser atualizado.
-  test("ACHADO NOVO (não corrigido) — correção de espessura sem reafirmar customerExplicitlyRequestsCustom é SILENCIOSAMENTE perdida (draft sai de ROUTED_TO_CUSTOM)", async () => {
+  // FASE 3.6H.4 — achado da Fase 3.6H.3 CORRIGIDO (mergeSignalsIntoDraft,
+  // catalog_draft.ts): este teste cobre exatamente o cenário antes
+  // documentado como bug — correção de espessura SEM reafirmar
+  // `customerExplicitlyRequestsCustom:true`, como realmente aconteceria
+  // se o LLM tratasse isso como "já dito uma vez, nunca repetido" (nunca
+  // instruído a repetir no prompt). Agora o draft permanece em
+  // ROUTED_TO_CUSTOM e a correção é aplicada normalmente.
+  test("correção de espessura SEM reafirmar customerExplicitlyRequestsCustom agora é aplicada normalmente (achado da Fase 3.6H.3, corrigido na 3.6H.4)", async () => {
     const telCliente = "55169" + String(Date.now() + 11).slice(-8);
     const { executeTool } = require("../meta_brain_tools");
     const { emptyCatalogDraft, saveCatalogDraft } = require("../catalog_draft");
@@ -317,16 +311,37 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     const { loadTechnicalBriefing } = require("../technical_briefing_store");
     expect((await loadTechnicalBriefing(context.conversationId)).thicknessMm).toBe(3);
 
-    // Turno de correção SEM reafirmar customerExplicitlyRequestsCustom —
-    // exatamente como aconteceria se o LLM tratasse isso como um sinal
-    // "já dito uma vez", nunca repetido (comportamento plausível, nunca
-    // instruído a repetir no prompt atual).
+    // Turno de correção SEM reafirmar customerExplicitlyRequestsCustom.
     const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
     expect(r2.ok).toBe(true);
-    // Comportamento ATUAL (bug): nextAction já não é mais do fluxo
-    // personalizado — a correção nunca chega a ser aplicada.
-    expect((r2.data as { nextAction: string }).nextAction).not.toBe("CONTINUE_CUSTOM_TECHNICAL_BRIEFING");
     const briefingDepois = await loadTechnicalBriefing(context.conversationId);
-    expect(briefingDepois.thicknessMm).toBe(3); // a correção para 5mm foi SILENCIOSAMENTE perdida
+    expect(briefingDepois.thicknessMm).toBe(5); // corrigido — nunca mais perdida silenciosamente
+    // Medidas/quantidade do turno 1 continuam preservadas (nunca reperguntadas).
+    expect(briefingDepois.quantity).toBe(3);
+    expect(briefingDepois.dimensions).toEqual({ larguraMm: 400, alturaMm: 300, profundidadeMm: 150 });
+  });
+
+  // FASE 3.6H.4 — mudança explícita de intenção: o cliente, já no fluxo
+  // personalizado, diz que prefere um produto do catálogo agora (sem
+  // citar um modelo específico). `customerExplicitlyRequestsCatalogInstead:true`
+  // é o ÚNICO jeito de reabrir o fluxo — nunca a mera ausência do sinal
+  // de personalização (ver teste anterior, que prova o contrário).
+  test("mudança explícita de intenção (customerExplicitlyRequestsCatalogInstead:true) reabre o fluxo de catálogo — nunca irreversível", async () => {
+    const telCliente = "55169" + String(Date.now() + 12).slice(-8);
+    const { executeTool } = require("../meta_brain_tools");
+    const { emptyCatalogDraft, saveCatalogDraft } = require("../catalog_draft");
+    const context = ctxFor(telCliente);
+
+    const draft = emptyCatalogDraft(context.conversationId, null, true);
+    draft.category = "caixas";
+    draft.resolutionType = "NO_CATALOG_MATCH";
+    draft.qualificationStatus = "ROUTED_TO_CUSTOM";
+    await saveCatalogDraft(draft);
+
+    await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3 }, context);
+
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCatalogInstead: true }, context);
+    expect(r2.ok).toBe(true);
+    expect((r2.data as { qualificationStatus: string }).qualificationStatus).not.toBe("ROUTED_TO_CUSTOM");
   });
 });

@@ -187,4 +187,63 @@ describe("buildCustomTechnicalBriefingPatch — campos novos da Fase 3.6D", () =
       expect(patch.thicknessMm).toBeUndefined(); // ausente no patch = "não mude", nunca "zere"
     });
   });
+
+  // FASE 3.6H.4 — ACHADO REAL (descoberto escrevendo o teste "12.
+  // Preservação de campos já confirmados" pedido pelo usuário):
+  // `parseCategorySignals` (meta_brain_tools.ts) usa `optBoolean`/`optString`,
+  // que SEMPRE devolvem `null` (nunca `undefined`) para um campo ausente
+  // do JSON enviado pelo LLM. Antes da correção, QUALQUER chamada com
+  // `categoryQualificationSignals` preenchido (mesmo só com um campo
+  // novo) sobrescrevia TODOS os outros campos booleanos/texto com
+  // `null`, apagando temTampa/arquivoRecebido/temArte/etc. já
+  // confirmados. Estes testes simulam exatamente o que `parseCategorySignals`
+  // devolve (campos ausentes como `null`, nunca `undefined`) — é assim
+  // que `buildCustomTechnicalBriefingPatch` recebe de verdade.
+  describe("categoryQualificationSignals parcial NUNCA apaga outros campos já confirmados (achado real — Fase 3.6H.4)", () => {
+    test("só espessura enviada (demais campos chegam como null, como o validador real devolve) — temTampa/arquivoRecebido/temArte NUNCA viram null no patch", () => {
+      const patch = buildCustomTechnicalBriefingPatch({
+        ...BASE,
+        categorySignals: {
+          espessura: "5mm",
+          temTampa: null,
+          tampaModelo: null,
+          modeloReferencia: null,
+          arquivoRecebido: null,
+          conteudoDesejado: null,
+          temArte: null,
+          catalogoReferenciaOferecido: null,
+          adesivo: null,
+          adesivoBranco: null,
+          trofeuTamanhoDesejado: null,
+          trofeuPersonalizacaoTexto: null,
+          placaAmbiente: null,
+          placaNecessitaInstalacao: null,
+          finalidadeUso: null,
+        },
+      });
+      expect(patch.thicknessMm).toBe(5);
+      for (const campo of [
+        "temTampa", "tampaModelo", "modeloReferencia", "arquivoRecebido", "conteudoDesejado", "temArte",
+        "catalogoReferenciaOferecido", "adesivo", "adesivoBranco", "trofeuTamanhoDesejado",
+        "trofeuPersonalizacaoTexto", "placaAmbiente", "placaNecessitaInstalacao", "finalidadeUso",
+      ] as const) {
+        expect(patch[campo]).toBeUndefined(); // nunca null — nunca entra no patch, nunca apaga o que já estava confirmado
+      }
+    });
+
+    test("ponta a ponta via mergeTechnicalBriefing — um valor já confirmado (temTampa:false) sobrevive a um patch posterior só de espessura", () => {
+      const { mergeTechnicalBriefing } = require("../technical_briefing_store");
+      const { emptyTechnicalBriefing } = require("../technical_briefing");
+      const turno1 = mergeTechnicalBriefing(emptyTechnicalBriefing(), buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { temTampa: false } }));
+      expect(turno1.temTampa).toBe(false);
+      const turno2 = mergeTechnicalBriefing(turno1, buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { espessura: "5mm", temTampa: null } }));
+      expect(turno2.temTampa).toBe(false); // nunca virou null
+      expect(turno2.thicknessMm).toBe(5);
+    });
+
+    test("um valor explicitamente false continua sendo aplicado normalmente (false é um valor real, nunca confundido com 'ausente')", () => {
+      const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { temTampa: false } });
+      expect(patch.temTampa).toBe(false);
+    });
+  });
 });

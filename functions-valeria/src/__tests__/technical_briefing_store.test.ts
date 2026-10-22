@@ -67,6 +67,32 @@ describe("mergeTechnicalBriefing — merge progressivo", () => {
     expect(out.missingRequiredFields).toEqual([]);
     expect(out.confirmedFields).toEqual(expect.arrayContaining(["productId", "larguraMm", "alturaMm", "thicknessMm", "materialId", "quantity"]));
   });
+
+  // FASE 3.6H.4 — ACHADO REAL (descoberto testando a regressão de
+  // placas/troféus pedida pelo usuário, auditoria "preservação do
+  // contexto comercial"): estes 4 campos da Fase 3.6D (já calculados
+  // corretamente por custom_briefing_patch.ts) nunca eram mesclados
+  // aqui — ficavam perdidos silenciosamente mesmo na PRIMEIRA vez que o
+  // cliente informava o dado (nunca chegavam a ser salvos).
+  test("trofeuTamanhoDesejado/trofeuPersonalizacaoTexto são mesclados (achado real — antes, perdidos silenciosamente)", () => {
+    const atual = emptyTechnicalBriefing();
+    const out = mergeTechnicalBriefing(atual, { trofeuTamanhoDesejado: "pequeno, 20cm", trofeuPersonalizacaoTexto: "Nome: João" });
+    expect(out.trofeuTamanhoDesejado).toBe("pequeno, 20cm");
+    expect(out.trofeuPersonalizacaoTexto).toBe("Nome: João");
+    // Merge progressivo — um patch posterior sem esses campos preserva os valores.
+    const depois = mergeTechnicalBriefing(out, { quantity: 5 });
+    expect(depois.trofeuTamanhoDesejado).toBe("pequeno, 20cm");
+  });
+
+  test("placaAmbiente/placaNecessitaInstalacao são mesclados (achado real — antes, perdidos silenciosamente)", () => {
+    const atual = emptyTechnicalBriefing();
+    const out = mergeTechnicalBriefing(atual, { placaAmbiente: "interno", placaNecessitaInstalacao: true });
+    expect(out.placaAmbiente).toBe("interno");
+    expect(out.placaNecessitaInstalacao).toBe(true);
+    const depois = mergeTechnicalBriefing(out, { placaAmbiente: "externo" });
+    expect(depois.placaAmbiente).toBe("externo"); // correção aplicada normalmente
+    expect(depois.placaNecessitaInstalacao).toBe(true); // preservado (patch posterior não mencionou)
+  });
 });
 
 describe("P0.4/P0.5 — lastEligibleSimulation (simulationId NUNCA depende do LLM)", () => {

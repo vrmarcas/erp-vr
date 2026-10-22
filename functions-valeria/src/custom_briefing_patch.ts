@@ -127,21 +127,38 @@ export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInpu
   if (input.receitaProductId) patch.productId = input.receitaProductId;
   if (input.quantity) patch.quantity = input.quantity;
 
+  // FASE 3.6H.4 — ACHADO REAL (descoberto escrevendo o teste "12.
+  // Preservação de campos já confirmados" pedido pelo usuário):
+  // `parseCategorySignals` (meta_brain_tools.ts) usa `optBoolean`/`optString`,
+  // que SEMPRE devolvem `null` (nunca `undefined`) para um campo ausente
+  // — então `sig.temTampa` é `null` tanto quando o LLM nunca mencionou
+  // tampa nesta chamada quanto quando mandou `null` de propósito; não há
+  // como distinguir os dois no contrato atual. A maioria dos campos
+  // abaixo verificava só `!== undefined`, que é SEMPRE verdadeiro para
+  // esse `null` — ou seja, qualquer chamada com `categoryQualificationSignals`
+  // preenchido (mesmo que só com UM campo novo, ex.: só `espessura`)
+  // sobrescrevia TODOS os outros campos booleanos/texto com `null`,
+  // apagando silenciosamente temTampa/arquivoRecebido/temArte/etc. já
+  // confirmados em turnos anteriores. Corrigido com o MESMO padrão já
+  // usado por `espessura`/`itensAdicionaisSolicitados`/`prazoSolicitadoISO`
+  // abaixo (`!== undefined && !== null`) — nunca um campo novo, só
+  // estende a disciplina "ausência nunca apaga confirmado" que já regia
+  // o resto do arquivo para os campos que faltavam.
   const sig = input.categorySignals;
   if (sig) {
-    if (sig.finalidadeUso !== undefined) patch.finalidadeUso = sig.finalidadeUso;
-    if (sig.temTampa !== undefined) patch.temTampa = sig.temTampa;
-    if (sig.tampaModelo !== undefined) patch.tampaModelo = sig.tampaModelo;
-    if (sig.modeloReferencia !== undefined) patch.modeloReferencia = sig.modeloReferencia;
-    if (sig.arquivoRecebido !== undefined) patch.arquivoRecebido = sig.arquivoRecebido;
-    if (sig.arquivoEhProdutivo !== undefined) patch.arquivoEhProdutivo = sig.arquivoEhProdutivo;
-    if (sig.conteudoDesejado !== undefined) patch.conteudoDesejado = sig.conteudoDesejado;
-    if (sig.temArte !== undefined) patch.temArte = sig.temArte;
-    if (sig.catalogoReferenciaOferecido !== undefined) patch.catalogoReferenciaOferecido = sig.catalogoReferenciaOferecido;
+    if (sig.finalidadeUso !== undefined && sig.finalidadeUso !== null) patch.finalidadeUso = sig.finalidadeUso;
+    if (sig.temTampa !== undefined && sig.temTampa !== null) patch.temTampa = sig.temTampa;
+    if (sig.tampaModelo !== undefined && sig.tampaModelo !== null) patch.tampaModelo = sig.tampaModelo;
+    if (sig.modeloReferencia !== undefined && sig.modeloReferencia !== null) patch.modeloReferencia = sig.modeloReferencia;
+    if (sig.arquivoRecebido !== undefined && sig.arquivoRecebido !== null) patch.arquivoRecebido = sig.arquivoRecebido;
+    if (sig.arquivoEhProdutivo !== undefined) patch.arquivoEhProdutivo = sig.arquivoEhProdutivo; // SEMPRE null por segurança (ver parseCategorySignals) — nunca lido do cliente, nunca muda este comportamento.
+    if (sig.conteudoDesejado !== undefined && sig.conteudoDesejado !== null) patch.conteudoDesejado = sig.conteudoDesejado;
+    if (sig.temArte !== undefined && sig.temArte !== null) patch.temArte = sig.temArte;
+    if (sig.catalogoReferenciaOferecido !== undefined && sig.catalogoReferenciaOferecido !== null) patch.catalogoReferenciaOferecido = sig.catalogoReferenciaOferecido;
     // Fase 3.6D — adesivo/adesivoBranco: fórmula REAL já existente
     // (pricing.ts), só torna os campos alcançáveis pelo canal Meta.
-    if (sig.adesivo !== undefined) patch.adesivo = sig.adesivo;
-    if (sig.adesivoBranco !== undefined) patch.adesivoBranco = sig.adesivoBranco;
+    if (sig.adesivo !== undefined && sig.adesivo !== null) patch.adesivo = sig.adesivo;
+    if (sig.adesivoBranco !== undefined && sig.adesivoBranco !== null) patch.adesivoBranco = sig.adesivoBranco;
     // Itens sem fonte canônica de preço — UNIÃO com o que já estava
     // gravado (nunca substitui, nunca "esquece" um item já sinalizado em
     // outro turno). A validade de cada chave é decidida só por
@@ -155,14 +172,14 @@ export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInpu
       patch.dataNecessidadeCliente = sig.prazoSolicitadoISO;
       patch.wantsDeadlineCheck = true;
     }
-    if (sig.trofeuTamanhoDesejado !== undefined) patch.trofeuTamanhoDesejado = sig.trofeuTamanhoDesejado;
-    if (sig.trofeuPersonalizacaoTexto !== undefined) patch.trofeuPersonalizacaoTexto = sig.trofeuPersonalizacaoTexto;
-    if (sig.placaAmbiente !== undefined) patch.placaAmbiente = sig.placaAmbiente;
+    if (sig.trofeuTamanhoDesejado !== undefined && sig.trofeuTamanhoDesejado !== null) patch.trofeuTamanhoDesejado = sig.trofeuTamanhoDesejado;
+    if (sig.trofeuPersonalizacaoTexto !== undefined && sig.trofeuPersonalizacaoTexto !== null) patch.trofeuPersonalizacaoTexto = sig.trofeuPersonalizacaoTexto;
+    if (sig.placaAmbiente !== undefined && sig.placaAmbiente !== null) patch.placaAmbiente = sig.placaAmbiente;
     if (sig.espessura !== undefined && sig.espessura !== null) {
       const mm = parseFlexibleLength(sig.espessura);
       if (mm !== null && mm > 0) patch.thicknessMm = mm; // nunca sobrescreve com um valor que não resolveu
     }
-    if (sig.placaNecessitaInstalacao !== undefined) {
+    if (sig.placaNecessitaInstalacao !== undefined && sig.placaNecessitaInstalacao !== null) {
       patch.placaNecessitaInstalacao = sig.placaNecessitaInstalacao;
       // Instalação já tem reason code real (REQUIRES_HUMAN_LOGISTICS_DECISION,
       // "montagem"/"deslocamento") — reaproveita, nunca uma regra nova.
