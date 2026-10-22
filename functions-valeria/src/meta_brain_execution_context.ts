@@ -97,6 +97,19 @@ export interface TrustedExecutionContext {
    * `meta_brain_tools.ts::executeAtualizarQualificacao`.
    */
   briefingEventSeq?: number | null;
+  /**
+   * Fase 3.7F — texto CRU da mensagem do cliente que originou este turno,
+   * SEMPRE resolvido pelo backend a partir do payload real do evento
+   * (`evt.message.text`, nunca reinterpretado/resumido pelo LLM). Único
+   * consumidor: `confirmed_field_guard.ts`, que decide se uma tentativa
+   * de SOBRESCREVER um campo técnico já confirmado (dimensões, espessura,
+   * material, tampa, modelo/SKU) tem evidência textual nesta mensagem —
+   * nunca usado para extrair dados comerciais diretamente (isso continua
+   * sendo feito só pelas ferramentas/LLM). Opcional de propósito —
+   * `undefined`/`null` é tratado como "sem evidência disponível", nunca
+   * como "evidência presumida" (fail-closed: protege o campo confirmado).
+   */
+  currentMessageText?: string | null;
 }
 
 /** Mesma fórmula de `meta_conversation_adapter.ts::conversaDocId` — nunca duplicar a lógica, só reexportar o formato por um nome mais explícito neste módulo de segurança. */

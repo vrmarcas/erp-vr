@@ -57,6 +57,7 @@ import {
   type TechnicalBriefingPainelExtra,
   type ApplyBriefingPatchOutcome,
 } from "./technical_briefing_store";
+import { aplicarProtecaoDeCamposConfirmados } from "./confirmed_field_guard";
 import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import { loadErpConfig } from "./pricing";
 import type { CategoryQualificationSignals } from "./custom_briefing_patch";
@@ -410,6 +411,18 @@ export interface AtualizarQualificacaoOutput {
   nameIdentification: { firstName: string | null; origem: string; nivelConfianca: string; jaPerguntado: boolean; informadoEspontaneamente: boolean; conflictingConversationName: string | null } | null;
   /** Fase 3.6G.1 — true SÓ nesta chamada específica, quando o backend decidiu que é um bom momento para a Valéria sugerir "Como posso te chamar?" — nunca mais que uma vez por atendimento (ver meta_name_identification.ts::shouldSuggestAskName). Nunca bloqueia nextAction comercial. */
   suggestAskName: boolean;
+  /**
+   * Fase 3.7F, seção 6 — observabilidade do `confirmed_field_guard.ts`
+   * desta chamada: quais campos comerciais o patch tentou tocar, quais
+   * foram aceitos e quais foram rejeitados (com o motivo). `null` quando
+   * esta chamada não tentou tocar nenhum campo sob proteção (nada a
+   * relatar). Flui automaticamente para `BrainTurnToolCallTrace.resultData`
+   * (meta_brain_llm.ts) — nenhum canal novo, reaproveita o rastro já
+   * existente, nunca inclui credencial/segredo (só nomes de campo e
+   * valores comerciais, os mesmos já presentes nos `arguments` da
+   * própria chamada).
+   */
+  fieldGuardReport: { camposPropostos: string[]; camposAceitos: string[]; camposRejeitados: Array<{ campo: string; motivo: string }> } | null;
 }
 
 function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacaoInput {
@@ -711,6 +724,7 @@ export async function executeAtualizarQualificacao(
   let technicalNextField: string | null = null;
   let technicalCategoryAtual: CategoriaComercial | null = null;
   let customBriefingReady = false;
+  let fieldGuardReport: AtualizarQualificacaoOutput["fieldGuardReport"] = null;
 
   if (qualification.qualificationStatus === "ROUTED_TO_CUSTOM") {
     const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
@@ -743,6 +757,36 @@ export async function executeAtualizarQualificacao(
       solicitacoesNaoSuportadasAtuais: atual.solicitacoesNaoSuportadas,
       materialResolution: { materialIdResolvido },
     });
+
+    // Fase 3.7F — ACHADO REAL do Piloto Integrado 01 (OpenAI real,
+    // 2026-10-22): a cliente só disse "queria com adesivo personalizado
+    // também" (zero números, zero palavra de dimensão) e o briefing saiu
+    // com altura/profundidade TROCADAS — o LLM reenviou `customDimensions`
+    // sem que a mensagem tivesse qualquer evidência de mudança dimensional,
+    // e nada validava isso antes de sobrescrever campos já confirmados. A
+    // ordenação (`briefingEventSeq`) só protege contra eventos ATRASADOS,
+    // nunca contra um evento NOVO que simplesmente erra o valor — proteção
+    // complementar, roda sempre, nos dois caminhos (ordenado e não)
+    // abaixo. Nunca um bloqueio absoluto: campo ainda não confirmado, ou
+    // com evidência na mensagem atual, segue aceito normalmente.
+    const protecao = aplicarProtecaoDeCamposConfirmados(atual, patch, { currentMessageText: context.currentMessageText ?? null });
+    const patchProtegido = protecao.patchProtegido;
+    if (protecao.divergencias.length > 0) {
+      for (const d of protecao.divergencias) {
+        console.warn(
+          `[meta_brain_tools] divergência de campo confirmado descartada (conversationId=${context.conversationId}): ${d.motivo}`
+        );
+      }
+    }
+    const camposRejeitadosNomes = new Set(protecao.divergencias.map((d) => d.campo));
+    fieldGuardReport =
+      protecao.camposPropostos.length > 0
+        ? {
+            camposPropostos: protecao.camposPropostos,
+            camposAceitos: protecao.camposPropostos.filter((c) => !camposRejeitadosNomes.has(c)),
+            camposRejeitados: protecao.divergencias.map((d) => ({ campo: d.campo, motivo: d.motivo })),
+          }
+        : null;
     // FASE 3.6L — estado F do pedido ("cliente altera uma especificação
     // depois do orçamento"): fingerprint ANTES de aplicar o patch desta
     // chamada — comparado com o fingerprint DEPOIS, abaixo, pra detectar
@@ -767,7 +811,7 @@ export async function executeAtualizarQualificacao(
     // (technical_briefing_store.ts) já usada e testada na Fase 3.7C.
     let atualizado: TechnicalBriefing;
     if (context.briefingEventSeq != null && deps.applyTechnicalBriefingPatchOrdered) {
-      const outcome = await deps.applyTechnicalBriefingPatchOrdered(context.conversationId, patch, context.briefingEventSeq);
+      const outcome = await deps.applyTechnicalBriefingPatchOrdered(context.conversationId, patchProtegido, context.briefingEventSeq);
       if (outcome.applied) {
         atualizado = outcome.briefing;
       } else {
@@ -786,7 +830,7 @@ export async function executeAtualizarQualificacao(
       // (`meta_brain_llm.ts::ValeriaLlmBrain`, Fase 3.7E seção 3) — nunca
       // aqui, onde não dá pra distinguir uma correção legítima de um
       // evento fora de ordem sem a ordem em si.
-      atualizado = mergeTechnicalBriefing(atual, patch);
+      atualizado = mergeTechnicalBriefing(atual, patchProtegido);
       await deps.saveTechnicalBriefing(context.conversationId, atualizado);
     }
     persistence.technicalBriefingUpdated = true;
@@ -931,6 +975,7 @@ export async function executeAtualizarQualificacao(
     customQuoteHandoffRequested: persistence.customQuoteHandoffRequested,
     nameIdentification,
     suggestAskName,
+    fieldGuardReport,
   };
 }
 

@@ -122,6 +122,50 @@ describe("buildCustomTechnicalBriefingPatch — campos novos da Fase 3.6D", () =
     expect(patch.solicitacoesNaoSuportadas).toEqual(["gravacao"]);
   });
 
+  // Fase 3.7F — achado real do Piloto Integrado 01 (OpenAI real,
+  // 2026-10-22): "adesivo personalizado" chegou via itensAdicionaisSolicitados
+  // (texto livre, sempre tratado como revisão humana) em vez do booleano
+  // adesivo/adesivoBranco (precificado de verdade, pricing.ts) — a Valéria
+  // disse "anotei" para um serviço que o sistema internamente marcava como
+  // "não suportado". Normalização determinística corrige isso no backend,
+  // independente do LLM acertar o campo certo da próxima vez.
+  test("Fase 3.7F — 'adesivo personalizado' em itensAdicionaisSolicitados é normalizado para o booleano adesivo:true, NUNCA cai em solicitacoesNaoSuportadas", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      categorySignals: { itensAdicionaisSolicitados: ["adesivo personalizado"] },
+    });
+    expect(patch.adesivo).toBe(true);
+    expect(patch.solicitacoesNaoSuportadas ?? []).not.toContain("adesivo personalizado");
+    expect(patch.solicitacoesNaoSuportadas ?? []).toEqual([]);
+  });
+
+  test("Fase 3.7F — 'adesivo branco' é normalizado para o booleano adesivoBranco:true (mais específico que o alias genérico de adesivo)", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      categorySignals: { itensAdicionaisSolicitados: ["adesivo branco"] },
+    });
+    expect(patch.adesivoBranco).toBe(true);
+    expect(patch.adesivo).toBeUndefined(); // não marca o alias genérico também — só o mais específico.
+    expect(patch.solicitacoesNaoSuportadas ?? []).toEqual([]);
+  });
+
+  test("Fase 3.7F — adesivo:true explícito (categorySignals.adesivo) nunca é sobrescrito por um alias de itensAdicionaisSolicitados na MESMA chamada", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      categorySignals: { adesivo: false, itensAdicionaisSolicitados: ["adesivo personalizado"] },
+    });
+    expect(patch.adesivo).toBe(false); // o sinal explícito desta própria chamada sempre vence o alias do texto livre.
+  });
+
+  test("Fase 3.7F — itens genuinamente não suportados (gravação/divisórias) continuam indo para solicitacoesNaoSuportadas normalmente, mesmo misturados com um alias de adesivo", () => {
+    const patch = buildCustomTechnicalBriefingPatch({
+      ...BASE,
+      categorySignals: { itensAdicionaisSolicitados: ["gravacao", "adesivo personalizado", "divisorias"] },
+    });
+    expect(patch.adesivo).toBe(true);
+    expect(patch.solicitacoesNaoSuportadas?.sort()).toEqual(["divisorias", "gravacao"]);
+  });
+
   test("prazoSolicitadoISO — reaproveita dataNecessidadeCliente/wantsDeadlineCheck já existentes, nunca um campo de prazo novo", () => {
     const patch = buildCustomTechnicalBriefingPatch({ ...BASE, categorySignals: { prazoSolicitadoISO: "2026-11-01" } });
     expect(patch.dataNecessidadeCliente).toBe("2026-11-01");

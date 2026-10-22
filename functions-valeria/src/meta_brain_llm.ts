@@ -354,6 +354,11 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     if (this.briefingEventSeqAllocator) {
       executionContext.briefingEventSeq = await this.briefingEventSeqAllocator(executionContext.conversationId);
     }
+    // Fase 3.7F — texto cru do evento REAL (nunca do argumento do LLM),
+    // único insumo de `confirmed_field_guard.ts` para decidir se uma
+    // tentativa de sobrescrever um campo já confirmado tem evidência
+    // nesta mensagem.
+    executionContext.currentMessageText = evt.message.text ?? null;
     const history = this.historyLoader
       ? await this.historyLoader(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)
       : historyToLlmMessages(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit));

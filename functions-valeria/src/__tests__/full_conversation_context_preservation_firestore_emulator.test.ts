@@ -86,8 +86,15 @@ d("conversa completa — preservação do contexto comercial (Fase 3.6I, item 2 
     expect(briefingAntes.finalidadeUso).toBe("presente");
 
     // Mensagem 2 — correção explícita, NUNCA repete os outros sinais
-    // (é assim que o LLM real mandaria: só o campo que mudou).
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixa", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    // (é assim que o LLM real mandaria: só o campo que mudou). Fase 3.7F
+    // — currentMessageText carrega o texto REAL da mensagem 2, que é a
+    // evidência exigida por confirmed_field_guard.ts para aceitar a
+    // sobrescrita de um campo já confirmado.
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixa", categoryQualificationSignals: { espessura: "5mm" } },
+      { ...context, currentMessageText: "Pode ser de 5 mm em vez de 3 mm." }
+    );
     expect(r2.ok).toBe(true);
     expect(r2.data.qualificationStatus).not.toBe("QUALIFYING_CATALOG"); // nunca caiu do fluxo personalizado
 

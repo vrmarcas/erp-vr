@@ -15,6 +15,11 @@
 import { parseDimensionLengthMm, parseFlexibleLength } from "./technical_briefing";
 import type { CategoriaComercial, TechnicalBriefing } from "./technical_briefing";
 
+/** Fase 3.7F — aliases de texto livre que na verdade mapeiam para o booleano `adesivoBranco` (precificado, `pricing.ts`) — checado ANTES do alias genérico de "adesivo" (mais específico primeiro). */
+const RE_ADESIVO_BRANCO_ALIAS = /adesivo\s+branco|adesivo\s+na\s+cor\s+branc[oa]/i;
+/** Fase 3.7F — aliases de texto livre que mapeiam para o booleano `adesivo` (precificado por área, `pricing.ts`) — nunca cai em `solicitacoesNaoSuportadas` (ver achado real do Piloto Integrado 01). */
+const RE_ADESIVO_ALIAS = /adesivo/i;
+
 /**
  * Rodada "qualificação comercial" (2026-10-21) — sinais category-specific
  * extraídos pelo LLM (nunca decididos por ele) via o novo parâmetro
@@ -163,9 +168,34 @@ export function buildCustomTechnicalBriefingPatch(input: CustomBriefingPatchInpu
     // gravado (nunca substitui, nunca "esquece" um item já sinalizado em
     // outro turno). A validade de cada chave é decidida só por
     // quote_core.ts (UNSUPPORTED_COMMERCIAL_FIELDS) — aqui só unimos.
+    //
+    // Fase 3.7F — ACHADO REAL do Piloto Integrado 01 (OpenAI real,
+    // 2026-10-22): o modelo relatou "adesivo personalizado" via
+    // `itensAdicionaisSolicitados` (texto livre, SEMPRE tratado como
+    // "sem preço automático"/revisão humana) em vez do booleano
+    // `adesivo`/`adesivoBranco` (que TEM fórmula real, `pricing.ts`) —
+    // um adicional REALMENTE suportado e precificável ficou marcado como
+    // se a empresa não o fizesse. Normaliza aqui, DETERMINISTICAMENTE
+    // (nunca depende do LLM acertar da próxima vez): qualquer item de
+    // texto livre que mencione "adesivo" é redirecionado para o booleano
+    // correto — nunca cai mais em `solicitacoesNaoSuportadas` por engano.
+    // Itens que não batem com nenhum alias conhecido continuam indo para
+    // a lista de revisão humana, exatamente como antes.
     if (sig.itensAdicionaisSolicitados !== undefined && sig.itensAdicionaisSolicitados !== null) {
       const atuais = input.solicitacoesNaoSuportadasAtuais ?? [];
-      patch.solicitacoesNaoSuportadas = Array.from(new Set([...atuais, ...sig.itensAdicionaisSolicitados]));
+      const naoReconhecidos: string[] = [];
+      for (const item of sig.itensAdicionaisSolicitados) {
+        if (RE_ADESIVO_BRANCO_ALIAS.test(item)) {
+          if (patch.adesivoBranco === undefined) patch.adesivoBranco = true;
+        } else if (RE_ADESIVO_ALIAS.test(item)) {
+          if (patch.adesivo === undefined) patch.adesivo = true;
+        } else {
+          naoReconhecidos.push(item);
+        }
+      }
+      if (naoReconhecidos.length > 0) {
+        patch.solicitacoesNaoSuportadas = Array.from(new Set([...atuais, ...naoReconhecidos]));
+      }
     }
     // Prazo — reaproveita o campo genérico já existente, nunca um campo novo.
     if (sig.prazoSolicitadoISO !== undefined && sig.prazoSolicitadoISO !== null) {

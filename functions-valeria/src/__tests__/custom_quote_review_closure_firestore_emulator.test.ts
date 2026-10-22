@@ -143,7 +143,12 @@ d("Critério de encerramento da qualificação personalizada (Fase 3.6K/3.6L)", 
     const { loadTechnicalBriefing } = require("../technical_briefing_store");
     const context = ctxFor(uniqPhone("conv_2"));
     await executeTool("atualizar_qualificacao", DADOS_COMPLETOS, context);
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5 mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: { espessura: "5 mm" } },
+      { ...context, currentMessageText: "Pode ser 5mm em vez de 3mm." }
+    );
     // A primeira chamada já tinha acionado revisão humana (sem cadastro
     // confirmado) — mudar a espessura DEPOIS disso é exatamente o estado F
     // do pedido (3.6L), não mais o mesmo estado estável de antes.
@@ -269,7 +274,12 @@ d("Critério de encerramento da qualificação personalizada (Fase 3.6K/3.6L)", 
     expect(r1.data.nextAction).toBe("CUSTOM_QUOTE_DRAFT_PENDING_REVIEW"); // pré-requisito: já existe rascunho real
     const orcamentosAntes = ((await fsRead("orcamentos")) || []).length;
 
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } },
+      { ...context, currentMessageText: "Pode ser 5mm em vez de 3mm." }
+    );
     expect(r2.data.nextAction).toBe("CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW");
     expect(r2.data.customQuoteDraftCreated).toBe(false); // nunca cria um SEGUNDO rascunho/orçamento automaticamente
     expect(r2.data.customQuoteHandoffRequested).toBe(true); // mas uma nova revisão humana foi acionada
@@ -287,8 +297,10 @@ d("Critério de encerramento da qualificação personalizada (Fase 3.6K/3.6L)", 
     await seedClienteTeste("cli_teste_13", "[TESTE] Cliente 13", phone);
     const context = ctxFor(phone);
     await executeTool("atualizar_qualificacao", DADOS_COMPLETOS, context);
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
-    const r3 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    const ctxComEvidencia = { ...context, currentMessageText: "Pode ser 5mm em vez de 3mm." };
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, ctxComEvidencia);
+    const r3 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, ctxComEvidencia);
     expect(r2.data.nextAction).toBe("CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW");
     // Fingerprint não mudou entre r2 e r3 (mesma espessura já registrada) — r3 não é uma NOVA mudança, volta ao estado estável de revisão já solicitada.
     expect(r3.data.nextAction).not.toBe("CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW");

@@ -79,7 +79,8 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
       { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 }, categoryQualificationSignals: { espessura: "3mm" } },
       context
     );
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção (confirmed_field_guard.ts).
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, { ...context, currentMessageText: "Pode ser 5mm em vez de 3mm." });
     expect(r2.data.qualificationStatus === "QUALIFYING_CATALOG").toBe(false);
     expect((await loadTechnicalBriefing(context.conversationId)).thicknessMm).toBe(5);
   });
@@ -91,7 +92,8 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
     await seedCustomDraft(context.conversationId, "caixas");
 
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 } }, context);
-    await executeTool("atualizar_qualificacao", { categoria: "caixas", quantity: 10 }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    await executeTool("atualizar_qualificacao", { categoria: "caixas", quantity: 10 }, { ...context, currentMessageText: "Na verdade preciso de 10 unidades." });
     const briefing = await loadTechnicalBriefing(context.conversationId);
     expect(briefing.quantity).toBe(10);
     expect(briefing.dimensions).toEqual({ larguraMm: 400, alturaMm: 300, profundidadeMm: 150 }); // preservado
@@ -104,7 +106,12 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
     await seedCustomDraft(context.conversationId, "caixas");
 
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 } }, context);
-    await executeTool("atualizar_qualificacao", { categoria: "caixas", customDimensions: { larguraCm: 50, alturaCm: 35, profundidadeCm: 20 } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", customDimensions: { larguraCm: 50, alturaCm: 35, profundidadeCm: 20 } },
+      { ...context, currentMessageText: "Na verdade as medidas são 50x35x20 cm." }
+    );
     const briefing = await loadTechnicalBriefing(context.conversationId);
     expect(briefing.dimensions).toEqual({ larguraMm: 500, alturaMm: 350, profundidadeMm: 200 });
     expect(briefing.quantity).toBe(3); // preservado
@@ -119,7 +126,12 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, categoryQualificationSignals: { materialTexto: "acrílico cristal 3mm" } }, context);
     expect((await loadTechnicalBriefing(context.conversationId)).materialId).toBe("cfg_0");
 
-    await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { materialTexto: "acrílico fumê 4mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção ("material").
+    await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: { materialTexto: "acrílico fumê 4mm" } },
+      { ...context, currentMessageText: "Na verdade prefiro o material acrílico fumê." }
+    );
     expect((await loadTechnicalBriefing(context.conversationId)).materialId).toBe("cfg_1");
   });
 
@@ -132,7 +144,12 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, categoryQualificationSignals: { temTampa: false } }, context);
     expect((await loadTechnicalBriefing(context.conversationId)).temTampa).toBe(false);
 
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { temTampa: true, tampaModelo: "dobradiça" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção ("tampa").
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: { temTampa: true, tampaModelo: "dobradiça" } },
+      { ...context, currentMessageText: "Pensando melhor, quero sim com tampa de dobradiça." }
+    );
     expect(r2.data.qualificationStatus === "QUALIFYING_CATALOG").toBe(false); // nunca saiu do personalizado
     const briefing = await loadTechnicalBriefing(context.conversationId);
     expect(briefing.temTampa).toBe(true);
@@ -265,8 +282,9 @@ d("continuidade do fluxo personalizado — Firestore Emulator real (Fase 3.6H.4)
     await seedCustomDraft(context.conversationId, "caixas");
 
     await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true, quantity: 3, customDimensions: { larguraCm: 40, alturaCm: 30, profundidadeCm: 15 }, categoryQualificationSignals: { espessura: "3mm", temTampa: false, materialTexto: "acrílico cristal 3mm" } }, context);
-    await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
-    await executeTool("atualizar_qualificacao", { categoria: "caixas", quantity: 7 }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência de cada correção.
+    await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, { ...context, currentMessageText: "Pode ser 5mm em vez de 3mm." });
+    await executeTool("atualizar_qualificacao", { categoria: "caixas", quantity: 7 }, { ...context, currentMessageText: "Na verdade preciso de 7 unidades." });
 
     const briefing = await loadTechnicalBriefing(context.conversationId);
     expect(briefing.quantity).toBe(7);

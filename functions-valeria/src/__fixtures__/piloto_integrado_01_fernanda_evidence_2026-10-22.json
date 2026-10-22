@@ -1,0 +1,352 @@
+{
+  "scenarioId": "piloto_integrado_01_fernanda",
+  "executedAtIso": "2026-10-22T20:56:18.773Z",
+  "status": "CONCLUIDO",
+  "llmProvider": "openai_real",
+  "avisoEnvio": "Todas as mensagens 'sent' deste relatório são SIMULADAS (entregaReal:false em cada uma) — este módulo nunca importa meta_message_sender.ts, nunca chama a Graph API da Meta, nenhuma mensagem foi entregue a um WhatsApp real.",
+  "garantias": {
+    "grafoApiChamada": false,
+    "whatsappEnviado": false,
+    "chatvoltAlterado": false,
+    "webhookMetaPublicadoAlterado": false,
+    "orcamentoOuOperacaoFinanceiraCriada": false,
+    "clienteAtendimentoSintetico": true
+  },
+  "identity": {
+    "organizationId": "cmmmk6oqi02hmlcxugbddv62q",
+    "phoneNumberId": "phone_piloto_fernanda_3_7e",
+    "from": "fernanda_piloto_1792702529397",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397"
+  },
+  "passos": [
+    {
+      "passo": "1a. cliente: pedido inicial (3mm)",
+      "resultado": {
+        "results": [
+          {
+            "eventKind": "inbound_message",
+            "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+            "outcome": "sent"
+          }
+        ]
+      },
+      "modoAtendimentoApos": "IA_ATIVA",
+      "modoEsperado": "IA_ATIVA",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "1b. cliente: correção (5mm)",
+      "resultado": {
+        "results": [
+          {
+            "eventKind": "inbound_message",
+            "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+            "outcome": "sent"
+          }
+        ]
+      },
+      "modoAtendimentoApos": "IA_ATIVA",
+      "modoEsperado": "IA_ATIVA",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "1c. cliente: informa o nome",
+      "resultado": {
+        "results": [
+          {
+            "eventKind": "inbound_message",
+            "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+            "outcome": "sent"
+          }
+        ]
+      },
+      "modoAtendimentoApos": "IA_ATIVA",
+      "modoEsperado": "IA_ATIVA",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "2. funcionário assume",
+      "resultado": {
+        "ok": true,
+        "alreadyOwnedBySelf": false
+      },
+      "modoAtendimentoApos": "HUMANO_ASSUMIU",
+      "modoEsperado": "HUMANO_ASSUMIU",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "3. funcionário responde",
+      "resultado": {
+        "ok": true,
+        "alreadyProcessed": false,
+        "messageDocId": "pending_meta_human_reply:meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397:req_piloto_1792702565428"
+      },
+      "modoAtendimentoApos": "HUMANO_ASSUMIU",
+      "modoEsperado": "HUMANO_ASSUMIU",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "4. funcionário devolve à IA",
+      "resultado": {
+        "ok": true
+      },
+      "modoAtendimentoApos": "IA_ATIVA",
+      "modoEsperado": "IA_ATIVA",
+      "anomaliaDeslocamento": null
+    },
+    {
+      "passo": "5/6. cliente complementa (adesivo) e IA retoma",
+      "resultado": {
+        "results": [
+          {
+            "eventKind": "inbound_message",
+            "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+            "outcome": "sent"
+          }
+        ]
+      },
+      "modoAtendimentoApos": "IA_ATIVA",
+      "modoEsperado": "IA_ATIVA",
+      "anomaliaDeslocamento": null
+    }
+  ],
+  "briefingAposCorrecao": {
+    "productId": "Caixa",
+    "recipeVersion": 1,
+    "dimensions": {
+      "alturaMm": 300,
+      "profundidadeMm": 150,
+      "larguraMm": 400
+    },
+    "quantity": 3,
+    "materialId": null,
+    "thicknessMm": 5,
+    "solicitacoesNaoSuportadas": null,
+    "unsupportedComplexityReasonCodes": null,
+    "clientConfirmedQuote": null,
+    "wantsDeadlineCheck": null,
+    "dataNecessidadeCliente": null,
+    "baseCatalogGroupId": null,
+    "baseProductId": null,
+    "baseProductSku": null,
+    "isTest": false,
+    "categoriaComercial": "caixa",
+    "finalidadeUso": null,
+    "temTampa": false,
+    "tampaModelo": null,
+    "modeloReferencia": null,
+    "arquivoRecebido": false,
+    "arquivoEhProdutivo": null,
+    "conteudoDesejado": null,
+    "temArte": null,
+    "catalogoReferenciaOferecido": null,
+    "trofeuTamanhoDesejado": null,
+    "trofeuPersonalizacaoTexto": null,
+    "placaAmbiente": null,
+    "placaNecessitaInstalacao": null,
+    "confirmedFields": [
+      "productId",
+      "larguraMm",
+      "alturaMm",
+      "profundidadeMm",
+      "quantity",
+      "thicknessMm"
+    ],
+    "missingRequiredFields": [
+      "materialId"
+    ],
+    "seqCounter": 2,
+    "lastAppliedSeq": 2,
+    "updatedAt": 1792702550965
+  },
+  "briefingFinal": {
+    "productId": "Caixa",
+    "recipeVersion": 1,
+    "dimensions": {
+      "larguraMm": 400,
+      "alturaMm": 150,
+      "profundidadeMm": 300
+    },
+    "quantity": 3,
+    "materialId": null,
+    "thicknessMm": 5,
+    "solicitacoesNaoSuportadas": [
+      "adesivo personalizado"
+    ],
+    "unsupportedComplexityReasonCodes": null,
+    "clientConfirmedQuote": null,
+    "wantsDeadlineCheck": null,
+    "dataNecessidadeCliente": null,
+    "baseCatalogGroupId": null,
+    "baseProductId": null,
+    "baseProductSku": null,
+    "isTest": false,
+    "categoriaComercial": "caixa",
+    "finalidadeUso": null,
+    "temTampa": false,
+    "tampaModelo": null,
+    "modeloReferencia": null,
+    "arquivoRecebido": false,
+    "arquivoEhProdutivo": null,
+    "conteudoDesejado": null,
+    "temArte": null,
+    "catalogoReferenciaOferecido": null,
+    "trofeuTamanhoDesejado": null,
+    "trofeuPersonalizacaoTexto": null,
+    "placaAmbiente": null,
+    "placaNecessitaInstalacao": null,
+    "confirmedFields": [
+      "productId",
+      "larguraMm",
+      "alturaMm",
+      "profundidadeMm",
+      "quantity",
+      "thicknessMm"
+    ],
+    "missingRequiredFields": [
+      "materialId"
+    ],
+    "seqCounter": 4,
+    "lastAppliedSeq": 4,
+    "adesivo": true,
+    "updatedAt": 1792702575938
+  },
+  "mensagens": [
+    {
+      "actorType": "customer",
+      "actorName": null,
+      "text": "Bom dia! Quero três caixas personalizadas de acrílico de 40x30x15 cm, com 3 mm, sem tampa.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702530458
+    },
+    {
+      "actorType": "valeria",
+      "actorName": null,
+      "text": "Bom dia! Qual será a finalidade dessas caixas (ex.: exposição, armazenamento, brinde, venda)?",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702542190
+    },
+    {
+      "actorType": "customer",
+      "actorName": null,
+      "text": "Na verdade, pode ser 5 mm.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702542217
+    },
+    {
+      "actorType": "valeria",
+      "actorName": null,
+      "text": "Anotado: 3 unidades em acrílico 5 mm, 40×30×15 cm, sem tampa.  \nQual a finalidade das caixas (ex.: exposição, armazenamento, brinde, venda)?",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702555442
+    },
+    {
+      "actorType": "customer",
+      "actorName": null,
+      "text": "Pode me chamar de Fernanda.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702555480
+    },
+    {
+      "actorType": "valeria",
+      "actorName": null,
+      "text": "Anotado, Fernanda — 3 caixas em acrílico 5 mm, 40×30×15 cm, sem tampa.  \nQual a finalidade delas (ex.: exposição, armazenamento, brinde, venda)?",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702565400
+    },
+    {
+      "actorType": "system",
+      "actorName": "Marcia (piloto)",
+      "text": "Marcia (piloto) assumiu o atendimento.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702565423
+    },
+    {
+      "actorType": "human",
+      "actorName": "Marcia (piloto)",
+      "text": "Oi Fernanda! Recebi seu pedido, vou confirmar os detalhes e já te retorno com o valor.",
+      "deliveryStatus": "pending",
+      "entregaReal": false,
+      "createdAt": 1792702565432
+    },
+    {
+      "actorType": "system",
+      "actorName": "Marcia (piloto)",
+      "text": "Marcia (piloto) devolveu o atendimento para a Valéria.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702565444
+    },
+    {
+      "actorType": "customer",
+      "actorName": null,
+      "text": "Ah, uma última coisa: queria com adesivo personalizado também.",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702565456
+    },
+    {
+      "actorType": "valeria",
+      "actorName": null,
+      "text": "Perfeito, Fernanda — anotei adesivo personalizado para as 3 caixas em acrílico 5 mm sem tampa.  \nQual será a finalidade de uso (ex.: exposição, armazenamento, brinde, venda)?",
+      "deliveryStatus": "sent",
+      "entregaReal": false,
+      "createdAt": 1792702578743
+    }
+  ],
+  "estadoFinalAtendimento": {
+    "id": "meta_cmmmk6oqi02hmlcxugbddv62q__phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+    "channel": "whatsapp_meta",
+    "externalConversationId": null,
+    "providerConversationId": "phone_piloto_fernanda_3_7e__fernanda_piloto_1792702529397",
+    "contactId": null,
+    "leadId": null,
+    "clienteId": null,
+    "telefoneE164": null,
+    "nomeJaPerguntado": false,
+    "nomeConflitante": null,
+    "empresa": null,
+    "status": "aberto",
+    "classificacao": "nao_classificado",
+    "marca": "indefinido",
+    "resumo": null,
+    "briefingRef": null,
+    "oportunidadeId": null,
+    "orcamentoId": null,
+    "naoLidas": 0,
+    "createdAt": 1792702530419,
+    "isTeste": true,
+    "requiresHuman": false,
+    "humanReason": null,
+    "priority": "NORMAL",
+    "travaHumanaPermanente": false,
+    "metaIdentityMatchStatus": "no_match",
+    "metaIdentityCandidateClienteIds": null,
+    "organizationId": "cmmmk6oqi02hmlcxugbddv62q",
+    "nomeOrigem": "CLIENTE_CONVERSA",
+    "nome": "Fernanda",
+    "nomeInformadoEspontaneamente": true,
+    "nomeNivelConfianca": "ALTA",
+    "assumedAt": 1792702565421,
+    "assumedBy": "uid_piloto_funcionario_3_7e",
+    "responsavelUid": null,
+    "modoAtendimento": "valeria",
+    "responsavelNome": null,
+    "resumedAt": 1792702565442,
+    "ultimaInteracaoEm": 1792702578755,
+    "ultimaMensagem": "Perfeito, Fernanda — anotei adesivo personalizado para as 3 caixas em acrílico 5 mm sem tampa.  \nQual será a finalidade de uso (ex.: exposição, armazenamento, brinde, venda)?",
+    "updatedAt": 1792702578755
+  },
+  "custoOpenAi": {
+    "chamadasTotais": 9,
+    "custoAcumuladoUsd": 0.016365
+  },
+  "erro": null
+}

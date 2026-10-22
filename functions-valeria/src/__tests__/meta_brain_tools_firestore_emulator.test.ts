@@ -264,10 +264,14 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     // Turno 2 — correção explícita do cliente ("Pensando melhor, pode ser
     // 5mm em vez de 3mm."). `customerExplicitlyRequestsCustom:true` é
     // reenviado — ver achado NOVO abaixo sobre o que acontece quando não é.
+    // Fase 3.7F — `currentMessageText` precisa carregar evidência da
+    // correção (confirmed_field_guard.ts); sem isso, a proteção de campos
+    // confirmados corretamente MANTERIA os 3mm (é exatamente o
+    // comportamento que protege contra o achado real do Piloto Integrado 01).
     const r2 = await executeTool(
       "atualizar_qualificacao",
       { categoria: "caixas", customerExplicitlyRequestsCustom: true, categoryQualificationSignals: { espessura: "5mm" } },
-      context
+      { ...context, currentMessageText: "Pensando melhor, pode ser 5mm em vez de 3mm." }
     );
     expect(r2.ok).toBe(true);
     const depoisTurno2 = await loadTechnicalBriefing(context.conversationId);
@@ -313,7 +317,12 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     expect((await loadTechnicalBriefing(context.conversationId)).thicknessMm).toBe(3);
 
     // Turno de correção SEM reafirmar customerExplicitlyRequestsCustom.
-    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } }, context);
+    // Fase 3.7F — currentMessageText carrega a evidência da correção.
+    const r2 = await executeTool(
+      "atualizar_qualificacao",
+      { categoria: "caixas", categoryQualificationSignals: { espessura: "5mm" } },
+      { ...context, currentMessageText: "Na verdade pode ser 5mm." }
+    );
     expect(r2.ok).toBe(true);
     const briefingDepois = await loadTechnicalBriefing(context.conversationId);
     expect(briefingDepois.thicknessMm).toBe(5); // corrigido — nunca mais perdida silenciosamente
