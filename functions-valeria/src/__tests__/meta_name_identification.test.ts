@@ -35,7 +35,7 @@ describe("firstNameOnly", () => {
 // 1. Cliente se apresenta espontaneamente
 test("1. cliente se apresenta espontaneamente (sem ter sido perguntado) — origem CLIENTE_CONVERSA, espontâneo", () => {
   const r = computeNameState({ erpConfirmedName: null, conversationStatedName: "Isabella", whatsappDisplayName: null, previousState: prev() });
-  expect(r).toEqual({ firstName: "Isabella", origem: "CLIENTE_CONVERSA", nivelConfianca: "ALTA", jaPerguntado: false, informadoEspontaneamente: true });
+  expect(r).toEqual({ firstName: "Isabella", origem: "CLIENTE_CONVERSA", nivelConfianca: "ALTA", jaPerguntado: false, informadoEspontaneamente: true, conflictingConversationName: null });
 });
 
 // 2. ERP já possui nome confiável
@@ -82,12 +82,17 @@ test("7. nome do ERP genérico/duvidoso — NUNCA usado, continua NAO_IDENTIFICA
   expect(r.firstName).toBeNull();
 });
 
-// 8. Cliente informa nome diferente do cadastro
-test("8. cliente informa nome diferente do já confirmado no ERP — nome novo da conversa prevalece (sinal mais recente e mais forte)", () => {
+// 8. Cliente informa nome diferente do cadastro — FASE 3.6H: achado real
+// corrigido. Um nome dito na conversa NUNCA sobrescreve silenciosamente um
+// cadastro ERP_CONFIRMADO — a divergência fica preservada em
+// `conflictingConversationName` para revisão humana, o nome ativo
+// continua o do ERP (ver doc de `computeNameState`).
+test("8. cliente informa nome diferente do já confirmado no ERP — nome do ERP é preservado, divergência registrada para revisão (NUNCA sobrescrita automaticamente)", () => {
   const jaConfirmado = computeNameState({ erpConfirmedName: "Ricardo Alves", conversationStatedName: null, whatsappDisplayName: null, previousState: prev() });
   const atualizado = computeNameState({ erpConfirmedName: "Ricardo Alves", conversationStatedName: "Rick", whatsappDisplayName: null, previousState: jaConfirmado });
-  expect(atualizado.firstName).toBe("Rick");
-  expect(atualizado.origem).toBe("CLIENTE_CONVERSA");
+  expect(atualizado.firstName).toBe("Ricardo");
+  expect(atualizado.origem).toBe("ERP_CONFIRMADO");
+  expect(atualizado.conflictingConversationName).toBe("Rick");
 });
 
 // 9. Atendimento continua sem nome
@@ -102,7 +107,7 @@ test("9. sem nenhuma fonte válida ao longo de vários turnos — continua NAO_I
 // 10. Valéria não repete o nome excessivamente — fora do escopo desta função pura (é responsabilidade do PROMPT, ver meta_brain_prompt.test.ts); aqui garantimos que o estado nunca força repetição (não existe um contador "quantas vezes usar o nome").
 test("10. o estado estruturado nunca inclui instrução de repetir nome (responsabilidade do prompt, não deste módulo)", () => {
   const r = computeNameState({ erpConfirmedName: "Ana Paula", conversationStatedName: null, whatsappDisplayName: null, previousState: prev() });
-  expect(Object.keys(r).sort()).toEqual(["firstName", "informadoEspontaneamente", "jaPerguntado", "nivelConfianca", "origem"].sort());
+  expect(Object.keys(r).sort()).toEqual(["firstName", "informadoEspontaneamente", "jaPerguntado", "nivelConfianca", "origem", "conflictingConversationName"].sort());
 });
 
 // 11. Cliente cumprimenta e informa o produto na mesma mensagem (sem nome) — não bloqueia
@@ -116,6 +121,34 @@ test("11. mensagem com produto mas sem nome — NAO_IDENTIFICADO, shouldSuggestA
 test("12. shouldSuggestAskName nunca depende de contexto comercial (só do estado de nome em si) — decisão de bloquear por urgência é do chamador/prompt", () => {
   const r = computeNameState({ erpConfirmedName: null, conversationStatedName: null, whatsappDisplayName: null, previousState: prev() });
   expect(() => shouldSuggestAskName(r)).not.toThrow();
+});
+
+describe("Fase 3.6H — divergência de nome nunca sobrescreve cadastro ERP, autocorreção de CLIENTE_CONVERSA continua permitida", () => {
+  test("divergência contra CLIENTE_CONVERSA (não-ERP) continua sendo aceita como autocorreção do próprio cliente", () => {
+    const primeiro = computeNameState({ erpConfirmedName: null, conversationStatedName: "Rick", whatsappDisplayName: null, previousState: prev() });
+    const corrigido = computeNameState({ erpConfirmedName: null, conversationStatedName: "Ricardo", whatsappDisplayName: null, previousState: primeiro });
+    expect(corrigido.firstName).toBe("Ricardo");
+    expect(corrigido.origem).toBe("CLIENTE_CONVERSA");
+    expect(corrigido.conflictingConversationName).toBeNull();
+  });
+
+  test("se o nome dito na conversa volta a bater com o do ERP, o conflito registrado anteriormente é limpo", () => {
+    const jaConfirmado = computeNameState({ erpConfirmedName: "Ricardo Alves", conversationStatedName: null, whatsappDisplayName: null, previousState: prev() });
+    const divergente = computeNameState({ erpConfirmedName: "Ricardo Alves", conversationStatedName: "Rick", whatsappDisplayName: null, previousState: jaConfirmado });
+    expect(divergente.conflictingConversationName).toBe("Rick");
+    const resolvido = computeNameState({ erpConfirmedName: "Ricardo Alves", conversationStatedName: "Ricardo", whatsappDisplayName: null, previousState: divergente });
+    expect(resolvido.firstName).toBe("Ricardo");
+    expect(resolvido.origem).toBe("ERP_CONFIRMADO");
+    expect(resolvido.conflictingConversationName).toBeNull();
+  });
+
+  test("jaPerguntado nunca é setado por computeNameState — sempre igual ao previousState, mesmo sugerindo a pergunta", () => {
+    const r1 = computeNameState({ erpConfirmedName: null, conversationStatedName: null, whatsappDisplayName: null, previousState: prev({ jaPerguntado: false }) });
+    expect(r1.jaPerguntado).toBe(false);
+    expect(shouldSuggestAskName(r1)).toBe(true); // sugestão não é o mesmo que confirmação
+    const r2 = computeNameState({ erpConfirmedName: null, conversationStatedName: null, whatsappDisplayName: null, previousState: prev({ jaPerguntado: true }) });
+    expect(r2.jaPerguntado).toBe(true);
+  });
 });
 
 describe("WhatsApp display name — confiança nunca alta, nunca sobrescreve fonte mais forte", () => {

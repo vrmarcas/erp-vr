@@ -66,18 +66,31 @@ d("identificação por nome — Firestore Emulator real (Fase 3.6G.1)", () => {
   });
 
   // 3. Cliente não possui nome identificado / 4. Valéria pergunta de maneira natural (sugestão)
-  test("3/4. Sem nenhuma fonte — NAO_IDENTIFICADO e suggestAskName:true na primeira chamada, nunca de novo depois", async () => {
+  test("3/4. Sem nenhuma fonte — NAO_IDENTIFICADO e suggestAskName:true na primeira chamada; só deixa de sugerir depois que o turno CONFIRMA que a pergunta foi enviada", async () => {
     const { executeTool } = require("../meta_brain_tools");
+    const { atendimentoIdForMeta, confirmNameAskedIfSuggested } = require("../meta_identity_bridge");
     const context = ctxFor(uniq("conv_sem_nome"));
     const r1 = await executeTool("atualizar_qualificacao", { categoria: "caixas", customerExplicitlyRequestsCustom: true }, context);
     const d1 = r1.data as { nameIdentification: { origem: string }; suggestAskName: boolean };
     expect(d1.nameIdentification.origem).toBe("NAO_IDENTIFICADO");
     expect(d1.suggestAskName).toBe(true);
 
-    // 5. Cliente ignora a pergunta — segunda chamada sem nome nenhum: nunca sugere de novo.
+    // FASE 3.6H — uma SUGESTÃO sozinha nunca é o mesmo que uma pergunta
+    // realmente enviada: sem confirmar o turno (como faria
+    // meta_brain_llm.ts::runTurn só após stopReason==="FINAL_TEXT"), a
+    // próxima chamada ainda sugere de novo — nunca assume silenciosamente
+    // que a pergunta chegou ao cliente.
     const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
-    const d2 = r2.data as { suggestAskName: boolean };
-    expect(d2.suggestAskName).toBe(false);
+    expect((r2.data as { suggestAskName: boolean }).suggestAskName).toBe(true);
+
+    // Só depois que o backend confirma que o turno produziu uma resposta
+    // final de verdade (aqui simulado diretamente, já que este teste não
+    // passa pelo loop completo de meta_brain_llm.ts) é que a sugestão para
+    // de se repetir — 5. Cliente ignora a pergunta: nunca insiste de novo.
+    const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+    await confirmNameAskedIfSuggested(atendimentoId);
+    const r3 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
+    expect((r3.data as { suggestAskName: boolean }).suggestAskName).toBe(false);
   });
 
   // 1. Cliente se apresenta espontaneamente
@@ -91,15 +104,37 @@ d("identificação por nome — Firestore Emulator real (Fase 3.6G.1)", () => {
     expect(data.nameIdentification.informadoEspontaneamente).toBe(true);
   });
 
-  // 6. Cliente informa o nome no meio da conversa (depois de perguntado)
-  test("6. Cliente informa o nome no meio da conversa — aceito, mas não mais 'espontâneo' (já tinha sido perguntado)", async () => {
+  // 6. Cliente informa o nome no meio da conversa (depois de perguntado) —
+  // FASE 3.6H: "jaPerguntado" só fica true depois que o turno CONFIRMA que
+  // a pergunta foi de fato enviada (confirmNameAskedIfSuggested), nunca só
+  // por ter sido sugerida — aqui simulamos essa confirmação explicitamente
+  // entre as duas chamadas, como faria meta_brain_llm.ts::runTurn ao
+  // verificar stopReason==="FINAL_TEXT".
+  test("6. Cliente informa o nome no meio da conversa — aceito, mas não mais 'espontâneo' (já tinha sido perguntado E confirmado)", async () => {
     const { executeTool } = require("../meta_brain_tools");
+    const { atendimentoIdForMeta, confirmNameAskedIfSuggested } = require("../meta_identity_bridge");
     const context = ctxFor(uniq("conv_meio"));
     await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context); // 1ª chamada sem nome -> sugere perguntar
+    const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+    await confirmNameAskedIfSuggested(atendimentoId); // turno confirmou FINAL_TEXT — pergunta realmente enviada
     const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", clientStatedFirstName: "Marcos" }, context);
     const data = r2.data as { nameIdentification: { firstName: string; informadoEspontaneamente: boolean } };
     expect(data.nameIdentification.firstName).toBe("Marcos");
     expect(data.nameIdentification.informadoEspontaneamente).toBe(false);
+  });
+
+  // FASE 3.6H — contraparte do cenário 6: se a sugestão NUNCA foi
+  // confirmada (ex.: o turno anterior falhou/truncou), o nome dito depois
+  // é corretamente tratado como espontâneo — nunca assume que uma pergunta
+  // que falhou chegou ao cliente.
+  test("Fase 3.6H — se a pergunta sugerida nunca foi confirmada (turno anterior falhou), o nome dado depois ainda conta como espontâneo", async () => {
+    const { executeTool } = require("../meta_brain_tools");
+    const context = ctxFor(uniq("conv_meio_sem_confirmar"));
+    await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context); // sugere perguntar, mas NUNCA confirmado
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", clientStatedFirstName: "Marcos" }, context);
+    const data = r2.data as { nameIdentification: { firstName: string; informadoEspontaneamente: boolean } };
+    expect(data.nameIdentification.firstName).toBe("Marcos");
+    expect(data.nameIdentification.informadoEspontaneamente).toBe(true);
   });
 
   // 7. Nome cadastrado é genérico ou duvidoso
@@ -114,8 +149,11 @@ d("identificação por nome — Firestore Emulator real (Fase 3.6G.1)", () => {
     expect(data.nameIdentification.origem).toBe("NAO_IDENTIFICADO");
   });
 
-  // 8. Cliente informa nome diferente do cadastro
-  test("8. Cliente informa nome diferente do cadastrado no ERP — nome da conversa prevalece", async () => {
+  // 8. Cliente informa nome diferente do cadastro — FASE 3.6H: achado real
+  // corrigido. O nome dito na conversa NUNCA sobrescreve silenciosamente um
+  // cadastro ERP_CONFIRMADO — fica preservado só como divergência para
+  // revisão humana, o nome ativo continua o do ERP.
+  test("8. Cliente informa nome diferente do cadastrado no ERP — nome do ERP é preservado, divergência registrada para revisão (nunca sobrescrita automaticamente)", async () => {
     const telCliente = "55169" + String(Date.now() + 2).slice(-8);
     const { fsWrite } = require("../kv_store");
     await fsWrite("clientes", [{ id: "cli_2", nome: "Ricardo Alves", tel: telCliente }]);
@@ -123,9 +161,10 @@ d("identificação por nome — Firestore Emulator real (Fase 3.6G.1)", () => {
     const context = ctxFor(telCliente);
     await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context); // já resolve ERP_CONFIRMADO na criação
     const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas", clientStatedFirstName: "Rick" }, context);
-    const data = r2.data as { nameIdentification: { firstName: string; origem: string } };
-    expect(data.nameIdentification.firstName).toBe("Rick");
-    expect(data.nameIdentification.origem).toBe("CLIENTE_CONVERSA");
+    const data = r2.data as { nameIdentification: { firstName: string; origem: string; conflictingConversationName: string | null } };
+    expect(data.nameIdentification.firstName).toBe("Ricardo");
+    expect(data.nameIdentification.origem).toBe("ERP_CONFIRMADO");
+    expect(data.nameIdentification.conflictingConversationName).toBe("Rick");
   });
 
   // 9. Atendimento continua sem nome
@@ -141,16 +180,37 @@ d("identificação por nome — Firestore Emulator real (Fase 3.6G.1)", () => {
     expect(data.nextAction).not.toBe("ESCALATE_UNSUPPORTED"); // nunca escalado/bloqueado por causa do nome
   });
 
-  // 10. Valéria não repete o nome excessivamente — backend nunca sugere de novo (já coberto acima, reforço aqui com 3 chamadas)
-  test("10. Mesmo depois de 3 chamadas sem nome, suggestAskName nunca volta a true depois da primeira sugestão", async () => {
+  // 10. Valéria não repete o nome excessivamente — backend nunca sugere de
+  // novo DEPOIS DE CONFIRMADO que uma pergunta já foi enviada (reforço aqui
+  // com 3 chamadas + confirmação explícita entre a 1ª e a 2ª, simulando o
+  // que meta_brain_llm.ts::runTurn faz só após stopReason==="FINAL_TEXT").
+  test("10. Mesmo depois de 3 chamadas sem nome, suggestAskName nunca volta a true depois da pergunta CONFIRMADA (nunca só sugerida)", async () => {
     const { executeTool } = require("../meta_brain_tools");
+    const { atendimentoIdForMeta, confirmNameAskedIfSuggested } = require("../meta_identity_bridge");
     const context = ctxFor(uniq("conv_nao_insiste"));
+    const atendimentoId = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+    const r1 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
+    expect((r1.data as { suggestAskName: boolean }).suggestAskName).toBe(true);
+    await confirmNameAskedIfSuggested(atendimentoId);
+    const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
+    const r3 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
+    expect((r2.data as { suggestAskName: boolean }).suggestAskName).toBe(false);
+    expect((r3.data as { suggestAskName: boolean }).suggestAskName).toBe(false);
+  });
+
+  // FASE 3.6H — achado real corrigido: uma falha/resposta vazia/interrupção
+  // (turno que NUNCA chega a confirmar) não pode registrar falsamente que o
+  // cliente recebeu a pergunta — sem a confirmação explícita, a sugestão
+  // continua aparecendo em toda chamada seguinte.
+  test("Fase 3.6H — sem confirmação explícita do turno, suggestAskName continua true em chamadas seguintes (uma falha nunca registra pergunta como enviada)", async () => {
+    const { executeTool } = require("../meta_brain_tools");
+    const context = ctxFor(uniq("conv_turno_falho"));
     const r1 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
     const r2 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
     const r3 = await executeTool("atualizar_qualificacao", { categoria: "caixas" }, context);
     expect((r1.data as { suggestAskName: boolean }).suggestAskName).toBe(true);
-    expect((r2.data as { suggestAskName: boolean }).suggestAskName).toBe(false);
-    expect((r3.data as { suggestAskName: boolean }).suggestAskName).toBe(false);
+    expect((r2.data as { suggestAskName: boolean }).suggestAskName).toBe(true);
+    expect((r3.data as { suggestAskName: boolean }).suggestAskName).toBe(true);
   });
 
   // 11. Cliente cumprimenta e informa o produto na mesma mensagem

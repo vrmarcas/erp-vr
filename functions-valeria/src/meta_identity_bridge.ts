@@ -149,10 +149,19 @@ interface AtendimentoNomeFields {
   nomeNivelConfianca: NameIdentificationState["nivelConfianca"];
   nomeJaPerguntado: boolean;
   nomeInformadoEspontaneamente: boolean;
+  /** Fase 3.6H — nome dito na conversa que diverge de um nome ERP_CONFIRMADO, preservado para revisão humana, nunca aplicado automaticamente. */
+  nomeConflitante: string | null;
 }
 
 function nameStateToFields(s: NameIdentificationState): AtendimentoNomeFields {
-  return { nome: s.firstName, nomeOrigem: s.origem, nomeNivelConfianca: s.nivelConfianca, nomeJaPerguntado: s.jaPerguntado, nomeInformadoEspontaneamente: s.informadoEspontaneamente };
+  return {
+    nome: s.firstName,
+    nomeOrigem: s.origem,
+    nomeNivelConfianca: s.nivelConfianca,
+    nomeJaPerguntado: s.jaPerguntado,
+    nomeInformadoEspontaneamente: s.informadoEspontaneamente,
+    nomeConflitante: s.conflictingConversationName,
+  };
 }
 
 function fieldsToNameState(f: Partial<AtendimentoNomeFields> | undefined): NameIdentificationState {
@@ -163,6 +172,7 @@ function fieldsToNameState(f: Partial<AtendimentoNomeFields> | undefined): NameI
     nivelConfianca: f.nomeNivelConfianca ?? "NENHUMA",
     jaPerguntado: !!f.nomeJaPerguntado,
     informadoEspontaneamente: !!f.nomeInformadoEspontaneamente,
+    conflictingConversationName: f.nomeConflitante ?? null,
   };
 }
 
@@ -384,12 +394,17 @@ export type NameSignalResult = { ok: true; state: NameIdentificationState; sugge
  * `resolveOrCreateIdentity` antes) nem toca `erp_vr/clientes` — só o
  * campo `nome*` do próprio atendimento.
  *
- * `suggestAskNameNow` é decidido e GRAVADO (`jaPerguntado:true`) na MESMA
- * transação — nunca precisa de uma leitura separada antes para decidir
- * (evita uma corrida entre "ler se já perguntou" e "marcar que perguntou"
- * em mensagens quase simultâneas). Uma vez `true` numa chamada, as
- * próximas nunca voltam a sugerir para este atendimento (seção 2 do
- * pedido: "não insista se o cliente não responder").
+ * FASE 3.6H — ACHADO CORRIGIDO: esta função NÃO GRAVA MAIS `jaPerguntado:
+ * true` nesta chamada. `suggestAskNameNow:true` é só uma SUGESTÃO — o
+ * cliente ainda não recebeu nenhuma pergunta até o turno realmente
+ * produzir uma resposta final (nunca numa falha/resposta vazia/truncada).
+ * Quem confirma que a pergunta foi de fato enviada é
+ * `confirmNameAskedIfSuggested`, chamada só depois que
+ * `meta_brain_llm.ts::runTurn` verifica `stopReason === "FINAL_TEXT"`.
+ * Motivo (palavras do usuário): "Uma simples sugestão de perguntar o nome
+ * não deve ser confundida com uma pergunta realmente enviada" e "Uma
+ * falha, resposta vazia ou interrupção não pode registrar falsamente que
+ * o cliente recebeu a pergunta."
  */
 export async function recordNameSignal(
   atendimentoId: string,
@@ -409,9 +424,31 @@ export async function recordNameSignal(
       previousState,
     });
     const suggestAskNameNow = candidato.origem === "NAO_IDENTIFICADO" && !candidato.jaPerguntado;
-    const finalState: NameIdentificationState = suggestAskNameNow ? { ...candidato, jaPerguntado: true } : candidato;
-    tx.set(ref, { ...nameStateToFields(finalState), updatedAt: Date.now() }, { merge: true });
-    return { ok: true as const, state: finalState, suggestAskNameNow };
+    tx.set(ref, { ...nameStateToFields(candidato), updatedAt: Date.now() }, { merge: true });
+    return { ok: true as const, state: candidato, suggestAskNameNow };
+  });
+}
+
+/**
+ * Fase 3.6H — confirma `jaPerguntado:true` SÓ depois que o backend já
+ * verificou que o turno produziu uma resposta final de verdade
+ * (`stopReason === "FINAL_TEXT"`) para uma sugestão feita neste mesmo
+ * turno. Nunca chamada a partir de `recordNameSignal`/`computeNameState`
+ * diretamente — só pelo chamador (`meta_brain_llm.ts::runTurn`) depois de
+ * confirmar o resultado real do turno. Transacional e idempotente: uma
+ * segunda chamada sobre um atendimento que já tem `jaPerguntado:true` é
+ * um no-op seguro.
+ */
+export async function confirmNameAskedIfSuggested(atendimentoId: string): Promise<{ ok: true } | { ok: false; reason: "NOT_FOUND" }> {
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { ok: false as const, reason: "NOT_FOUND" as const };
+    const atual = snap.data() as Partial<AtendimentoNomeFields>;
+    if (atual.nomeJaPerguntado === true) return { ok: true as const };
+    tx.set(ref, { nomeJaPerguntado: true, updatedAt: Date.now() }, { merge: true });
+    return { ok: true as const };
   });
 }
 

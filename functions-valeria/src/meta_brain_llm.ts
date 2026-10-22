@@ -45,6 +45,7 @@ import { findToolClassification } from "./commercial_tools_classification";
 import { getRecentHomologMessages, type HomologMensagem } from "./meta_conversation_adapter";
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
 import { buildTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
+import { resolveAtendimentoIdForHandoff, confirmNameAskedIfSuggested } from "./meta_identity_bridge";
 import type { ValeriaBrain, InboundConversationEvent, OutboundReplyRequest } from "./meta_brain_interface";
 import * as crypto from "crypto";
 
@@ -386,6 +387,27 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     if (stopReason !== "FINAL_TEXT" || !finalText) {
       this.logStop(evt, stopReason);
       return { reply: null, trace: { ...baseTrace(), stopReason, finalText: null, lockStillOwnedAtEnd: true } };
+    }
+
+    // FASE 3.6H — só agora, com `stopReason==="FINAL_TEXT"` já confirmado
+    // (nunca numa resposta vazia/truncada/com erro — ver bloco acima), é
+    // seguro registrar que a sugestão de perguntar o nome (se alguma
+    // chamada real e bem-sucedida de `atualizar_qualificacao` sinalizou
+    // `suggestAskName:true` neste turno) virou, de fato, uma pergunta
+    // enviada ao cliente. Nunca confirmado a partir de uma chamada
+    // simulada (modo sombra) nem de uma chamada que falhou — defesa em
+    // profundidade, já que o modo sombra nunca sinaliza
+    // `suggestAskName:true` (describeNameSignalForShadow sempre devolve
+    // false), mas o `!simulated` aqui garante isso mesmo se esse
+    // comportamento mudar no futuro.
+    const suggestedAskNameThisTurn = toolCallTraces.some(
+      (t) => t.toolName === "atualizar_qualificacao" && t.ok && !t.simulated && (t.resultData as { suggestAskName?: boolean } | null)?.suggestAskName === true
+    );
+    if (suggestedAskNameThisTurn) {
+      const handoffIdentity = await resolveAtendimentoIdForHandoff(executionContext);
+      if (handoffIdentity.ok) {
+        await confirmNameAskedIfSuggested(handoffIdentity.atendimentoId);
+      }
     }
 
     const text = finalText.length > this.limits.maxResponseChars ? finalText.slice(0, this.limits.maxResponseChars) : finalText;

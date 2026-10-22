@@ -24,6 +24,28 @@
  * Fonte já confirmada (ERP/conversa) NUNCA é rebaixada por uma fonte mais
  * fraca chegando depois (ex.: WhatsApp display name não substitui um
  * nome que o próprio cliente já confirmou).
+ *
+ * FASE 3.6H — ACHADO REAL (auditoria pré-piloto, item 1 do pedido),
+ * corrigido aqui: a versão anterior deixava um nome dito na conversa
+ * SOBRESCREVER silenciosamente um nome já ERP_CONFIRMADO quando os dois
+ * divergiam (tratando como "o cliente corrigiu o próprio nome"). Isso é
+ * ERRADO quando a fonte mais forte é um CADASTRO real do ERP — nunca
+ * trocado sozinho por um dado conversacional, que pode ser um apelido,
+ * erro de digitação do LLM, ou outra pessoa usando o telefone. Agora:
+ * divergência contra um nome ERP_CONFIRMADO NUNCA é aplicada
+ * automaticamente — fica registrada em `conflictingConversationName`
+ * para revisão humana futura, o nome ativo continua o do ERP. Uma
+ * divergência contra um nome CLIENTE_CONVERSA anterior (não-ERP)
+ * continua sendo aceita como autocorreção do próprio cliente — fonte
+ * igualmente fraca, risco muito menor.
+ *
+ * FASE 3.6H — SEGUNDO ACHADO: `jaPerguntado` NUNCA é setado por este
+ * módulo (só repassado de `previousState`, nunca decidido aqui) — o
+ * momento de CONFIRMAR que a pergunta foi (de fato) oferecida ao cliente
+ * é responsabilidade exclusiva do chamador, e só depois de confirmar que
+ * o turno realmente produziu uma resposta final (nunca numa resposta
+ * vazia/truncada/com erro) — ver `meta_identity_bridge.ts::confirmNameAskedIfSuggested`
+ * e `meta_brain_llm.ts::runTurn`.
  */
 
 export type NameOrigin = "ERP_CONFIRMADO" | "CLIENTE_CONVERSA" | "WHATSAPP_DISPLAY" | "NAO_IDENTIFICADO";
@@ -33,14 +55,26 @@ export interface NameIdentificationState {
   firstName: string | null;
   origem: NameOrigin;
   nivelConfianca: NameConfidence;
-  /** true quando a Valéria já sugeriu/perguntou o nome nesta atendimento — nunca insiste de novo depois disso. */
+  /**
+   * true SÓ depois que o backend CONFIRMOU que uma resposta final de
+   * verdade foi produzida depois de sugerir a pergunta — nunca setado
+   * por `computeNameState` (que só repassa o valor de `previousState`).
+   * Ver nota da Fase 3.6H no topo do arquivo.
+   */
   jaPerguntado: boolean;
   /** true só quando o nome veio de CLIENTE_CONVERSA sem a Valéria ter perguntado antes (ver computeNameState). */
   informadoEspontaneamente: boolean;
+  /**
+   * Fase 3.6H — nome dito pelo cliente nesta conversa que DIVERGE de um
+   * nome já ERP_CONFIRMADO (confiança ALTA, fonte real de cadastro) —
+   * nunca aplicado automaticamente, só registrado para revisão humana.
+   * `null` quando não há divergência pendente.
+   */
+  conflictingConversationName: string | null;
 }
 
 export function emptyNameState(): NameIdentificationState {
-  return { firstName: null, origem: "NAO_IDENTIFICADO", nivelConfianca: "NENHUMA", jaPerguntado: false, informadoEspontaneamente: false };
+  return { firstName: null, origem: "NAO_IDENTIFICADO", nivelConfianca: "NENHUMA", jaPerguntado: false, informadoEspontaneamente: false, conflictingConversationName: null };
 }
 
 /**
@@ -87,45 +121,54 @@ export interface NameResolutionInput {
  */
 export function computeNameState(input: NameResolutionInput): NameIdentificationState {
   const prev = input.previousState;
+  const statedNameValida = input.conversationStatedName && !isGenericOrDubiousName(input.conversationStatedName) ? firstNameOnly(input.conversationStatedName) : null;
 
-  // Fonte já ALTA confiança — nunca trocada por uma fonte mais fraca.
-  if (prev.nivelConfianca === "ALTA" && prev.firstName) {
-    // Ainda assim, se o cliente informar um nome DIFERENTE explicitamente
-    // nesta conversa, isso é um sinal novo e mais forte que o anterior
-    // (ex.: cliente corrige "na verdade me chame de..."). Nunca ignorado.
-    if (input.conversationStatedName && !isGenericOrDubiousName(input.conversationStatedName)) {
-      const novo = firstNameOnly(input.conversationStatedName);
-      if (novo.toLowerCase() !== prev.firstName.toLowerCase()) {
-        return { firstName: novo, origem: "CLIENTE_CONVERSA", nivelConfianca: "ALTA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: !prev.jaPerguntado };
-      }
+  // Fonte ERP_CONFIRMADO — NUNCA trocada automaticamente por um nome dito
+  // na conversa (achado Fase 3.6H). Uma divergência fica registrada para
+  // revisão humana, nunca aplicada.
+  if (prev.origem === "ERP_CONFIRMADO" && prev.firstName) {
+    if (!statedNameValida) return prev; // nenhum sinal novo nesta chamada — preserva o conflito pendente, se houver
+    const divergiu = statedNameValida.toLowerCase() !== prev.firstName.toLowerCase();
+    // Se o nome dito agora bate com o do ERP, qualquer conflito anterior deixa de fazer sentido — limpo.
+    return { ...prev, conflictingConversationName: divergiu ? statedNameValida : null };
+  }
+
+  // Fonte CLIENTE_CONVERSA já ALTA — pode ser autocorrigida pelo próprio
+  // cliente (fonte igualmente fraca, risco muito menor que sobrescrever um cadastro).
+  if (prev.origem === "CLIENTE_CONVERSA" && prev.nivelConfianca === "ALTA" && prev.firstName) {
+    if (statedNameValida && statedNameValida.toLowerCase() !== prev.firstName.toLowerCase()) {
+      return { firstName: statedNameValida, origem: "CLIENTE_CONVERSA", nivelConfianca: "ALTA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: !prev.jaPerguntado, conflictingConversationName: null };
     }
     return prev;
   }
 
   // 1. ERP confirmado
   if (input.erpConfirmedName && !isGenericOrDubiousName(input.erpConfirmedName)) {
-    return { firstName: firstNameOnly(input.erpConfirmedName), origem: "ERP_CONFIRMADO", nivelConfianca: "ALTA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false };
+    const erpNome = firstNameOnly(input.erpConfirmedName);
+    const divergiu = statedNameValida && statedNameValida.toLowerCase() !== erpNome.toLowerCase();
+    return { firstName: erpNome, origem: "ERP_CONFIRMADO", nivelConfianca: "ALTA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false, conflictingConversationName: divergiu ? statedNameValida : null };
   }
 
   // 2. Cliente informou na conversa
-  if (input.conversationStatedName && !isGenericOrDubiousName(input.conversationStatedName)) {
+  if (statedNameValida) {
     return {
-      firstName: firstNameOnly(input.conversationStatedName),
+      firstName: statedNameValida,
       origem: "CLIENTE_CONVERSA",
       nivelConfianca: "ALTA",
       jaPerguntado: prev.jaPerguntado,
       informadoEspontaneamente: !prev.jaPerguntado, // espontâneo = veio sem a Valéria ter perguntado antes
+      conflictingConversationName: null,
     };
   }
 
   // 3. Nome de exibição do WhatsApp — nunca confiança alta.
   if (prev.firstName && prev.origem === "WHATSAPP_DISPLAY") return prev; // já tinha um, não reprocessa à toa
   if (input.whatsappDisplayName && !isGenericOrDubiousName(input.whatsappDisplayName)) {
-    return { firstName: firstNameOnly(input.whatsappDisplayName), origem: "WHATSAPP_DISPLAY", nivelConfianca: "MEDIA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false };
+    return { firstName: firstNameOnly(input.whatsappDisplayName), origem: "WHATSAPP_DISPLAY", nivelConfianca: "MEDIA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false, conflictingConversationName: null };
   }
 
   // 4. Nada disponível — preserva jaPerguntado (nunca perde esse controle).
-  return { firstName: null, origem: "NAO_IDENTIFICADO", nivelConfianca: "NENHUMA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false };
+  return { firstName: null, origem: "NAO_IDENTIFICADO", nivelConfianca: "NENHUMA", jaPerguntado: prev.jaPerguntado, informadoEspontaneamente: false, conflictingConversationName: prev.conflictingConversationName };
 }
 
 /**

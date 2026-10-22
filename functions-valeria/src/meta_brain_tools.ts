@@ -386,7 +386,7 @@ export interface AtualizarQualificacaoOutput {
    * inventado — `null` quando a resolução falhou, ex.: ambiente
    * indeterminado). O LLM nunca decide isto, só verbaliza.
    */
-  nameIdentification: { firstName: string | null; origem: string; nivelConfianca: string; jaPerguntado: boolean; informadoEspontaneamente: boolean } | null;
+  nameIdentification: { firstName: string | null; origem: string; nivelConfianca: string; jaPerguntado: boolean; informadoEspontaneamente: boolean; conflictingConversationName: string | null } | null;
   /** Fase 3.6G.1 — true SÓ nesta chamada específica, quando o backend decidiu que é um bom momento para a Valéria sugerir "Como posso te chamar?" — nunca mais que uma vez por atendimento (ver meta_name_identification.ts::shouldSuggestAskName). Nunca bloqueia nextAction comercial. */
   suggestAskName: boolean;
 }
@@ -528,6 +528,7 @@ export async function executeAtualizarQualificacao(
         nivelConfianca: nameResult.state.nivelConfianca,
         jaPerguntado: nameResult.state.jaPerguntado,
         informadoEspontaneamente: nameResult.state.informadoEspontaneamente,
+        conflictingConversationName: nameResult.state.conflictingConversationName,
       };
       suggestAskName = nameResult.suggestAskNameNow;
     }
