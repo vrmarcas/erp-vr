@@ -153,6 +153,7 @@ export {
   atdEnviarMensagemHumano,
   orcConfirmarPagamentoValeria,
   orcMarcarRevisadoValeria,
+  orcAprovarValeria,
   atdAssumirAtendimento,
   atdDevolverParaValeria,
   atdResolverAtendimento,

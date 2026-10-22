@@ -178,6 +178,16 @@ export const sendVitreQuoteToConversation = functions
     if (quote.status !== "rascunho" && !(quote.status === "enviado" && resendHomologacao)) {
       return fail(`QUOTE_ESTADO_INVALIDO:${quote.status}`);
     }
+    // FASE 3.6P — mesma política de revisão do fluxo VR Marcas (seção 7
+    // do pedido: "verifique se o bloqueio de revisão pendente também
+    // protege a aprovação e o envio dos rascunhos Vitre"). Campo
+    // adicionado em `vitre_draft_writer.ts` (functions-valeria, Fase
+    // 3.6O) a TODO rascunho Vitre criado pela Valéria — nunca presente
+    // em rascunhos humanos (`vitreCriarOrcamento`, functions/src/vitre.ts),
+    // então esta checagem nunca afeta o fluxo humano existente.
+    if (quote.revisaoPendente === true) {
+      return fail("REVISAO_PENDENTE");
+    }
 
     // 2. validar conversationId (atendimento existe).
     const atdSnap = await db.collection(COL_ATD).doc(conversationId).get();

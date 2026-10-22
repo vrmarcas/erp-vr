@@ -23,6 +23,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import axios from "axios";
 import { getCallerVerificado, requireRole, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
+import { criarCRAoAprovarOrcamento } from "./finCr";
 import { ChatVoltProvider, VALERIA_AGENT_ID, VALERIA_ORGANIZATION_ID } from "./chatvolt_provider";
 import { AIProvider } from "./ai_provider";
 import { checkAuth } from "./valeria";
@@ -960,6 +961,116 @@ export const orcMarcarRevisadoValeria = functions.https.onCall(async (data, cont
     await writeAudit("atendimentos_audit_log", "marcar_revisado_valeria", caller.uid, caller.role, { orcamentoId });
   }
   return { ok: true, jaRevisado };
+});
+
+// FASE 3.6P — achado real (auditoria de operações finais): "Aprovar" um
+// orçamento (`orcEnvSetStatus(id,'aprovado')`, index.html) é 100%
+// client-side — grava `status` direto, sem NENHUMA Cloud Function no
+// caminho (diferente de "Confirmar Pagamento Valéria", já protegido
+// desde a Fase 3.6N). `finCrAutoAprovarOrcamento` só cria a Conta a
+// Receber associada — nunca valida/grava `orcamentos.status`. Esta é a
+// transição real que faltava proteger.
+//
+// Escopo DELIBERADAMENTE restrito a `origem==="valeria"` — orçamentos
+// humanos continuam usando o caminho client-side existente, intocado
+// (nunca reescrevemos o sistema de orçamentos; ver seção 4 do pedido).
+// O LLM NUNCA chama esta função (não faz parte de nenhuma Tool exposta
+// em functions-valeria) — só um humano autenticado com role comercial.
+export const orcAprovarValeria = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, ["comercial"], "aprovar pré-orçamento da Valéria");
+
+  const orcamentoId = String(data?.orcamentoId || "").trim();
+  if (!orcamentoId) throw new functions.https.HttpsError("invalid-argument", "orcamentoId obrigatório.");
+  const requestId = String(data?.requestId || "").trim();
+  if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório.");
+
+  // Idempotência de retry/double-click (item 12 do pedido) — distinta da
+  // idempotência de negócio abaixo (status já aprovado), que também é
+  // checada independentemente, dentro da transação.
+  const idemKey = `orc_aprovar_valeria:${orcamentoId}:${requestId}`;
+  const acquired = await acquireIdem("atendimentos_idem", idemKey);
+  if (!acquired) return { ok: true, jaAprovado: true, jaProcessadoPorRetry: true };
+
+  const orcDocRef = db().collection("erp_vr").doc("orcamentos");
+  let jaAprovado = false;
+  let orcAprovado: Record<string, unknown> | null = null;
+  await db().runTransaction(async (tx) => {
+    const orcDoc = await tx.get(orcDocRef);
+    const raw = orcDoc.exists ? (orcDoc.data()?.data as string | undefined) : undefined;
+    const lista: Array<Record<string, unknown>> = raw ? JSON.parse(raw) : [];
+    const idx = lista.findIndex((o) => o.id === orcamentoId);
+    if (idx < 0) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
+    const orc = lista[idx];
+
+    if (orc.origem !== "valeria") {
+      throw new functions.https.HttpsError("failed-precondition", "Aprovação protegida só é suportada para pré-orçamentos criados pela Valéria.");
+    }
+    if (orc.revisaoPendente === true) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Este pré-orçamento ainda está pendente de revisão humana — confirme a revisão (orcMarcarRevisadoValeria) antes de aprovar."
+      );
+    }
+    if (orc.status === "aprovado") {
+      jaAprovado = true;
+      orcAprovado = orc;
+      return;
+    }
+    if (orc.status !== "aguardando") {
+      throw new functions.https.HttpsError("failed-precondition", `Status atual ("${orc.status}") não permite aprovação — só "aguardando" pode ser aprovado.`);
+    }
+    // Item 8 do pedido ("preço ausente não pode ser apresentado como
+    // preço validado") — nunca aprova um pré-orçamento sem um total
+    // numérico positivo já calculado pelo motor real.
+    if (!(typeof orc.total === "number" && orc.total > 0)) {
+      throw new functions.https.HttpsError("failed-precondition", "Orçamento sem valor calculado — não pode ser aprovado.");
+    }
+
+    const now = Date.now();
+    lista[idx] = {
+      ...orc,
+      status: "aprovado",
+      aprovadoEm: now,
+      aprovadoPorUid: caller.uid,
+    };
+    orcAprovado = lista[idx];
+    tx.set(orcDocRef, { data: JSON.stringify(lista), ts: now });
+  });
+
+  if (jaAprovado) {
+    return { ok: true, jaAprovado: true };
+  }
+
+  await writeAudit("atendimentos_audit_log", "aprovar_valeria", caller.uid, caller.role, { orcamentoId });
+
+  // Mesmo passo que o fluxo humano existente já faz (orcEnvSetStatus →
+  // finCrAutoAprovarOrcamento) — reaproveita a MESMA função de domínio,
+  // nunca duplica a lógica de Conta a Receber. Best-effort: se isto
+  // falhar, o orçamento já está aprovado (nunca desfeito); a CR pode ser
+  // criada manualmente depois — mesma disciplina já documentada em
+  // outros pontos deste arquivo (ex. relay de mensagem final).
+  const orc = orcAprovado as Record<string, unknown> | null;
+  try {
+    if (orc) {
+      await criarCRAoAprovarOrcamento(
+        {
+          orcId: orcamentoId,
+          cliente: String(orc.cliente ?? orc.nomeCliente ?? "(não informado)"),
+          numOrc: String(orc.num ?? orc.n ?? ""),
+          prodNome: String((Array.isArray(orc.itens) && orc.itens[0] && (orc.itens[0] as Record<string, unknown>).descricao) || "Produto"),
+          valor: Number(orc.total) || 0,
+          marca: String(orc.marca ?? "vr"),
+          metodo: "PIX",
+        },
+        caller
+      );
+    }
+  } catch (e) {
+    console.error("[orcAprovarValeria] orçamento aprovado, mas falhou ao criar CR automática:", (e as Error).message);
+  }
+
+  return { ok: true, jaAprovado: false };
 });
 
 // ── 4. Assumir atendimento ──────────────────────────────────────────────────

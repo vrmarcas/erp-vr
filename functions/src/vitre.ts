@@ -679,6 +679,21 @@ export const vitreAtualizarOrcamento = functions.https.onCall(async (data, conte
     if (!snap.exists) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
     const cur = snap.data()!;
     if (["convertido", "cancelado"].includes(cur.status)) throw new functions.https.HttpsError("failed-precondition", "ORCAMENTO_EM_ESTADO_FINAL:" + cur.status);
+    // FASE 3.6P — achado real (auditoria de caminhos alternativos): este
+    // endpoint genérico tem DOIS caminhos capazes de tirar um rascunho
+    // Vitre de "rascunho" (o parâmetro `status` direto, linha abaixo, e
+    // `marcarEnviado`) — nenhum deles passava por `sendVitreQuoteToConversation`,
+    // então o gate de `revisaoPendente` adicionado lá não cobria este
+    // caminho. Bloqueado aqui, na raiz: nenhuma transição de status
+    // (qualquer uma) é permitida enquanto `revisaoPendente===true`.
+    // Nunca afeta rascunho humano (campo ausente = false).
+    const statusMudancaPedida = (data?.status && String(data.status) !== cur.status) || data?.marcarEnviado === true;
+    if (cur.revisaoPendente === true && statusMudancaPedida) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Este rascunho ainda está pendente de revisão humana — confirme a revisão antes de mudar o status."
+      );
+    }
     const update: Record<string, unknown> = { atualizadoEm: Date.now() };
 
     if (itensCalc) {
@@ -703,6 +718,18 @@ export const vitreAtualizarOrcamento = functions.https.onCall(async (data, conte
     }
 
     if (status && ["rascunho", "enviado", "cancelado"].includes(status)) update.status = status;
+
+    // FASE 3.6P — ÚNICA forma de tirar um rascunho Vitre da Valéria de
+    // `revisaoPendente:true` (mesmo papel de `orcMarcarRevisadoValeria`
+    // no fluxo VR) — reaproveita o contrato já existente desta function
+    // em vez de criar um endpoint novo. Nunca aceita `false→true`
+    // implícito (um rascunho sem o campo nunca "ganha" revisão pendente
+    // por engano).
+    if (data?.marcarRevisado === true && cur.revisaoPendente === true) {
+      update.revisaoPendente = false;
+      update.revisadoEm = Date.now();
+      update.revisadoPorUid = caller.uid;
+    }
 
     if (data?.pagamento !== undefined) {
       const totalParaValidar = (update.totalCentavos as number | undefined) ?? (Number(cur.totalCentavos) || 0);

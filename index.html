@@ -31022,18 +31022,27 @@ function orcEnvSetStatus(id, status) {
   var lista = orcGetEnviados();
   var orc   = lista.find(function(o){ return o.id===id; });
   if(!orc) return;
-  // FASE 3.6O — política de revisão: um pré-orçamento preparado pela
-  // Valéria (origem==="valeria") nunca pode ser aprovado enquanto
-  // `revisaoPendente` for true. ATENÇÃO: esta é só uma camada de
-  // interface (client-side), nunca uma proteção de backend real — esta
-  // função nunca passa por Cloud Function (grava direto via
-  // orcSetEnviados/_cloudSave). A limitação está documentada no
-  // relatório da Fase 3.6O: a proteção de backend real só existe para
-  // `orcConfirmarPagamentoValeria` (Cloud Function dedicada); migrar
-  // Aprovar para uma Cloud Function é uma mudança estrutural ampla,
-  // fora do escopo desta fase.
-  if (status === 'aprovado' && orc.revisaoPendente === true) {
-    if (typeof showToast === 'function') showToast('⚠️ Este pré-orçamento foi preparado automaticamente pela Valéria e ainda não foi revisado — confirme a revisão antes de aprovar.', 'warn');
+  // FASE 3.6P — pré-orçamento da Valéria: "Aprovar" agora passa pela
+  // Cloud Function protegida `orcAprovarValeria` (functions/src/atendimentos.ts)
+  // — autoridade real no backend (role, revisaoPendente, status, valor
+  // calculado, idempotência, auditoria), nunca mais só um gate de
+  // interface. Orçamento humano (sem origem==="valeria") continua
+  // exatamente no caminho client-side existente, intocado.
+  if (status === 'aprovado' && orc.origem === 'valeria') {
+    if (typeof firebase === 'undefined' || !firebase.functions) {
+      if (typeof showToast === 'function') showToast('⚠️ Aprovação de pré-orçamento da Valéria exige conexão com o backend — tente novamente.', 'warn');
+      return;
+    }
+    var _reqId = 'orcaprov_' + id + '_' + Date.now();
+    firebase.functions().httpsCallable('orcAprovarValeria')({ orcamentoId: id, requestId: _reqId }).then(function(res){
+      var r = res.data || {};
+      if (r.jaAprovado) { if (typeof showToast === 'function') showToast('Orçamento já estava aprovado.', 'info'); }
+      else { if (typeof showToast === 'function') showToast('Orçamento aprovado! Entrada criada em Contas a Receber. 🎉', 'ok'); }
+      if (typeof orcEnviadosRender === 'function') orcEnviadosRender(); // recarrega da nuvem — reflete o status real gravado pelo backend
+    }).catch(function(e){
+      var msg = (e && e.message) || 'Falha ao aprovar o pré-orçamento.';
+      if (typeof showToast === 'function') showToast('⚠️ ' + msg, 'warn');
+    });
     return;
   }
   var prevStatus = orc.status;

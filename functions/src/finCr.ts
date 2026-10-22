@@ -124,6 +124,24 @@ export const finCrConfirmarPagamento = functions.https.onCall(async (data, conte
       if (idxOrc < 0) throw new functions.https.HttpsError("not-found", "ORC_NAO_ENCONTRADO");
       const orc = arrOrc[idxOrc];
 
+      // FASE 3.6P — achado real (auditoria de caminhos alternativos): esta
+      // função é o backend REAL por trás de orcRegistrarSituacaoFinanceira()
+      // (index.html), que por sua vez é pré-requisito de orcEnvGerarOS()
+      // (`!o.pgtoConfirmado` bloqueia a geração de OS). Sem este gate, um
+      // pré-orçamento da Valéria ainda `revisaoPendente:true` podia ter o
+      // pagamento confirmado — e a OS gerada — contornando inteiramente
+      // `orcAprovarValeria`/`orcConfirmarPagamentoValeria`, que só protegem
+      // os botões "Aprovar"/"Confirmar Pgt" específicos da Valéria, nunca
+      // este caminho genérico (usado por TODO orçamento, humano ou não).
+      // Nunca afeta orçamento humano (sem este campo, a checagem é sempre
+      // false).
+      if (orc.origem === "valeria" && orc.revisaoPendente === true) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "Este pré-orçamento ainda está pendente de revisão humana — confirme a revisão (orcMarcarRevisadoValeria) antes de confirmar pagamento."
+        );
+      }
+
       // Idempotência REAL: mesmo comportamento do client — checa contra o
       // documento fresco do servidor, dentro da própria transação.
       if (orc.pgtoConfirmado) {
@@ -463,23 +481,26 @@ export const finCrRegistrarRecebimento = functions.https.onCall(async (data, con
 // orcEnvSetStatus(id, 'aprovado') (index.html). O restante dessa função
 // (gravar orc.status='aprovado' em `orcamentos`) continua client-side,
 // intocado — Comercial já tem Rules próprias para orcamentos.
+//
+// FASE 3.6P — extraído para `criarCRAoAprovarOrcamento` (função interna,
+// nunca exportada como Cloud Function própria) para ser reaproveitado
+// também por `orcAprovarValeria` (atendimentos.ts) — a MESMA lógica de
+// CR, nunca duplicada, só chamada de dois pontos de entrada diferentes
+// (um para o fluxo humano client-side existente, outro para a nova
+// transição protegida de pré-orçamentos da Valéria).
 // ══════════════════════════════════════════════════════════════════════════
-export const finCrAutoAprovarOrcamento = functions.https.onCall(async (data, context) => {
-  const caller = await getCallerVerificado(context);
-  requireRole(caller, ["comercial", "financeiro"], "criar Conta a Receber ao aprovar orçamento");
+export interface CriarCRAoAprovarParams {
+  orcId: string; cliente: string; numOrc: string; prodNome: string;
+  valor: number; marca: string; metodo: string; crId?: string;
+}
 
-  const orcId = String(data?.orcId || "");
-  const cliente = String(data?.cliente || "(não informado)");
-  const numOrc = String(data?.numOrc || "");
-  const prodNome = String(data?.prodNome || "Produto");
-  const valor = Number(data?.valor) || 0;
-  const marca = String(data?.marca || "vr");
-  const metodo = String(data?.metodo || "PIX");
-  // crId opcional: o client já gera e persiste este id em orcamentos ANTES
-  // de chamar esta Function (mesmo guard síncrono contra duplo-clique que
-  // já existia em orcEnvSetStatus()) — se vier, é reaproveitado aqui;
-  // senão, geramos um novo (fallback para chamadas sem esse pré-passo).
-  const crIdSugerido = data?.crId ? String(data.crId) : ("cr" + Date.now());
+export async function criarCRAoAprovarOrcamento(
+  params: CriarCRAoAprovarParams,
+  caller: CallerVerificado
+): Promise<{ crId: string; jaExistia: boolean }> {
+  const { orcId, cliente, numOrc, prodNome, marca, metodo } = params;
+  const valor = Number(params.valor) || 0;
+  const crIdSugerido = params.crId ? String(params.crId) : ("cr" + Date.now());
   if (!orcId) throw new functions.https.HttpsError("invalid-argument", "orcId obrigatório.");
   if (valor < 0) throw new functions.https.HttpsError("invalid-argument", "valor não pode ser negativo.");
 
@@ -509,12 +530,29 @@ export const finCrAutoAprovarOrcamento = functions.https.onCall(async (data, con
     });
 
     if (!resultado.jaExistia) await writeAudit("auto_criar_ao_aprovar", caller, { orcId, valor });
-    return { ok: true, ...resultado };
+    return resultado;
   } catch (e) {
     if (e instanceof functions.https.HttpsError) throw e;
-    functions.logger.error("[finCr] finCrAutoAprovarOrcamento erro inesperado:", e);
+    functions.logger.error("[finCr] criarCRAoAprovarOrcamento erro inesperado:", e);
     throw new functions.https.HttpsError("internal", "Erro ao criar Conta a Receber.");
   }
+}
+
+export const finCrAutoAprovarOrcamento = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, ["comercial", "financeiro"], "criar Conta a Receber ao aprovar orçamento");
+
+  const orcId = String(data?.orcId || "");
+  const cliente = String(data?.cliente || "(não informado)");
+  const numOrc = String(data?.numOrc || "");
+  const prodNome = String(data?.prodNome || "Produto");
+  const valor = Number(data?.valor) || 0;
+  const marca = String(data?.marca || "vr");
+  const metodo = String(data?.metodo || "PIX");
+  const crId = data?.crId ? String(data.crId) : undefined;
+
+  const resultado = await criarCRAoAprovarOrcamento({ orcId, cliente, numOrc, prodNome, valor, marca, metodo, crId }, caller);
+  return { ok: true, ...resultado };
 });
 
 // ══════════════════════════════════════════════════════════════════════════

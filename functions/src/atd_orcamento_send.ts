@@ -64,6 +64,8 @@ interface OrcamentoOficial {
   cliente?: unknown;
   valorFinal?: unknown;
   itens?: unknown;
+  origem?: string;
+  revisaoPendente?: boolean;
 }
 
 /** Lê erp_vr/orcamentos (modelo legado, array agregado) — mesma leitura já usada por atdVincularOrcamento. */
@@ -151,6 +153,12 @@ export const atdEnviarOrcamentoOficial = functions
     const itens = Array.isArray(orc.itens) ? orc.itens : [];
     if (itens.length === 0 || !(typeof orc.valorFinal === "number" && orc.valorFinal > 0)) {
       return fail("ORCAMENTO_INCOMPLETO");
+    }
+    // FASE 3.6P — política de revisão: um pré-orçamento da Valéria nunca
+    // pode ser enviado ao cliente enquanto `revisaoPendente` for true.
+    // Nunca afeta orçamento humano (campo ausente = false).
+    if (orc.origem === "valeria" && orc.revisaoPendente === true) {
+      return fail("REVISAO_PENDENTE");
     }
 
     // 5. decodificar/validar PDF recebido.
