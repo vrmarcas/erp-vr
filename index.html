@@ -38259,7 +38259,15 @@ function atdBriefingHtml(briefing){
   var CAMPOS = [
     ['produto','Produto'], ['familia','Família'], ['quantidade','Quantidade'],
     ['material','Material'], ['acabamento','Acabamento'], ['larguraMm','Largura (mm)'],
-    ['alturaMm','Altura (mm)'], ['prazo','Prazo'], ['referencia','Referência'], ['observacoes','Observações']
+    ['alturaMm','Altura (mm)'],
+    // FASE 3.7B — profundidadeMm/espessuraMm: campos do briefing TÉCNICO
+    // novo (valeria_technical_briefings, projetado para cá por
+    // projectTechnicalBriefingToAtendimentoPainel) — nunca existiam no
+    // briefing conversacional legado (briefing.ts), por isso nunca
+    // apareciam aqui antes desta fase. Mesma grade ✅/❌, nenhum código
+    // novo de renderização.
+    ['profundidadeMm','Profundidade (mm)'], ['espessuraMm','Espessura (mm)'],
+    ['prazo','Prazo'], ['referencia','Referência'], ['observacoes','Observações']
   ];
   if(!briefing){
     return '<div class="atd-painel-sec"><h4>Pedido identificado</h4>'
@@ -38282,11 +38290,36 @@ function atdBriefingHtml(briefing){
     var status = temValor ? '✅' : '❌';
     html += '<div class="atd-painel-row"><span>'+status+' '+label+'</span><span>'+(temValor?cfgEsc(String(v)):'faltando')+'</span></div>';
   });
+  // FASE 3.7B — "Tampa": booleano explícito (true/false/null) — nunca
+  // cabe na grade acima (false É um valor confirmado, não "faltando").
+  // Só aparece quando o briefing técnico de fato já tem uma resposta ou
+  // já perguntou (mesma disciplina de "nunca inventar campo ausente").
+  if(briefing.temTampa===true || briefing.temTampa===false){
+    html += '<div class="atd-painel-row"><span>✅ Tampa</span><span>'+(briefing.temTampa ? cfgEsc(briefing.tampaModelo||'Sim') : 'Não')+'</span></div>';
+  }
   if(classifDemanda) html += '<div class="atd-painel-row"><span>Tipo de demanda</span><span>'+classifDemanda+'</span></div>';
+  // FASE 3.7B — origem do fluxo comercial (VR Marcas personalizado vs
+  // Vitre catálogo) e origem do próprio briefing (qual sistema gerou este
+  // painel) — nunca inferido na tela, sempre o valor já decidido pelo
+  // backend (meta_brain_tools.ts/briefing.ts).
+  var origemFluxoLabel = {vr_personalizado:'Personalizado — VR Marcas', vitre_catalogo:'Catálogo — Vitre'}[briefing.origemFluxo] || null;
+  if(origemFluxoLabel) html += '<div class="atd-painel-row"><span>Fluxo</span><span>'+origemFluxoLabel+'</span></div>';
+  if(briefing.origem) html += '<div class="atd-painel-row"><span>Origem do briefing</span><span style="font-size:10px;color:var(--muted)">'+cfgEsc(briefing.origem)+'</span></div>';
+  if(briefing.revisaoHumanaNecessaria===true){
+    html += '<div style="margin-top:4px;padding:6px 8px;background:#FEF3C7;color:#92400E;border-radius:6px;font-size:11px;font-weight:700">⏳ Revisão humana necessária antes de orçar</div>';
+  }
   if(completude!=null){
     var essenciais = CAMPOS.length - 1; // observacoes é o único não listado como obrigatório na UX, mas entra na conta do backend — mantém a mesma base de cálculo dele
     html += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:11px;font-weight:700;color:'+(completude>=100?'#059669':'var(--muted)')+'">'
       + (completude>=100 ? '✅ Dados suficientes para orçamento' : '⏳ '+completude+'% das informações coletadas' + (faltando.length ? ' — faltam: '+faltando.join(', ') : ''))
+      + '</div>';
+  } else if(Array.isArray(briefing.camposFaltando)){
+    // FASE 3.7B — o briefing técnico novo não calcula "completude" em %
+    // (campo do briefing conversacional legado) — usa só a lista de
+    // campos pendentes, já coerente com camposFaltando acima (nunca um
+    // segundo cálculo paralelo de prontidão).
+    html += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:11px;font-weight:700;color:'+(briefing.prontoParaCalculo?'#059669':'var(--muted)')+'">'
+      + (briefing.prontoParaCalculo ? '✅ Dados técnicos suficientes para cálculo' : (faltando.length ? '⏳ Faltam: '+faltando.join(', ') : '⏳ Coletando dados técnicos'))
       + '</div>';
   }
   html += '</div>';

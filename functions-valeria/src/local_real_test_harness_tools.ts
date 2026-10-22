@@ -72,6 +72,11 @@ export const REAL_TEST_HARNESS_ATUALIZAR_QUALIFICACAO_DEPS = {
   // ÚNICA diferença em relação ao modo sombra de produção — ver header.
   resolveHandoffIdentity: resolveAtendimentoIdForHandoff,
   recordNameSignal,
+  // FASE 3.7B — o briefing técnico aqui é sempre SHADOW (`saveTechnicalBriefingShadow`,
+  // coleção isolada), nunca o dado real — projetar isso no painel real do
+  // ERP produziria um briefing fictício num atendimento real. No-op, mesma
+  // disciplina do modo sombra de produção.
+  projectTechnicalBriefingToPainel: async () => {},
 };
 
 const REAL_TEST_HARNESS_TOOL_HANDLERS: Record<string, (validatedInput: unknown, context: TrustedExecutionContext) => Promise<unknown>> = {

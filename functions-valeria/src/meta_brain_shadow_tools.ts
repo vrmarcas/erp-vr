@@ -71,6 +71,11 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   resolveHandoffIdentity: describeAtendimentoIdentityForShadow,
   prepareCustomQuote: describeCustomQuoteForShadow,
   recordNameSignal: describeNameSignalForShadow,
+  // FASE 3.7B — nunca escreve no painel real de Atendimentos em modo
+  // sombra (mesma disciplina de todo o resto deste objeto: só estado
+  // isolado/descrições, nunca efeito real) — no-op explícito, não um
+  // "esquecido".
+  projectTechnicalBriefingToPainel: async () => {},
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */

@@ -50,6 +50,8 @@ import {
   loadTechnicalBriefing,
   saveTechnicalBriefing,
   mergeTechnicalBriefing,
+  projectTechnicalBriefingToAtendimentoPainel,
+  type TechnicalBriefingPainelExtra,
 } from "./technical_briefing_store";
 import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import { loadErpConfig } from "./pricing";
@@ -63,7 +65,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
-import { resolveAtendimentoIdForHandoff, recordNameSignal, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
+import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { prepareCustomQuote, type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
@@ -513,6 +515,16 @@ export interface AtualizarQualificacaoDeps {
     atendimentoId: string,
     opts: { conversationStatedName?: string | null; whatsappDisplayName?: string | null; erpConfirmedName?: string | null }
   ) => Promise<NameSignalResult>;
+  /**
+   * FASE 3.7B — projeta o `TechnicalBriefing` já mesclado para o painel
+   * de briefing que a aba Atendimentos do ERP já lê
+   * (`valeria_briefings/{atendimentoId}`, mesmo documento do briefing
+   * conversacional legado — nunca um sistema novo). `atendimentoId` é
+   * responsabilidade do CHAMADOR resolver (sempre via
+   * `atendimentoIdForMeta`, determinístico server-side, nunca do LLM).
+   * No modo sombra, é sempre um no-op (nunca toca o painel real).
+   */
+  projectTechnicalBriefingToPainel: (atendimentoId: string, b: TechnicalBriefing, extra: TechnicalBriefingPainelExtra) => Promise<void>;
 }
 
 export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
@@ -526,6 +538,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   resolveHandoffIdentity: resolveAtendimentoIdForHandoff,
   prepareCustomQuote,
   recordNameSignal,
+  projectTechnicalBriefingToPainel: projectTechnicalBriefingToAtendimentoPainel,
 };
 
 export async function executeAtualizarQualificacao(
@@ -728,6 +741,29 @@ export async function executeAtualizarQualificacao(
     const atualizado = mergeTechnicalBriefing(atual, patch);
     await deps.saveTechnicalBriefing(context.conversationId, atualizado);
     persistence.technicalBriefingUpdated = true;
+
+    // FASE 3.7B — torna o briefing técnico visível no painel real da aba
+    // Atendimentos. `atendimentoId` SEMPRE resolvido aqui, determinístico
+    // e server-side (nunca do LLM, nunca telefone isolado — inclui
+    // organizationId) — nunca uma suposição do `conversationId` da Meta.
+    // Best-effort: nunca derruba o turno da Valéria se a projeção falhar
+    // (mesma disciplina já usada para CRM/auto-cadastro em outros pontos
+    // deste arquivo) — o briefing técnico em si já foi salvo acima, com
+    // sucesso, independente desta projeção visual.
+    try {
+      const atendimentoIdReal = atendimentoIdForMeta(context.organizationId, context.phoneNumberId, context.from);
+      let materialNomeResolvido: string | null = null;
+      if (atualizado.materialId) {
+        const cfgParaNome = await loadErpConfig();
+        const materiaisReaisParaNome = materiaisParaResolucao(cfgParaNome?.materiais ?? []);
+        materialNomeResolvido = materiaisReaisParaNome.find((m) => m.matKey === atualizado.materialId)?.nome ?? null;
+      }
+      const origemFluxo: TechnicalBriefingPainelExtra["origemFluxo"] =
+        atualizado.baseCatalogGroupId || atualizado.baseProductId ? "vitre_catalogo" : "vr_personalizado";
+      await deps.projectTechnicalBriefingToPainel(atendimentoIdReal, atualizado, { materialNome: materialNomeResolvido, origemFluxo });
+    } catch (e) {
+      console.error("[meta_brain_tools] falha ao projetar briefing técnico no painel do atendimento (briefing em si já foi salvo):", (e as Error).message);
+    }
     const gaps = computeQualificationGaps(atualizado);
     technicalNextField = gaps.nextField;
     technicalCategoryAtual = gaps.category;

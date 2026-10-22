@@ -10,7 +10,7 @@
  */
 import * as admin from "firebase-admin";
 import type { TechnicalBriefing } from "./technical_briefing";
-import { emptyTechnicalBriefing, computeTechnicalReadiness } from "./technical_briefing";
+import { emptyTechnicalBriefing, computeTechnicalReadiness, computeQualificationGaps } from "./technical_briefing";
 import { isTrofeuGoJovemAlias, TROFEU_GOJOVEM_PRODUCT_ID, TROFEU_GOJOVEM_ENVELOPE } from "./trofeu_gojovem";
 
 const COL = "valeria_technical_briefings";
@@ -175,4 +175,83 @@ export function mergeTechnicalBriefing(atual: TechnicalBriefing, patch: Partial<
       : (["productId", "larguraMm", "alturaMm", "profundidadeMm", "quantity", "materialId", "thicknessMm"] as const);
   out.confirmedFields = camposCandidatos.filter((f) => !readiness.missingRequiredFields.includes(f));
   return out;
+}
+
+/**
+ * Fase 3.7B (2026-10-22) — PROJEÇÃO, nunca um segundo sistema de
+ * briefing. `valeria_briefings/{atendimentoId}` já é o documento que a
+ * aba Atendimentos do ERP lê (`index.html::atdBriefingListenerInit`,
+ * Rodada 9/Bloco H, 2026-08-23) — essa UI já existe e já funciona para o
+ * briefing CONVERSACIONAL genérico do Chatvolt (`briefing.ts`). Esta
+ * função escreve (merge:true) os campos TÉCNICOS (dimensões, material,
+ * espessura, tampa) que `TechnicalBriefing`/`valeria_technical_briefings/
+ * {conversationId}` já mantêm como fonte de verdade — nunca duplica o
+ * dado em outro lugar, só o TORNA VISÍVEL no mesmo painel.
+ *
+ * Chamada SEMPRE com o `atendimentoId` REAL, resolvido server-side por
+ * `meta_identity_bridge.ts::atendimentoIdForMeta` (determinístico,
+ * nunca um valor vindo do LLM, nunca telefone isolado — inclui
+ * organizationId) — nunca por este módulo, que não tem acesso ao
+ * `TrustedExecutionContext` (ver chamador em `meta_brain_tools.ts`).
+ *
+ * `merge:true` preserva qualquer campo que o briefing CONVERSACIONAL
+ * genérico (`briefing.ts`) já tenha escrito no mesmo documento (nome,
+ * classificação, resumo) — os dois sistemas coexistem no MESMO
+ * documento sem se apagar, porque cada um só escreve os campos que lhe
+ * pertencem.
+ */
+export interface TechnicalBriefingPainelExtra {
+  /** Nome legível do material (resolvido pelo chamador, que tem acesso a erp_config — este módulo não lê config de preço). Cai para o matKey cru quando não resolvido. */
+  materialNome?: string | null;
+  /** Fase 3.6D/D.2.1 — baseCatalogGroupId/baseProductId presentes = personalização nasceu de uma tentativa de encaixe no catálogo Vitre (ver technical_briefing.ts). */
+  origemFluxo: "vr_personalizado" | "vitre_catalogo";
+}
+
+export async function projectTechnicalBriefingToAtendimentoPainel(
+  atendimentoId: string,
+  b: TechnicalBriefing,
+  extra: TechnicalBriefingPainelExtra
+): Promise<void> {
+  const readiness = computeTechnicalReadiness(b);
+  const gaps = computeQualificationGaps(b);
+  // "Precisa de revisão humana" — nunca um campo novo/paralelo: reusa
+  // exatamente os sinais que já existem no schema técnico (troféu nunca
+  // precifica automaticamente; !ready = faltam campos geométricos
+  // obrigatórios; solicitações não suportadas/complexidade bloqueiam o
+  // handoff automático — mesma disciplina de orchestrator.ts).
+  const revisaoHumanaNecessaria =
+    b.categoriaComercial === "trofeu" ||
+    !readiness.ready ||
+    !!(b.solicitacoesNaoSuportadas && b.solicitacoesNaoSuportadas.length) ||
+    !!(b.unsupportedComplexityReasonCodes && b.unsupportedComplexityReasonCodes.length);
+
+  const observacoesPartes: string[] = [];
+  if (b.finalidadeUso) observacoesPartes.push(`Finalidade de uso: ${b.finalidadeUso}`);
+  if (b.modeloReferencia && b.modeloReferencia !== "sem_modelo") observacoesPartes.push(`Referência do cliente: ${b.modeloReferencia}`);
+  if (b.trofeuTamanhoDesejado) observacoesPartes.push(`Tamanho desejado: ${b.trofeuTamanhoDesejado}`);
+  if (b.trofeuPersonalizacaoTexto) observacoesPartes.push(`Personalização: ${b.trofeuPersonalizacaoTexto}`);
+  if (b.conteudoDesejado) observacoesPartes.push(`Conteúdo desejado: ${b.conteudoDesejado}`);
+
+  await admin.firestore().collection("valeria_briefings").doc(atendimentoId).set(
+    {
+      produto: b.productId,
+      quantidade: b.quantity,
+      material: extra.materialNome ?? b.materialId,
+      larguraMm: b.dimensions.larguraMm,
+      alturaMm: b.dimensions.alturaMm,
+      profundidadeMm: b.dimensions.profundidadeMm,
+      espessuraMm: b.thicknessMm,
+      temTampa: b.temTampa ?? null,
+      tampaModelo: b.temTampa === true ? (b.tampaModelo ?? null) : null,
+      categoriaComercial: b.categoriaComercial ?? null,
+      origemFluxo: extra.origemFluxo,
+      camposFaltando: gaps.missingQualificationFields,
+      prontoParaCalculo: readiness.ready,
+      revisaoHumanaNecessaria,
+      observacoes: observacoesPartes.length ? observacoesPartes.join(" · ") : null,
+      origem: "valeria_meta_technical_briefing",
+      atualizadoEm: Date.now(),
+    },
+    { merge: true }
+  );
 }
