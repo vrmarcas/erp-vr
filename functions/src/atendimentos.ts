@@ -22,7 +22,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import axios from "axios";
-import { getCallerVerificado, requireRole, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
+import { getCallerVerificado, requireRole, acquireIdem, writeAudit, parseDoc, type CallerVerificado } from "./auth_helper";
 import { criarCRAoAprovarOrcamento } from "./finCr";
 import { ChatVoltProvider, VALERIA_AGENT_ID, VALERIA_ORGANIZATION_ID } from "./chatvolt_provider";
 import { AIProvider } from "./ai_provider";
@@ -976,19 +976,31 @@ export const orcMarcarRevisadoValeria = functions.https.onCall(async (data, cont
 // (nunca reescrevemos o sistema de orçamentos; ver seção 4 do pedido).
 // O LLM NUNCA chama esta função (não faz parte de nenhuma Tool exposta
 // em functions-valeria) — só um humano autenticado com role comercial.
-export const orcAprovarValeria = functions.https.onCall(async (data, context) => {
-  const caller = await getCallerVerificado(context);
-  requireRole(caller, ["comercial"], "aprovar pré-orçamento da Valéria");
-
-  const orcamentoId = String(data?.orcamentoId || "").trim();
+/**
+ * FASE 3.6R — núcleo de "Aprovar" extraído (nunca duplicado) para ser
+ * reaproveitado tanto por `orcAprovarValeria` (abaixo, contrato externo
+ * intocado) quanto pelo novo `orcAprovarOrcamento` genérico
+ * (`orcamentos_operations.ts`, cobre orçamento humano também).
+ * `exigirOrigemValeria` preserva exatamente o comportamento original de
+ * `orcAprovarValeria` (só pré-orçamento Valéria, sempre exige
+ * `revisaoPendente===false`) quando `true`; quando `false`, aprova
+ * qualquer orçamento em `status==="aguardando"` com valor calculado,
+ * aplicando o gate de `revisaoPendente` SÓ se o campo existir (nunca
+ * um orçamento humano, que nunca tem esse campo, é afetado).
+ */
+export async function aprovarOrcamentoCore(
+  orcamentoId: string,
+  requestId: string,
+  caller: CallerVerificado,
+  opts: { exigirOrigemValeria: boolean; idemPrefix: string; auditAction: string }
+): Promise<{ ok: true; jaAprovado: boolean; jaProcessadoPorRetry?: boolean }> {
   if (!orcamentoId) throw new functions.https.HttpsError("invalid-argument", "orcamentoId obrigatório.");
-  const requestId = String(data?.requestId || "").trim();
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório.");
 
-  // Idempotência de retry/double-click (item 12 do pedido) — distinta da
-  // idempotência de negócio abaixo (status já aprovado), que também é
-  // checada independentemente, dentro da transação.
-  const idemKey = `orc_aprovar_valeria:${orcamentoId}:${requestId}`;
+  // Idempotência de retry/double-click — distinta da idempotência de
+  // negócio abaixo (status já aprovado), que também é checada
+  // independentemente, dentro da transação.
+  const idemKey = `${opts.idemPrefix}:${orcamentoId}:${requestId}`;
   const acquired = await acquireIdem("atendimentos_idem", idemKey);
   if (!acquired) return { ok: true, jaAprovado: true, jaProcessadoPorRetry: true };
 
@@ -1003,9 +1015,11 @@ export const orcAprovarValeria = functions.https.onCall(async (data, context) =>
     if (idx < 0) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
     const orc = lista[idx];
 
-    if (orc.origem !== "valeria") {
+    if (opts.exigirOrigemValeria && orc.origem !== "valeria") {
       throw new functions.https.HttpsError("failed-precondition", "Aprovação protegida só é suportada para pré-orçamentos criados pela Valéria.");
     }
+    // Gate de revisão: aplica sempre que o campo existir (orçamento
+    // humano nunca tem `revisaoPendente`, então nunca é bloqueado aqui).
     if (orc.revisaoPendente === true) {
       throw new functions.https.HttpsError(
         "failed-precondition",
@@ -1021,7 +1035,7 @@ export const orcAprovarValeria = functions.https.onCall(async (data, context) =>
       throw new functions.https.HttpsError("failed-precondition", `Status atual ("${orc.status}") não permite aprovação — só "aguardando" pode ser aprovado.`);
     }
     // Item 8 do pedido ("preço ausente não pode ser apresentado como
-    // preço validado") — nunca aprova um pré-orçamento sem um total
+    // preço validado") — nunca aprova um orçamento sem um total
     // numérico positivo já calculado pelo motor real.
     if (!(typeof orc.total === "number" && orc.total > 0)) {
       throw new functions.https.HttpsError("failed-precondition", "Orçamento sem valor calculado — não pode ser aprovado.");
@@ -1042,7 +1056,7 @@ export const orcAprovarValeria = functions.https.onCall(async (data, context) =>
     return { ok: true, jaAprovado: true };
   }
 
-  await writeAudit("atendimentos_audit_log", "aprovar_valeria", caller.uid, caller.role, { orcamentoId });
+  await writeAudit("atendimentos_audit_log", opts.auditAction, caller.uid, caller.role, { orcamentoId });
 
   // Mesmo passo que o fluxo humano existente já faz (orcEnvSetStatus →
   // finCrAutoAprovarOrcamento) — reaproveita a MESMA função de domínio,
@@ -1067,10 +1081,23 @@ export const orcAprovarValeria = functions.https.onCall(async (data, context) =>
       );
     }
   } catch (e) {
-    console.error("[orcAprovarValeria] orçamento aprovado, mas falhou ao criar CR automática:", (e as Error).message);
+    console.error(`[${opts.auditAction}] orçamento aprovado, mas falhou ao criar CR automática:`, (e as Error).message);
   }
 
   return { ok: true, jaAprovado: false };
+}
+
+export const orcAprovarValeria = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, ["comercial"], "aprovar pré-orçamento da Valéria");
+
+  const orcamentoId = String(data?.orcamentoId || "").trim();
+  const requestId = String(data?.requestId || "").trim();
+  return aprovarOrcamentoCore(orcamentoId, requestId, caller, {
+    exigirOrigemValeria: true,
+    idemPrefix: "orc_aprovar_valeria",
+    auditAction: "aprovar_valeria",
+  });
 });
 
 // ── 4. Assumir atendimento ──────────────────────────────────────────────────

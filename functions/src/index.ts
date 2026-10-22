@@ -46,6 +46,17 @@ export {
 // ── Produção (fronteira server-side de autorização de estoque) ──────────────
 export { producaoIniciarOuEditar } from "./producao";
 
+// ── Orçamentos VR Marcas — operações protegidas (Fase 3.6R, preparadas e
+// testadas; index.html AINDA NÃO foi migrado para chamá-las — ver
+// relatório da Fase 3.6R, "o que falta para migrar a interface") ──────────
+export {
+  orcCriarOrcamento,
+  orcEditarOrcamento,
+  orcAprovarOrcamento,
+  orcAlterarStatusOrcamento,
+  orcExcluirOrcamento,
+} from "./orcamentos_operations";
+
 // ── fin_cr (HARDENING DE CONFIDENCIALIDADE FINANCEIRA, 2026-08-26) — as 5
 //    ações de Comercial que exigiam ler+regravar Contas a Receber inteiro,
 //    mais a única leitura legítima (histórico por orçamento), migraram

@@ -30,7 +30,7 @@ import { loadTechnicalBriefing, saveTechnicalBriefing, mergeTechnicalBriefing, s
 import { executeCommercialAction, EXECUTABLE_ACTIONS } from "./action_executor";
 import { ok, err, QUOTE_RESPONSES } from "./response";
 import { paraE164BR, encontrarPorTelefone } from "./telefone";
-import { fsRead, fsWrite } from "./kv_store";
+import { fsRead, fsWrite, fsUpdateTransactional } from "./kv_store";
 import { saveSimulation, SIM_COL, SIM_TTL_MS } from "./simulation_store";
 import { uid } from "./ids";
 import { TROFEU_GOJOVEM_PRODUCT_ID } from "./trofeu_gojovem";
@@ -1098,9 +1098,6 @@ export const valeriaCriarOrcamento = RUN_OPTS.https.onRequest(async (req, res) =
           throw e; // erro inesperado do Firestore
         }
 
-        const orcamentos = (await fsRead<OrcamentoEnviado[]>("orcamentos")) ?? [];
-        const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
-
         // Bloco D — lê o atendimento real (cross-codebase, read-only) para
         // herdar leadId/clienteId/oportunidadeId já vinculados na conversa,
         // nunca inventados aqui. Best-effort: se o atendimento não existir
@@ -1128,40 +1125,58 @@ export const valeriaCriarOrcamento = RUN_OPTS.https.onRequest(async (req, res) =
         }
 
         const briefingSnap = (sim.technicalBriefingSnapshot ?? null) as { productId?: string; recipeVersion?: number } | null;
+        const orcId = uid("orc");
 
-        const orc: OrcamentoEnviado = {
-          id:                    uid("orc"),
-          n:                     maxN + 1,
-          nomeCliente:           nomeCliente!,
-          telCliente:            telCliente!,
-          emailCliente:          (body["emailCliente"] as string) ?? "",
-          descricao:             (body["descricao"]    as string) ?? "",
-          itens:                 sim.itensNormalizados,   // itens do servidor, não da IA
-          total:                 sim.finalPrice,           // preço do servidor
-          totalCost:             sim.finalPrice,
-          pricingVersion:        sim.pricingVersion,
-          quoteEngine:           "erp_official",
-          simulationId:          simulationId,
-          communicableToCustomer: true,
-          status:                "pre_orc_valeria",
-          data:                  new Date().toISOString(),
-          marca:                 (body["marca"] as string) ?? "vr",
-          origem:                "valeria",
-          conversationId:        ctx.conversationId,
-          agentId:               ctx.agentId,
-          organizationId:        ctx.organizationId,
-          // Bloco D — linkage completa para rastreabilidade/reabertura no ERP
-          atendimentoId:         ctx.conversationId,
-          leadId,
-          clienteId,
-          oportunidadeId,
-          isTest:                isTesteFallback || sim.isTest === true,
-          recipeSnapshot:        briefingSnap ? { productId: briefingSnap.productId ?? null, recipeVersion: briefingSnap.recipeVersion ?? null } : null,
-          technicalBriefingSnapshot: sim.technicalBriefingSnapshot ?? null,
-        };
+        // FASE 3.6Q/3.6R — achado real (auditoria de escritores): esta
+        // function lia `orcamentos` (fsRead) e escrevia depois (fsWrite),
+        // separados — exatamente o padrão já corrigido em TODOS os outros
+        // escritores na Fase 3.6N (ver kv_store.ts::fsUpdateTransactional),
+        // mas nunca replicado aqui. Diferente dos demais, esta é uma Tool
+        // HTTP chamada pelo pipeline Chatvolt LEGADO (ainda em produção
+        // real, nunca pelo cérebro Meta — `meta_brain_tools.ts` nunca
+        // referencia esta function) — uma corrida real aqui podia perder
+        // silenciosamente a gravação de outro escritor concorrente
+        // (humano via `_cloudSaveExec`, ou qualquer Cloud Function do lado
+        // `functions/`). Corrigido com o MESMO mecanismo já usado em todo
+        // o resto — nunca um conceito novo, nunca uma mudança de contrato
+        // externo (payload/resposta HTTP idênticos).
+        const orc: OrcamentoEnviado = await fsUpdateTransactional<OrcamentoEnviado[]>("orcamentos", (current) => {
+          const orcamentos = current ?? [];
+          const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
+          const novo: OrcamentoEnviado = {
+            id:                    orcId,
+            n:                     maxN + 1,
+            nomeCliente:           nomeCliente!,
+            telCliente:            telCliente!,
+            emailCliente:          (body["emailCliente"] as string) ?? "",
+            descricao:             (body["descricao"]    as string) ?? "",
+            itens:                 sim.itensNormalizados,   // itens do servidor, não da IA
+            total:                 sim.finalPrice,           // preço do servidor
+            totalCost:             sim.finalPrice,
+            pricingVersion:        sim.pricingVersion,
+            quoteEngine:           "erp_official",
+            simulationId:          simulationId,
+            communicableToCustomer: true,
+            status:                "pre_orc_valeria",
+            data:                  new Date().toISOString(),
+            marca:                 (body["marca"] as string) ?? "vr",
+            origem:                "valeria",
+            conversationId:        ctx.conversationId,
+            agentId:               ctx.agentId,
+            organizationId:        ctx.organizationId,
+            // Bloco D — linkage completa para rastreabilidade/reabertura no ERP
+            atendimentoId:         ctx.conversationId,
+            leadId,
+            clienteId,
+            oportunidadeId,
+            isTest:                isTesteFallback || sim.isTest === true,
+            recipeSnapshot:        briefingSnap ? { productId: briefingSnap.productId ?? null, recipeVersion: briefingSnap.recipeVersion ?? null } : null,
+            technicalBriefingSnapshot: sim.technicalBriefingSnapshot ?? null,
+          };
+          orcamentos.unshift(novo);
+          return orcamentos;
+        }).then((lista) => lista.find((o) => o.id === orcId)!);
 
-        orcamentos.unshift(orc);
-        await fsWrite("orcamentos", orcamentos);
         await admin.firestore().collection("valeria_conversations")
           .doc(ctx.conversationId)
           .set({ orcamentoId: orc.id, updatedAt: Date.now() }, { merge: true });
