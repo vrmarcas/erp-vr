@@ -60,9 +60,23 @@ function seedAtendimento(id: string, isTeste: boolean) {
   _colecoes["atendimentos"][id] = { id, isTeste, nome: "Cliente" };
 }
 
+/**
+ * FASE 3.6N — `createVitreDraftIfNotExists` agora relê `vitre_produtos`
+ * ao vivo (defesa em profundidade, ver `vitre_draft_writer.ts::revalidarProdutoAoVivo`)
+ * antes de gravar o rascunho — precisa de um produto ativo com o MESMO
+ * preço que o teste passa, senão a chamada é rejeitada (comportamento
+ * correto e esperado; aqui só seedamos o produto pra exercitar o que
+ * este arquivo já testava antes: propagação de isTest).
+ */
+function seedProdutoVitre(id: string, precoVenda: number) {
+  _colecoes["vitre_produtos"] = _colecoes["vitre_produtos"] || {};
+  _colecoes["vitre_produtos"][id] = { id, sku: id, nome: "Produto", status: "ativo", precoVenda };
+}
+
 beforeEach(() => {
   delete _colecoes["atendimentos"];
   delete _colecoes["vitre_orcamentos"];
+  delete _colecoes["vitre_produtos"];
 });
 
 describe("A. atendimento de teste → catalog draft isTest=true", () => {
@@ -77,6 +91,7 @@ describe("A. atendimento de teste → catalog draft isTest=true", () => {
 describe("B. atendimento de teste → vitre_orcamentos.isTest=true (derivado, nunca do caller)", () => {
   test("createVitreDraftIfNotExists deriva isTest do atendimento, não de nenhum parâmetro passado", async () => {
     seedAtendimento("conv-b", true);
+    seedProdutoVitre("SKU1", 100);
     const result = await createVitreDraftIfNotExists({
       conversationId: "conv-b",
       organizationId: "org1",
@@ -115,6 +130,7 @@ describe("D. atendimento NORMAL → NÃO recebe isTest=true em nenhum artefato",
     const draft = emptyCatalogDraft("conv-d", null, isTest);
     expect(draft.isTest).toBe(false);
 
+    seedProdutoVitre("SKU2", 200);
     const result = await createVitreDraftIfNotExists({
       conversationId: "conv-d",
       organizationId: "org1",
@@ -134,6 +150,7 @@ describe("D. atendimento NORMAL → NÃO recebe isTest=true em nenhum artefato",
 describe("E. Chamada repetida não perde a marca de teste (idempotência preserva isTest)", () => {
   test("2a chamada de createVitreDraftIfNotExists para a mesma conversa continua isTest=true", async () => {
     seedAtendimento("conv-e", true);
+    seedProdutoVitre("SKU3", 50);
     const input = {
       conversationId: "conv-e",
       organizationId: "org1",
@@ -152,6 +169,7 @@ describe("E. Chamada repetida não perde a marca de teste (idempotência preserv
 describe("F. KPI continua ignorando artefatos de teste — defesa em profundidade (status + isTest, não só um dos dois)", () => {
   test("rascunho de teste tem status='rascunho' E isTest=true simultaneamente (2 camadas independentes)", async () => {
     seedAtendimento("conv-f", true);
+    seedProdutoVitre("SKU4", 10);
     const result = await createVitreDraftIfNotExists({
       conversationId: "conv-f",
       organizationId: "org1",

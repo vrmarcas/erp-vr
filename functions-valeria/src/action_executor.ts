@@ -39,7 +39,7 @@ import {
   type LastEligibleSimulation,
 } from "./technical_briefing_store";
 import { saveSimulation, SIM_COL, SIM_TTL_MS } from "./simulation_store";
-import { fsRead, fsWrite } from "./kv_store";
+import { fsUpdateTransactional } from "./kv_store";
 import { uid } from "./ids";
 import { TROFEU_GOJOVEM_PRODUCT_ID, calculateTrofeuGoJovem } from "./trofeu_gojovem";
 import { nomeConfirmado, telefoneConfirmado, type NextCommercialAction } from "./orchestrator";
@@ -249,9 +249,6 @@ export async function executeCreateQuote(params: {
     return { action: "create_quote", success: false, errorCode: code, reason: reasonByCode[code] ?? "Erro inesperado ao criar orçamento." };
   }
 
-  const orcamentos = (await fsRead<OrcamentoEnviado[]>("orcamentos")) ?? [];
-  const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
-
   // Herda leadId/clienteId/oportunidadeId/isTest do atendimento real
   // (cross-codebase, read-only), best-effort — mesma disciplina de
   // valeriaCriarOrcamento. isTest NUNCA é inferido de nome/padrão de
@@ -279,27 +276,40 @@ export async function executeCreateQuote(params: {
   }
 
   const briefingSnap = (sim.technicalBriefingSnapshot ?? null) as { productId?: string; recipeVersion?: number } | null;
+  const orcId = uid("orc");
 
-  const orc: OrcamentoEnviado = {
-    id: uid("orc"), n: maxN + 1,
-    nomeCliente, telCliente,
-    emailCliente: "", descricao: "",
-    itens: sim.itensNormalizados,
-    total: sim.finalPrice, totalCost: sim.finalPrice,
-    pricingVersion: sim.pricingVersion, quoteEngine: "erp_official",
-    simulationId, communicableToCustomer: true, status: "pre_orc_valeria",
-    data: new Date().toISOString(), marca: "vr", origem: "valeria",
-    conversationId, agentId, organizationId,
-    atendimentoId: conversationId, leadId, clienteId, oportunidadeId,
-    isTest: isTestFromAtd || sim.isTest === true,
-    recipeSnapshot: briefingSnap ? { productId: briefingSnap.productId ?? null, recipeVersion: briefingSnap.recipeVersion ?? null } : null,
-    technicalBriefingSnapshot: sim.technicalBriefingSnapshot ?? null,
-    paymentStatus: "PENDING", paymentConfirmedAt: null, paymentConfirmedBy: null,
-    productionStatus: "aguardando_pagamento",
-  };
+  // FASE 3.6N — achado real (auditoria de concorrência): ler
+  // `orcamentos` fora de uma transação e escrever depois, separado,
+  // perde em silêncio qualquer gravação concorrente de outro escritor
+  // (humano via `_cloudSaveExec`, ou `orcConfirmarPagamentoValeria`/
+  // `atdLimparConversaTeste`, `functions/src/atendimentos.ts`) — a
+  // leitura de `maxN` abaixo e a escrita final precisam estar na MESMA
+  // transação (mesmo mecanismo que `_cloudSaveExec` já usa,
+  // `index.html:1769-1829` — ver `kv_store.ts::fsUpdateTransactional`).
+  const orc: OrcamentoEnviado = await fsUpdateTransactional<OrcamentoEnviado[]>("orcamentos", (current) => {
+    const orcamentos = current ?? [];
+    const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
+    const novo: OrcamentoEnviado = {
+      id: orcId, n: maxN + 1,
+      nomeCliente, telCliente,
+      emailCliente: "", descricao: "",
+      itens: sim.itensNormalizados,
+      total: sim.finalPrice, totalCost: sim.finalPrice,
+      pricingVersion: sim.pricingVersion, quoteEngine: "erp_official",
+      simulationId, communicableToCustomer: true, status: "pre_orc_valeria",
+      data: new Date().toISOString(), marca: "vr", origem: "valeria",
+      conversationId, agentId, organizationId,
+      atendimentoId: conversationId, leadId, clienteId, oportunidadeId,
+      isTest: isTestFromAtd || sim.isTest === true,
+      recipeSnapshot: briefingSnap ? { productId: briefingSnap.productId ?? null, recipeVersion: briefingSnap.recipeVersion ?? null } : null,
+      technicalBriefingSnapshot: sim.technicalBriefingSnapshot ?? null,
+      paymentStatus: "PENDING", paymentConfirmedAt: null, paymentConfirmedBy: null,
+      productionStatus: "aguardando_pagamento",
+    };
+    orcamentos.unshift(novo);
+    return orcamentos;
+  }).then((lista) => lista.find((o) => o.id === orcId)!);
 
-  orcamentos.unshift(orc);
-  await fsWrite("orcamentos", orcamentos);
   await db.collection("valeria_conversations").doc(conversationId).set({ orcamentoId: orc.id, updatedAt: Date.now() }, { merge: true });
 
   if (atdRef) {

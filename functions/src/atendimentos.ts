@@ -798,32 +798,49 @@ export const orcConfirmarPagamentoValeria = functions
     const orcamentoId = String(data?.orcamentoId || "").trim();
     if (!orcamentoId) throw new functions.https.HttpsError("invalid-argument", "orcamentoId obrigatório.");
 
+    // FASE 3.6N — achado real (auditoria de concorrência, 3 escritores de
+    // `erp_vr/orcamentos`): ler o doc fora de uma transação e escrever
+    // depois, separado, perde em silêncio qualquer gravação concorrente
+    // de outro escritor (humano via `_cloudSaveExec`, index.html:1769-1829,
+    // ou `action_executor.ts::executeCreateQuote`, functions-valeria,
+    // corrigido na mesma fase). Ler e escrever na MESMA transação é o
+    // MESMO mecanismo que `_cloudSaveExec` já usa — nunca um conceito
+    // novo, só aplicado aqui.
     const orcDocRef = db().collection("erp_vr").doc("orcamentos");
-    const orcDoc = await orcDocRef.get();
-    const raw = orcDoc.exists ? (orcDoc.data()?.data as string | undefined) : undefined;
-    const lista: Array<Record<string, unknown>> = raw ? JSON.parse(raw) : [];
-    const idx = lista.findIndex((o) => o.id === orcamentoId);
-    if (idx < 0) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
-    const orc = lista[idx];
+    let jaConfirmado = false;
+    let orcamentoAtendimentoId: string | null = null;
+    await db().runTransaction(async (tx) => {
+      const orcDoc = await tx.get(orcDocRef);
+      const raw = orcDoc.exists ? (orcDoc.data()?.data as string | undefined) : undefined;
+      const lista: Array<Record<string, unknown>> = raw ? JSON.parse(raw) : [];
+      const idx = lista.findIndex((o) => o.id === orcamentoId);
+      if (idx < 0) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
+      const orc = lista[idx];
 
-    if (orc.origem !== "valeria") {
-      throw new functions.https.HttpsError("failed-precondition", "Confirmação de pagamento só é suportada para orçamentos criados pela Valéria.");
-    }
-    if (orc.paymentStatus === "CONFIRMED") {
+      if (orc.origem !== "valeria") {
+        throw new functions.https.HttpsError("failed-precondition", "Confirmação de pagamento só é suportada para orçamentos criados pela Valéria.");
+      }
+      orcamentoAtendimentoId = (orc.atendimentoId as string) ?? (orc.conversationId as string) ?? null;
+      if (orc.paymentStatus === "CONFIRMED") {
+        jaConfirmado = true;
+        return;
+      }
+
+      const now = Date.now();
+      lista[idx] = {
+        ...orc,
+        paymentStatus: "CONFIRMED",
+        paymentConfirmedAt: now,
+        paymentConfirmedBy: caller.uid,
+        productionStatus: "em_producao",
+      };
+      tx.set(orcDocRef, { data: JSON.stringify(lista), ts: now });
+    });
+    if (jaConfirmado) {
       return { ok: true, jaConfirmado: true };
     }
-
-    const now = Date.now();
-    lista[idx] = {
-      ...orc,
-      paymentStatus: "CONFIRMED",
-      paymentConfirmedAt: now,
-      paymentConfirmedBy: caller.uid,
-      productionStatus: "em_producao",
-    };
-    await orcDocRef.set({ data: JSON.stringify(lista), ts: now });
     await writeAudit("atendimentos_audit_log", "confirmar_pagamento_valeria", caller.uid, caller.role, {
-      orcamentoId, atendimentoId: orc.atendimentoId ?? orc.conversationId ?? null,
+      orcamentoId, atendimentoId: orcamentoAtendimentoId,
     });
 
     // Mensagem final da Valéria — texto FIXO, nunca gerado pelo LLM, só
@@ -831,7 +848,7 @@ export const orcConfirmarPagamentoValeria = functions
     // atdEnviarMensagemHumano (lê o canal real antes de enviar, nunca
     // supõe) — best-effort: falha aqui nunca desfaz a confirmação de
     // pagamento já persistida.
-    const atendimentoId = String(orc.atendimentoId ?? orc.conversationId ?? "").trim();
+    const atendimentoId = String(orcamentoAtendimentoId ?? "").trim();
     let enviadoAoCanal = false;
     if (atendimentoId) {
       try {
@@ -1043,18 +1060,26 @@ export const atdLimparConversaTeste = functions.https.onCall(async (data, contex
   // orçamento real (defesa em profundidade, mesmo que isso nunca devesse
   // acontecer por construção).
   try {
+    // FASE 3.6N — achado real (auditoria de concorrência, 4º escritor de
+    // `erp_vr/orcamentos` encontrado nesta rodada, mesmo bug dos outros
+    // 2 já corrigidos): ler fora de uma transação e escrever depois,
+    // separado, perde em silêncio qualquer gravação concorrente de
+    // outro escritor. Ler e escrever na MESMA transação.
     const orcDocRef = db().collection("erp_vr").doc("orcamentos");
-    const orcDoc = await orcDocRef.get();
-    if (orcDoc.exists) {
+    let removidosCount = 0;
+    await db().runTransaction(async (tx) => {
+      const orcDoc = await tx.get(orcDocRef);
+      if (!orcDoc.exists) return;
       const raw = orcDoc.data()?.data;
       const lista: Array<Record<string, unknown>> = raw ? JSON.parse(raw) : [];
       const antes = lista.length;
       const filtrada = lista.filter((o) => !(o.conversationId === atendimentoId && o.isTest === true));
       if (filtrada.length !== antes) {
-        await orcDocRef.set({ data: JSON.stringify(filtrada), ts: Date.now() });
-        removidos.push(`orcamentos(${antes - filtrada.length})`);
+        tx.set(orcDocRef, { data: JSON.stringify(filtrada), ts: Date.now() });
+        removidosCount = antes - filtrada.length;
       }
-    }
+    });
+    if (removidosCount > 0) removidos.push(`orcamentos(${removidosCount})`);
   } catch (e) {
     console.error("[atdLimparConversaTeste] falha ao limpar orcamentos de teste:", (e as Error).message);
   }

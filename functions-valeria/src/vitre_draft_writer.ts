@@ -65,6 +65,15 @@ export interface CreateVitreDraftResult {
   total: number;
 }
 
+export type VitreDraftRejectionReason = "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "PRICE_MISMATCH";
+
+export class VitreDraftRejectedError extends Error {
+  constructor(public readonly reason: VitreDraftRejectionReason, message: string) {
+    super(message);
+    this.name = "VitreDraftRejectedError";
+  }
+}
+
 export function draftDocId(conversationId: string): string {
   return `valeria2_catalog_${conversationId}`;
 }
@@ -154,11 +163,51 @@ export function buildVitreDraftPayload(input: CreateVitreDraftInput, isTest: boo
 }
 
 /**
+ * FASE 3.6N — achado real (auditoria da fronteira de confiança Vitre):
+ * este writer, por construção, nunca lia `vitre_produtos` por conta
+ * própria — confiava inteiramente em `input.produto` já vir correto do
+ * chamador (hoje sempre `commercial_quote_orchestrator.ts`, que relê e
+ * revalida ao vivo ANTES de chamar este writer). Essa garantia sempre
+ * viveu fora deste arquivo; um chamador futuro que reusasse um
+ * `input.draft` antigo sem reler o produto poderia gravar um preço
+ * desatualizado sem este writer nunca notar.
+ *
+ * Esta função fecha essa lacuna sem criar um pacote compartilhado (fora
+ * de escopo desta fase, ver auditoria 3.6M) e sem chamar o endpoint de
+ * produção (`vitreCriarOrcamento`, rejeitado por desenho — ver cabeçalho
+ * do arquivo): releitura própria, direta, do MESMO documento
+ * `vitre_produtos/{id}` que o chamador já leu — defesa em profundidade,
+ * nunca confia ciegamente no preço que o chamador passou. Rejeita
+ * (nunca grava) se o produto não existir, não estiver `status:"ativo"`,
+ * ou se `precoVenda` não bater exatamente com o valor lido agora —
+ * nunca aceita um preço fornecido externamente (LLM ou qualquer
+ * chamador) sem essa confirmação.
+ */
+async function revalidarProdutoAoVivo(produto: VitreDraftProductInput): Promise<void> {
+  const snap = await admin.firestore().collection("vitre_produtos").doc(produto.id).get();
+  if (!snap.exists) {
+    throw new VitreDraftRejectedError("PRODUCT_NOT_FOUND", `vitre_produtos/${produto.id} não existe mais — rascunho rejeitado.`);
+  }
+  const atual = snap.data() as { status?: string; precoVenda?: number } | undefined;
+  if (atual?.status !== "ativo") {
+    throw new VitreDraftRejectedError("PRODUCT_INACTIVE", `vitre_produtos/${produto.id} não está ativo (status="${atual?.status}") — rascunho rejeitado.`);
+  }
+  if (typeof atual.precoVenda !== "number" || atual.precoVenda !== produto.precoVenda) {
+    throw new VitreDraftRejectedError(
+      "PRICE_MISMATCH",
+      `preço informado (${produto.precoVenda}) não bate com vitre_produtos/${produto.id}.precoVenda (${atual.precoVenda}) lido agora — rascunho rejeitado, nunca grava preço desatualizado.`
+    );
+  }
+}
+
+/**
  * Cria (ou reconhece já criado) o rascunho Vitre para esta conversa —
  * status SEMPRE "rascunho" (nunca "enviado"), nunca comunicado ao cliente
  * por esta função. Idempotente por conversationId.
  */
 export async function createVitreDraftIfNotExists(input: CreateVitreDraftInput): Promise<CreateVitreDraftResult> {
+  await revalidarProdutoAoVivo(input.produto);
+
   const db = admin.firestore();
   const docId = draftDocId(input.conversationId);
   const docRef = db.collection(COL_ORC).doc(docId);
