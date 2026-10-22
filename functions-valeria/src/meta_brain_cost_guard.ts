@@ -80,6 +80,48 @@ export const DEFAULT_COST_GUARD_LIMITS: CostGuardLimits = {
   maxCostUsdPerSession: 1.0,
 };
 
+/**
+ * FASE 3.6I — achado real (Piloto 02): `DEFAULT_COST_GUARD_LIMITS` conta
+ * tokens/custo por EXECUÇÃO (toda a conversa, não por turno — ver
+ * `CostGuardedLlmClient.tokensThisExecution`). Um teste de MÚLTIPLOS
+ * turnos esgota esse teto rapidamente mesmo sem nenhum problema (o
+ * próprio Piloto 02 chegou a 8.997 tokens já no 1º turno, por causa de
+ * uma chamada de validação rejeitada + retry — ver auditoria da Fase
+ * 3.6H.3). Esta constante é um teto MAIOR, só para quando o chamador
+ * PRECISA de uma conversa de vários turnos — NUNCA o padrão
+ * (`DEFAULT_COST_GUARD_LIMITS` continua inalterada; nenhum caminho de
+ * produção ou teste existente passa a usar isto automaticamente — só
+ * quem passar esta constante explicitamente para `CostGuardedLlmClient`).
+ *
+ * Cálculo do orçamento (nunca um número arbitrário — baseado nos dados
+ * reais já observados):
+ *  - Piloto 01, turno único (1 chamada): 4.570 tokens, US$0.002483.
+ *  - Piloto 02, turno 1 (2 chamadas — 1 VALIDATION_ERROR + retry):
+ *    8.997 tokens, US$0.00574225.
+ *  - Pior caso adotado por turno: ~9.000 tokens (cobre um turno com
+ *    retry de validação, igual ao observado), ~US$0.0058.
+ *  - 4 turnos planejados (ver conversation_viewer — cenário completo da
+ *    seção 2 do pedido tem 2, mas o teto cobre até o dobro, com folga
+ *    para repetição): 4 × 9.000 = 36.000 tokens → arredondado para
+ *    40.000; custo: 4 × US$0.0058 ≈ US$0.0232 → arredondado para
+ *    US$0.10 (folga de ~4x, nunca apertado no limite).
+ *  - `maxCallsPerExecution`: até 2 chamadas por turno (1 retry) × 4
+ *    turnos + 2 de margem = 10.
+ *  - `maxCostUsdPerSession` PRESERVADO em US$1.00 — o teto de sessão
+ *    nunca muda aqui, só o teto por execução/conversa.
+ *
+ * NUNCA um teto de cobrança real — é uma estimativa de BLOQUEIO
+ * preventivo (ver `estimateCostUsd`/cabeçalho do arquivo); a cobrança de
+ * verdade só é confirmada no painel de uso da OpenAI.
+ */
+export const MULTI_TURN_TEST_COST_GUARD_LIMITS: CostGuardLimits = {
+  allowedModels: DEFAULT_COST_GUARD_LIMITS.allowedModels,
+  maxCallsPerExecution: 10,
+  maxTotalTokensPerExecution: 40_000,
+  maxCostUsdPerExecution: 0.1,
+  maxCostUsdPerSession: DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerSession,
+};
+
 export type CostGuardBlockReason =
   | "MODEL_NOT_ALLOWED"
   | "EXECUTION_CALL_LIMIT_EXCEEDED"

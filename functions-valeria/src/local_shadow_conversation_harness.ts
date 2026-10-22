@@ -39,7 +39,10 @@ import { evaluateResponseQuality, type QualityFinding } from "./meta_brain_quali
 import type { LlmToolCallingClient, LlmChatRequest, LlmChatResult } from "./llm_tool_calling_client";
 import type { InboundConversationEvent } from "./meta_brain_interface";
 import type { MetaInboundMessage } from "./meta_types";
-import type { BrainLimits, BrainToolExecutor } from "./meta_brain_llm";
+import type { BrainLimits, BrainToolExecutor, BrainStopReason } from "./meta_brain_llm";
+import { conversationIdFor } from "./meta_brain_execution_context";
+import { loadCatalogDraftShadow, loadTechnicalBriefingShadow } from "./meta_brain_shadow_commercial_state";
+import type { ReportBriefingSnapshot } from "./conversation_report_types";
 
 function uniqueId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -98,6 +101,62 @@ export interface ConversationTurnReport {
   durationMs: number;
   shadowResultId: string;
   qualityFindings: QualityFinding[];
+  /** FASE 3.6I — ver `ReportBriefingSnapshot`/conversation_report_types.ts. */
+  briefingAfterTurn: ReportBriefingSnapshot | null;
+  technicalErrors: string[];
+  commercialFailures: string[];
+}
+
+/**
+ * FASE 3.6I — "atualizações do briefing por turno" (seção 5 do pedido).
+ * Lê do MESMO estado isolado que `executeToolInShadowMode`/
+ * `executeToolForRealTestHarness` usam para `atualizar_qualificacao`
+ * (meta_brain_shadow_commercial_state.ts — nunca a coleção operacional
+ * real, mesmo quando a identidade/nome são reais, ver
+ * local_real_test_harness_tools.ts) — por isso funciona para os dois
+ * executores sem precisar saber qual foi usado. `null` quando nenhum
+ * dos dois (draft/briefing) tem nada gravado ainda para esta conversa.
+ */
+async function loadBriefingSnapshot(phoneNumberId: string, from: string): Promise<ReportBriefingSnapshot | null> {
+  const conversationId = conversationIdFor(phoneNumberId, from);
+  const [draft, briefing] = await Promise.all([loadCatalogDraftShadow(conversationId), loadTechnicalBriefingShadow(conversationId)]);
+  if (!draft && briefing.quantity == null && briefing.thicknessMm == null && briefing.materialId == null) return null;
+  return {
+    qualificationStatus: draft?.qualificationStatus ?? null,
+    resolutionType: draft?.resolutionType ?? null,
+    quantity: briefing.quantity,
+    dimensions: briefing.dimensions ? { larguraMm: briefing.dimensions.larguraMm, alturaMm: briefing.dimensions.alturaMm, profundidadeMm: briefing.dimensions.profundidadeMm } : null,
+    thicknessMm: briefing.thicknessMm,
+    materialId: briefing.materialId,
+    temTampa: briefing.temTampa ?? null,
+    finalidadeUso: briefing.finalidadeUso ?? null,
+  };
+}
+
+/**
+ * FASE 3.6I — "erros técnicos separados de falhas comerciais" (seção 5
+ * do pedido). TÉCNICO = o turno nunca produziu uma resposta de
+ * confiança por um motivo de infraestrutura/limite (provedor, guarda de
+ * custo, trava de concorrência, loop/tempo/tokens esgotados) — nunca
+ * uma decisão comercial. COMERCIAL = o backend decidiu escalar/
+ * encaminhar, ou uma ferramenta comercial falhou na validação —
+ * nunca confundido com o técnico.
+ */
+const TECHNICAL_STOP_REASONS = new Set<BrainStopReason>(["PROVIDER_ERROR", "COST_GUARD_BLOCKED", "MAX_ITERATIONS", "MAX_WALL_CLOCK", "MAX_TOKENS", "LOCK_NOT_ACQUIRED", "EMPTY_RESPONSE", "TRUNCATED_RESPONSE"]);
+
+function classifyTurnErrors(stopReason: string, toolCalls: ShadowTurnRunResult["trace"]["toolCalls"], rawErrors: string[]): { technicalErrors: string[]; commercialFailures: string[] } {
+  const technicalErrors: string[] = [];
+  const commercialFailures: string[] = [];
+  if (TECHNICAL_STOP_REASONS.has(stopReason as BrainStopReason)) {
+    technicalErrors.push(...rawErrors);
+  } else {
+    for (const tc of toolCalls) {
+      if (!tc.ok && tc.errorCode === "VALIDATION_ERROR") technicalErrors.push(`${tc.toolName}: ${tc.errorCode}`);
+      else if (!tc.ok) commercialFailures.push(`${tc.toolName}: ${tc.errorCode}`);
+    }
+    if (technicalErrors.length === 0 && commercialFailures.length === 0) commercialFailures.push(...rawErrors);
+  }
+  return { technicalErrors, commercialFailures };
 }
 
 export interface ConversationRunReport {
@@ -185,6 +244,9 @@ export async function runScriptedShadowConversation(
     void historicoAteAqui;
 
     const { nextAction: backendNextAction, availableModelNames } = extractLatestQualificationData(trace.toolCalls);
+    const briefingAfterTurn = await loadBriefingSnapshot(phoneNumberId, from);
+    const rawErrors = candidateText ? [] : [`Nenhum texto final — stopReason="${trace.stopReason}"`];
+    const { technicalErrors, commercialFailures } = classifyTurnErrors(trace.stopReason, trace.toolCalls, rawErrors);
 
     turns.push({
       turnIndex: i,
@@ -199,6 +261,9 @@ export async function runScriptedShadowConversation(
       qualityFindings: candidateText
         ? evaluateResponseQuality({ candidateText, clientMessage: clientMessages[i], backendNextAction, confirmedFields, availableModelNamesProvidedByBackend: availableModelNames })
         : [],
+      briefingAfterTurn,
+      technicalErrors,
+      commercialFailures,
     });
   }
 

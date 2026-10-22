@@ -103,6 +103,9 @@ function toReportTurns(model: string, turns: ConversationTurnReport[]): ReportTu
       costUsd: estimateCostUsd(model, { inputTokens, outputTokens }),
       latencyMs: t.durationMs,
       errors: t.candidateText ? [] : [`Nenhum texto final — stopReason="${t.stopReason}"`],
+      technicalErrors: t.technicalErrors,
+      commercialFailures: t.commercialFailures,
+      briefingAfterTurn: t.briefingAfterTurn,
     };
   });
 }

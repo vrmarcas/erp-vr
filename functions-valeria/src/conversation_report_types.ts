@@ -63,6 +63,25 @@ export interface ReportNameIdentification {
   suggestAskNameThisTurn: boolean;
 }
 
+/**
+ * FASE 3.6I — snapshot do TechnicalBriefing/CatalogDraft DEPOIS deste
+ * turno (lido do mesmo estado isolado que o executor de ferramentas do
+ * cenário usa — sombra/harness de teste, nunca a coleção operacional
+ * real). `null` quando o turno não chegou a tocar nenhum estado
+ * comercial (ex.: turno sem nenhuma chamada de `atualizar_qualificacao`
+ * bem-sucedida) — nunca inventado.
+ */
+export interface ReportBriefingSnapshot {
+  qualificationStatus: string | null;
+  resolutionType: string | null;
+  quantity: number | null;
+  dimensions: { larguraMm: number | null; alturaMm: number | null; profundidadeMm: number | null } | null;
+  thicknessMm: number | null;
+  materialId: string | null;
+  temTampa: boolean | null;
+  finalidadeUso: string | null;
+}
+
 export interface ReportTurn {
   turnIndex: number;
   clientMessage: string;
@@ -75,7 +94,18 @@ export interface ReportTurn {
   tokens: { input: number | null; output: number | null; total: number };
   costUsd: number | null;
   latencyMs: number;
+  /**
+   * FASE 3.6I — "erros técnicos separados de falhas comerciais" (seção 5
+   * do pedido). `errors` (campo original, preservado) continua existindo
+   * com a lista bruta; estes dois campos classificam cada entrada —
+   * nunca uma segunda fonte de verdade, só uma categorização derivada do
+   * mesmo `stopReason`/`toolCalls` já presentes no turno.
+   */
   errors: string[];
+  technicalErrors: string[];
+  commercialFailures: string[];
+  /** `null` quando nenhum estado comercial foi tocado neste turno — ver `ReportBriefingSnapshot`. */
+  briefingAfterTurn: ReportBriefingSnapshot | null;
 }
 
 export interface ScenarioRunRecord {
@@ -90,6 +120,13 @@ export interface ScenarioRunRecord {
   executedAtIso: string | null;
   isPilot: boolean;
   turns: ReportTurn[];
+  /**
+   * FASE 3.6I — "dados sintéticos claramente identificados" (seção 5 do
+   * pedido). `true` quando o cenário usa o catálogo sintético
+   * (`synthetic_catalog_fixture.ts`, marcador `[TESTE]`) em vez de
+   * dados comerciais reais da VR Marcas — nunca omitido silenciosamente.
+   */
+  usesSyntheticCatalogData?: boolean;
 }
 
 export interface ConversationReportData {

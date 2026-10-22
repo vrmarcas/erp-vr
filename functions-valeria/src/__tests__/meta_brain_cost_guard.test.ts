@@ -9,7 +9,7 @@
  * malformada já cobertos por llm_provider_openai.test.ts — aqui só prova
  * que o guard nunca interfere nesses erros, só repassa).
  */
-import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, newCostGuardSessionState, estimateCostUsd, KNOWN_MODEL_PRICING, type CostGuardLimits } from "../meta_brain_cost_guard";
+import { CostGuardedLlmClient, DEFAULT_COST_GUARD_LIMITS, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, estimateCostUsd, KNOWN_MODEL_PRICING, type CostGuardLimits } from "../meta_brain_cost_guard";
 import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../llm_tool_calling_client";
 
 function baseRequest(overrides: Partial<LlmChatRequest> = {}): LlmChatRequest {
@@ -142,5 +142,45 @@ describe("12/13/14. Rate limit / timeout / resposta malformada — o guard nunca
     const r = await guard.chat(baseRequest());
     expect(r.errorCode).toBe("RATE_LIMITED");
     expect(inner.calls).toHaveLength(1);
+  });
+});
+
+// FASE 3.6I — achado real (Piloto 02): o teto POR EXECUÇÃO (8.000 tokens)
+// é fácil de esgotar numa conversa de vários turnos, mesmo sem nenhum
+// problema (o próprio Piloto 02 chegou a 8.997 só no turno 1, por causa
+// de 1 retry de validação). `MULTI_TURN_TEST_COST_GUARD_LIMITS` é um
+// teto maior, OPT-IN — nunca o padrão.
+describe("MULTI_TURN_TEST_COST_GUARD_LIMITS — teto maior só para testes de múltiplos turnos, NUNCA o padrão (Fase 3.6I)", () => {
+  test("DEFAULT_COST_GUARD_LIMITS continua exatamente como era — esta rodada nunca altera o teto padrão", () => {
+    expect(DEFAULT_COST_GUARD_LIMITS.maxTotalTokensPerExecution).toBe(8_000);
+    expect(DEFAULT_COST_GUARD_LIMITS.maxCallsPerExecution).toBe(4);
+    expect(DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerExecution).toBe(0.05);
+    expect(DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerSession).toBe(1.0);
+  });
+
+  test("MULTI_TURN_TEST_COST_GUARD_LIMITS tem teto por execução maior, mas preserva o teto de SESSÃO e a allowlist de modelos", () => {
+    expect(MULTI_TURN_TEST_COST_GUARD_LIMITS.maxTotalTokensPerExecution).toBeGreaterThan(DEFAULT_COST_GUARD_LIMITS.maxTotalTokensPerExecution);
+    expect(MULTI_TURN_TEST_COST_GUARD_LIMITS.maxCallsPerExecution).toBeGreaterThan(DEFAULT_COST_GUARD_LIMITS.maxCallsPerExecution);
+    expect(MULTI_TURN_TEST_COST_GUARD_LIMITS.maxCostUsdPerExecution).toBeGreaterThan(DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerExecution);
+    expect(MULTI_TURN_TEST_COST_GUARD_LIMITS.maxCostUsdPerSession).toBe(DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerSession); // teto de sessão NUNCA muda
+    expect(MULTI_TURN_TEST_COST_GUARD_LIMITS.allowedModels).toEqual(DEFAULT_COST_GUARD_LIMITS.allowedModels);
+  });
+
+  test("é opt-in de verdade — um CostGuardedLlmClient criado sem passar limites explícitos continua usando o teto padrão (8.000), nunca o de múltiplos turnos", async () => {
+    const inner = new FakeInnerClient([{ ok: true, text: "ok", toolCalls: [], usage: { inputTokens: 7000, outputTokens: 1500 }, model: "gpt-5-mini", latencyMs: 1, errorCode: null, errorMessage: null }]);
+    const guard = new CostGuardedLlmClient(inner); // sem 2º argumento — usa o default internamente
+    await guard.chat(baseRequest());
+    const r2 = await guard.chat(baseRequest()); // 8.500 tokens acumulados > 8.000 (padrão) — bloqueado
+    expect(r2.ok).toBe(false);
+    expect(r2.guardBlocked?.reason).toBe("EXECUTION_TOKEN_LIMIT_EXCEEDED");
+  });
+
+  test("com MULTI_TURN_TEST_COST_GUARD_LIMITS passado explicitamente, a mesma sequência (8.500 tokens) NÃO é bloqueada — exatamente o cenário real do Piloto 02 coberto", async () => {
+    const resposta = { ok: true as const, text: "ok", toolCalls: [], usage: { inputTokens: 7000, outputTokens: 1500 }, model: "gpt-5-mini", latencyMs: 1, errorCode: null, errorMessage: null };
+    const inner = new FakeInnerClient([resposta, resposta]);
+    const guard = new CostGuardedLlmClient(inner, MULTI_TURN_TEST_COST_GUARD_LIMITS);
+    await guard.chat(baseRequest());
+    const r2 = await guard.chat(baseRequest());
+    expect(r2.ok).toBe(true);
   });
 });

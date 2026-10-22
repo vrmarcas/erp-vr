@@ -106,6 +106,9 @@ export function renderConversationViewerHtml(data: ConversationReportData): stri
   #inspector .kv b { color: var(--muted); font-weight: 500; }
   #inspector pre { background: var(--panel2); padding: 6px; border-radius: 4px; font-size: 11px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
   #inspector .finding { background: #3b1414; border-left: 3px solid #dc2626; padding: 4px 8px; margin-bottom: 4px; font-size: 12px; }
+  #inspector .finding-technical { background: #3b2a14; border-left: 3px solid #f59e0b; }
+  #inspector .finding-commercial { background: #3b1414; border-left: 3px solid #dc2626; }
+  .synthetic-banner { background: #3b2a14; border: 1px solid #f59e0b; color: #fbbf24; padding: 8px 14px; margin: 8px 14px; border-radius: 4px; font-size: 12px; font-weight: 700; }
   .review-btn { display: block; width: 100%; text-align: left; background: var(--panel2); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; margin-bottom: 4px; border-radius: 4px; cursor: pointer; font-size: 12px; }
   .review-btn.selected { background: var(--accent); color: #06231c; font-weight: 700; }
   textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px; font-size: 12px; margin-top: 4px; }
@@ -199,6 +202,11 @@ export function renderConversationViewerHtml(data: ConversationReportData): stri
 
     header.textContent = s.titulo + " — modelo: " + (s.model || "—") + " — versão do prompt: " + (s.promptVersion || "—") + " — executado em: " + (s.executedAtIso || "nunca executado");
 
+    if (s.usesSyntheticCatalogData) {
+      var syntheticBanner = el("div", { class: "synthetic-banner", text: "⚠ DADOS SINTÉTICOS — este cenário usa o catálogo de teste (marcador [TESTE]), nunca produtos/preços reais da VR Marcas." });
+      chat.appendChild(syntheticBanner);
+    }
+
     if (s.turns.length === 0) {
       chat.appendChild(el("div", { class: "empty-state", text: "NÃO EXECUTADO — nenhuma conversa foi rodada para este cenário ainda." }));
       return;
@@ -286,13 +294,36 @@ export function renderConversationViewerHtml(data: ConversationReportData): stri
       });
     }
 
+    box.appendChild(el("h3", { text: "Atualização do briefing após este turno" }));
+    if (t.briefingAfterTurn) {
+      var bf = t.briefingAfterTurn;
+      kv(box, "qualificationStatus (draft)", bf.qualificationStatus);
+      kv(box, "resolutionType (draft)", bf.resolutionType);
+      kv(box, "Quantidade", bf.quantity);
+      kv(box, "Dimensões (mm)", bf.dimensions ? (bf.dimensions.larguraMm + "x" + bf.dimensions.alturaMm + "x" + (bf.dimensions.profundidadeMm ?? "—")) : null);
+      kv(box, "Espessura (mm)", bf.thicknessMm);
+      kv(box, "Material", bf.materialId);
+      kv(box, "Tem tampa", bf.temTampa === null ? null : (bf.temTampa ? "sim" : "não"));
+      kv(box, "Finalidade de uso", bf.finalidadeUso);
+    } else {
+      box.appendChild(el("div", { text: "Nenhum estado comercial (draft/briefing) registrado ainda para esta conversa neste turno." }));
+    }
+
     box.appendChild(el("h3", { text: "Tokens / custo / latência" }));
     kv(box, "Tokens (entrada/saída/total)", (t.tokens.input ?? "—") + " / " + (t.tokens.output ?? "—") + " / " + t.tokens.total);
     kv(box, "Custo estimado (USD)", t.costUsd === null ? "— (mock, sem custo real)" : "$" + t.costUsd.toFixed(6));
     kv(box, "Latência (ms)", t.latencyMs);
     kv(box, "stopReason", t.stopReason);
-    if (t.errors.length > 0) {
-      box.appendChild(el("h3", { text: "Erros identificados" }));
+    if (t.technicalErrors && t.technicalErrors.length > 0) {
+      box.appendChild(el("h3", { text: "Erros TÉCNICOS (infraestrutura/limite — nunca uma decisão comercial)" }));
+      t.technicalErrors.forEach(function (e) { box.appendChild(el("div", { class: "finding finding-technical", text: e })); });
+    }
+    if (t.commercialFailures && t.commercialFailures.length > 0) {
+      box.appendChild(el("h3", { text: "Falhas COMERCIAIS (decisão/validação de negócio)" }));
+      t.commercialFailures.forEach(function (e) { box.appendChild(el("div", { class: "finding finding-commercial", text: e })); });
+    }
+    if (t.errors.length > 0 && (!t.technicalErrors || t.technicalErrors.length === 0) && (!t.commercialFailures || t.commercialFailures.length === 0)) {
+      box.appendChild(el("h3", { text: "Erros identificados (não classificados)" }));
       t.errors.forEach(function (e) { box.appendChild(el("div", { class: "finding", text: e })); });
     }
 

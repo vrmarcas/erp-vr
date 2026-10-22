@@ -145,6 +145,9 @@ async function runScenarioAsMock(scenario: RealTestScenario, isPilot: boolean): 
         costUsd: null, // mock nunca tem custo real — nunca estimado como se fosse
         latencyMs: t.durationMs,
         errors: t.candidateText ? [] : [`Nenhum texto final — stopReason="${t.stopReason}"`],
+        technicalErrors: t.technicalErrors,
+        commercialFailures: t.commercialFailures,
+        briefingAfterTurn: t.briefingAfterTurn,
       };
     });
 
@@ -173,7 +176,25 @@ async function runScenarioAsMock(scenario: RealTestScenario, isPilot: boolean): 
       providerName: null,
       executedAtIso: new Date().toISOString(),
       isPilot,
-      turns: [{ turnIndex: 0, clientMessage: scenario.messages[0] ?? "", valeriaReply: null, stopReason: "PROVIDER_ERROR", toolCalls: [], commercialDecision: null, nameIdentification: null, qualityFindings: [], tokens: { input: null, output: null, total: 0 }, costUsd: null, latencyMs: 0, errors: [(e as Error).message] }],
+      turns: [
+        {
+          turnIndex: 0,
+          clientMessage: scenario.messages[0] ?? "",
+          valeriaReply: null,
+          stopReason: "PROVIDER_ERROR",
+          toolCalls: [],
+          commercialDecision: null,
+          nameIdentification: null,
+          qualityFindings: [],
+          tokens: { input: null, output: null, total: 0 },
+          costUsd: null,
+          latencyMs: 0,
+          errors: [(e as Error).message],
+          technicalErrors: [(e as Error).message],
+          commercialFailures: [],
+          briefingAfterTurn: null,
+        },
+      ],
     };
   }
 }
