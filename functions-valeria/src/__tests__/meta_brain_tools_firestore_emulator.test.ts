@@ -208,7 +208,8 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
     expect(orcamentos.length).toBe(1);
     expect(orcamentos[0].atendimentoId).toBe(atendimentoId);
     expect(orcamentos[0].clienteId).toBe("cli_e2e_caixa");
-    expect(orcamentos[0].status).toBe("pre_orc_valeria");
+    expect(orcamentos[0].status).toBe("aguardando"); // FASE 3.6O
+    expect(orcamentos[0].revisaoPendente).toBe(true);
     expect((orcamentos[0].total as number)).toBeGreaterThan(0);
 
     const { loadTechnicalBriefing } = require("../technical_briefing_store");

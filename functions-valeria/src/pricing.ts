@@ -13,6 +13,22 @@
 
 import * as admin from "firebase-admin";
 import { randomUUID } from "crypto";
+
+/**
+ * FASE 3.6O — porta fiel de `cfgHashNaoReversivel` (`index.html:33728-33733`)
+ * — MESMA fórmula (djb2 variante), MESMA saída (base36), nunca uma
+ * aproximação. Usado só para `pricingVersion` ter o MESMO formato que o
+ * lado humano, nunca para esconder dado (nenhum dos dois lados grava os
+ * valores brutos de overhead/vrml/impostos no orçamento).
+ */
+export function cfgHashNaoReversivel(str: string): string {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) {
+    h = (h * 33) ^ str.charCodeAt(i);
+    h = h >>> 0;
+  }
+  return h.toString(36);
+}
 import type {
   ErpConfig,
   QuoteItem,
@@ -191,8 +207,14 @@ export async function evaluateQuoteEligibility(
     adesivoCusto: Math.round(adesivoCusto * 100) / 100,
   };
 
-  // 6. Versão da regra (fingerprint da config financeira)
-  const pricingVersion = [fin.overhead, fin.vrml, fin.impostos].join("_");
+  // 6. Versão da regra (fingerprint da config financeira) — FASE 3.6O:
+  // antes, uma string crua `"overhead_vrml_impostos"`, nunca comparável
+  // com o `pricingVersion` humano (hash não-reversível,
+  // `cfgHashNaoReversivel`, index.html:33728-33733). Corrigido para usar
+  // o MESMO algoritmo (djb2 variante, base36) sobre a MESMA string de
+  // entrada (`index.html:30456`) — nunca um formato novo, só paridade
+  // real com o lado humano.
+  const pricingVersion = cfgHashNaoReversivel([fin.overhead, fin.vrml, fin.impostos].join("_"));
 
   return {
     eligibility:    "ELIGIBLE",

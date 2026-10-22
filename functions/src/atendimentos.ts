@@ -820,6 +820,19 @@ export const orcConfirmarPagamentoValeria = functions
       if (orc.origem !== "valeria") {
         throw new functions.https.HttpsError("failed-precondition", "Confirmação de pagamento só é suportada para orçamentos criados pela Valéria.");
       }
+      // FASE 3.6O — política de revisão (seção 1 do pedido): nenhuma ação
+      // comercial final pode prosseguir enquanto `revisaoPendente` for
+      // true. Esta é a ÚNICA ação sobre pré-orçamentos da Valéria que já
+      // passa por uma Cloud Function (todas as outras — Aprovar, gerar
+      // OS, PDF, compartilhar — são client-side puro em index.html, sem
+      // nenhum backend para aplicar esta regra; ver relatório da Fase
+      // 3.6O para a limitação completa). Aqui, o bloqueio é real.
+      if (orc.revisaoPendente === true) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "Este pré-orçamento ainda está pendente de revisão humana — confirme a revisão (orcMarcarRevisadoValeria) antes de confirmar o pagamento."
+        );
+      }
       orcamentoAtendimentoId = (orc.atendimentoId as string) ?? (orc.conversationId as string) ?? null;
       if (orc.paymentStatus === "CONFIRMED") {
         jaConfirmado = true;
@@ -901,6 +914,53 @@ export const orcConfirmarPagamentoValeria = functions
 
     return { ok: true, jaConfirmado: false, enviadoAoCanal };
   });
+
+// FASE 3.6O — política de revisão: a ÚNICA forma de tirar um
+// pré-orçamento da Valéria de `revisaoPendente:true`. Nunca a própria
+// Valéria/LLM, nunca um `.set()` direto do cliente — exige um humano
+// com role `comercial` autenticado, auditado. `orcConfirmarPagamentoValeria`
+// (acima) recusa confirmar pagamento enquanto este campo não passar por
+// aqui.
+export const orcMarcarRevisadoValeria = functions.https.onCall(async (data, context) => {
+  const caller = await getCallerVerificado(context);
+  requireRole(caller, ["comercial"], "marcar pré-orçamento da Valéria como revisado");
+
+  const orcamentoId = String(data?.orcamentoId || "").trim();
+  if (!orcamentoId) throw new functions.https.HttpsError("invalid-argument", "orcamentoId obrigatório.");
+
+  const orcDocRef = db().collection("erp_vr").doc("orcamentos");
+  let jaRevisado = false;
+  await db().runTransaction(async (tx) => {
+    const orcDoc = await tx.get(orcDocRef);
+    const raw = orcDoc.exists ? (orcDoc.data()?.data as string | undefined) : undefined;
+    const lista: Array<Record<string, unknown>> = raw ? JSON.parse(raw) : [];
+    const idx = lista.findIndex((o) => o.id === orcamentoId);
+    if (idx < 0) throw new functions.https.HttpsError("not-found", "Orçamento não encontrado.");
+    const orc = lista[idx];
+
+    if (orc.origem !== "valeria") {
+      throw new functions.https.HttpsError("failed-precondition", "Marcação de revisão só é suportada para orçamentos criados pela Valéria.");
+    }
+    if (orc.revisaoPendente !== true) {
+      jaRevisado = true;
+      return;
+    }
+
+    const now = Date.now();
+    lista[idx] = {
+      ...orc,
+      revisaoPendente: false,
+      revisadoEm: now,
+      revisadoPorUid: caller.uid,
+    };
+    tx.set(orcDocRef, { data: JSON.stringify(lista), ts: now });
+  });
+
+  if (!jaRevisado) {
+    await writeAudit("atendimentos_audit_log", "marcar_revisado_valeria", caller.uid, caller.role, { orcamentoId });
+  }
+  return { ok: true, jaRevisado };
+});
 
 // ── 4. Assumir atendimento ──────────────────────────────────────────────────
 export const atdAssumirAtendimento = functions

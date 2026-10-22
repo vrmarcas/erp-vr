@@ -65,7 +65,7 @@ export interface CreateVitreDraftResult {
   total: number;
 }
 
-export type VitreDraftRejectionReason = "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "PRICE_MISMATCH";
+export type VitreDraftRejectionReason = "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "PRICE_MISMATCH" | "CLIENT_NAME_MISSING";
 
 export class VitreDraftRejectedError extends Error {
   constructor(public readonly reason: VitreDraftRejectionReason, message: string) {
@@ -126,6 +126,13 @@ export async function deriveIsTest(conversationId: string): Promise<boolean> {
  *     que product_resolution.ts (regra 4b) decidiu preservar o SKU, para o
  *     humano ver na revisão (vitreOrcAbrirRascunho já lê `observacoes` de
  *     volta, zero mudança de UI). Nunca escreve preço/adicional.
+ *   - `revisaoPendente: true` (Fase 3.6O, 2026-10-22) — MESMA política
+ *     de revisão aplicada ao fluxo PERSONALIZADO — VR MARCAS
+ *     (action_executor.ts). `status:"rascunho"` já impede qualquer
+ *     comunicação ao cliente por construção — este campo é a MESMA
+ *     sinalização explícita, nunca uma proteção nova/diferente, só
+ *     consistente entre os dois fluxos pro humano nunca precisar saber
+ *     qual campo olhar dependendo da origem do pré-orçamento.
  */
 export function buildVitreDraftPayload(input: CreateVitreDraftInput, isTest: boolean = false) {
   const docId = draftDocId(input.conversationId);
@@ -136,6 +143,7 @@ export function buildVitreDraftPayload(input: CreateVitreDraftInput, isTest: boo
     tipo: "catalogo_vitre",
     marca: "vitre",
     status: "rascunho",
+    revisaoPendente: true,
     isTest,
     clienteNome: input.clienteNome,
     itens: [
@@ -206,6 +214,15 @@ async function revalidarProdutoAoVivo(produto: VitreDraftProductInput): Promise<
  * por esta função. Idempotente por conversationId.
  */
 export async function createVitreDraftIfNotExists(input: CreateVitreDraftInput): Promise<CreateVitreDraftResult> {
+  // FASE 3.6O — defesa em profundidade adicional: `resolveClienteNome`
+  // (catalog_tools_helpers.ts, único chamador real hoje) nunca devolve
+  // string vazia (fallback "Cliente WhatsApp") — mas este writer nunca
+  // deveria confiar nisso silenciosamente; um chamador futuro que
+  // passasse `clienteNome` vazio é rejeitado aqui, nunca grava um
+  // rascunho sem identificação alguma do cliente.
+  if (!input.clienteNome || !input.clienteNome.trim()) {
+    throw new VitreDraftRejectedError("CLIENT_NAME_MISSING", "clienteNome vazio — rascunho rejeitado, nunca grava sem identificação do cliente.");
+  }
   await revalidarProdutoAoVivo(input.produto);
 
   const db = admin.firestore();

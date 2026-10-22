@@ -28746,7 +28746,12 @@ function orcItensDistribuidosDeOrc(orc, totalCartaoPDF) {
       ? osItemMateriaisResumo({ mat: it.mat, pieces: pecasPlan })
       : ((it.mat||'') + (it.espMm ? ' '+it.espMm+'mm' : ''));
     _itensDados.push({
-      prod: it.prod||'—', qty: qty, larg: it.larg||'', alt: it.alt||'',
+      // FASE 3.6O — achado real: um item preparado pela Valéria
+      // (action_executor.ts/quote_core.ts) nunca tem `it.prod` (só
+      // `it.descricao`, nome da peça) — mostrava "—" sempre. Fallback
+      // aditivo, nunca remove o comportamento humano existente (`it.prod`
+      // continua tendo prioridade quando presente).
+      prod: it.prod||it.descricao||'—', qty: qty, larg: it.larg||'', alt: it.alt||'',
       planLarg: it.planLarg||'', planAlt: it.planAlt||'', planProf: it.planProf||'',
       matLbl: it.mat||'', matResumo: matResumo, pecasPlan: pecasPlan, det: it.det||'',
       totRaw: totRaw, conta: conta,
@@ -30380,6 +30385,20 @@ async function _orcSalvarOrcamentoImpl() {
   var _regraSalvarCmp = orcExistente ? orcExistente.regraComparativo : ORC_REGRA_COMPARATIVO_ATUAL;
   var _pendSalvarCmp = _regraSalvarCmp === ORC_REGRA_COMPARATIVO_ATUAL && orcComparativoPendente(_itens);
   var orc = {
+    // FASE 3.6O (2026-10-22) — achado real: reabrir e resalvar um
+    // orçamento criado pela Valéria (ou qualquer campo que este literal
+    // não liste explicitamente) apagava silenciosamente todo campo que
+    // não fosse um dos geridos por este wizard (origem, conversationId,
+    // atendimentoId, quoteEngine, agentId, organizationId, isTest,
+    // paymentStatus/paymentConfirmedAt/paymentConfirmedBy,
+    // productionStatus, revisaoPendente, simulationId,
+    // communicableToCustomer, n) — o literal inteiro SOBRESCREVIA
+    // `lista[orcExistenteIdx]` (ver `_orcamentosSalvarComMerge` abaixo),
+    // nunca fazia merge. Espalhar `orcExistente` PRIMEIRO preserva
+    // qualquer campo que este wizard não gerencia — todo campo abaixo
+    // que o humano realmente edita continua sobrescrevendo normalmente,
+    // na mesma ordem de sempre.
+    ...(orcExistente||{}),
     id:        orcExistente ? orcExistente.id : ('ORC-'+num),
     num:       num,
     cliente:   _nome||(document.getElementById('orcCliente')||{}).value||'(não informado)',
@@ -30963,6 +30982,12 @@ function orcEnviadosRender() {
     var _n = orcEnvNormalizar(o);
     var isVR = o.marca==='vr';
     var marcaHtml = '<span style="background:'+(isVR?'#E3F7FB':'#E3F0F1')+';color:'+(isVR?'#983C8F':'#134F57')+';padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700">'+(isVR?'VR Marcas':'Vitre')+'</span>';
+    // FASE 3.6O — badge "revisão pendente" (item 13 do pedido): item 2/3
+    // visual (exibir o estado), nunca a proteção em si (essa é o gate em
+    // orcEnvSetStatus + a recusa de orcConfirmarPagamentoValeria no backend).
+    if (o.revisaoPendente === true) {
+      marcaHtml += ' <span style="background:#FEF3C7;color:#92400E;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700">⏳ Revisão pendente</span>';
+    }
     var valHtml = _n.valorPendente ? '<span style="color:#78350F;font-weight:700">aguardando escolha</span>' : 'R$ '+_n.valorFinal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
     if(_n.valorFinal < _n.valorBase){
       valHtml = '<span style="text-decoration:line-through;color:#aaa;font-size:10px">R$ '+_n.valorBase.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'</span> '+valHtml;
@@ -30997,6 +31022,20 @@ function orcEnvSetStatus(id, status) {
   var lista = orcGetEnviados();
   var orc   = lista.find(function(o){ return o.id===id; });
   if(!orc) return;
+  // FASE 3.6O — política de revisão: um pré-orçamento preparado pela
+  // Valéria (origem==="valeria") nunca pode ser aprovado enquanto
+  // `revisaoPendente` for true. ATENÇÃO: esta é só uma camada de
+  // interface (client-side), nunca uma proteção de backend real — esta
+  // função nunca passa por Cloud Function (grava direto via
+  // orcSetEnviados/_cloudSave). A limitação está documentada no
+  // relatório da Fase 3.6O: a proteção de backend real só existe para
+  // `orcConfirmarPagamentoValeria` (Cloud Function dedicada); migrar
+  // Aprovar para uma Cloud Function é uma mudança estrutural ampla,
+  // fora do escopo desta fase.
+  if (status === 'aprovado' && orc.revisaoPendente === true) {
+    if (typeof showToast === 'function') showToast('⚠️ Este pré-orçamento foi preparado automaticamente pela Valéria e ainda não foi revisado — confirme a revisão antes de aprovar.', 'warn');
+    return;
+  }
   var prevStatus = orc.status;
   orc.status = status;
   orcSetEnviados(lista);
@@ -31129,7 +31168,8 @@ function orcEnvAbrir(id) {
       var _mProf=it.planProf||null;
       var tam=(_mLarg&&_mAlt)?_mLarg+'×'+_mAlt+(_mProf?('×'+_mProf):'')+' cm':'—';
       itensHtml+='<tr>'
-        +'<td style="padding:5px 8px;border-bottom:1px solid var(--border)">'+(it.prod||'—')+'</td>'
+        // FASE 3.6O — item preparado pela Valéria não tem `it.prod`, só `it.descricao`.
+        +'<td style="padding:5px 8px;border-bottom:1px solid var(--border)">'+(it.prod||it.descricao||'—')+'</td>'
         +'<td style="padding:5px 8px;text-align:center;border-bottom:1px solid var(--border)">'+(it.qty||1)+'</td>'
         +'<td style="padding:5px 8px;border-bottom:1px solid var(--border)">'+tam+'</td>'
         +'<td style="padding:5px 8px;border-bottom:1px solid var(--border)">'+(it.mat||'—')+'</td>'
@@ -37933,7 +37973,11 @@ function atdResolverOrcamentoVinculado(atendimentoId){
   var numero = orcRef.orcamentoNum!=null ? orcRef.orcamentoNum : (_orcRefNorm ? (_orcRefNorm.num!=='—'?_orcRefNorm.num:null) : orcRef.num);
   var total = typeof orcRef.orcamentoTotal==='number' ? orcRef.orcamentoTotal : (_orcRefNorm ? _orcRefNorm.valorFinal : orcRef.valorFinal);
   var cliente = _orcRefNorm ? (_orcRefNorm.cliente!=='(sem nome)'?_orcRefNorm.cliente:null) : (orcRef.cliente || null);
-  var podeEnviar = !!(orcCompleto && orcCompleto.itens && orcCompleto.itens.length && typeof orcCompleto.valorFinal==='number' && orcCompleto.valorFinal>0);
+  // FASE 3.6O — `revisaoPendente` explícito, nunca só a ausência
+  // incidental de `valorFinal` num orçamento Valéria (que já bloqueava
+  // isto por acidente, nunca por desenho) — item 10 do pedido (impedir
+  // envio prematuro).
+  var podeEnviar = !!(orcCompleto && orcCompleto.itens && orcCompleto.itens.length && typeof orcCompleto.valorFinal==='number' && orcCompleto.valorFinal>0 && orcCompleto.revisaoPendente!==true);
   return {
     tipo: 'vr_oficial',
     orcamentoId: atd.orcamentoId,

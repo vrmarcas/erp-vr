@@ -105,7 +105,8 @@ d("meta_custom_quote_orchestrator — Firestore Emulator real (Fase 3.6D)", () =
     expect(orc.conversationId).toBe(atendimentoIdEsperado);
     expect(orc.organizationId).toBe(context.organizationId);
     expect(orc.clienteId).toBe("cli_caixa_1");
-    expect(orc.status).toBe("pre_orc_valeria"); // 4. nunca "enviado"/"aprovado" sozinho
+    expect(orc.status).toBe("aguardando"); // FASE 3.6O — status real reconhecido pelo ERP (nunca um valor órfão), com revisaoPendente:true abaixo impedindo ação final
+    expect(orc.revisaoPendente).toBe(true); // 4. nunca "enviado"/"aprovado" sozinho
     expect(typeof orc.total).toBe("number");
     expect(orc.total as number).toBeGreaterThan(0); // 16. preço REAL calculado, nunca zero/fictício
 

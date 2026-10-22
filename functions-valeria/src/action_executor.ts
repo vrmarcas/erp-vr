@@ -39,7 +39,7 @@ import {
   type LastEligibleSimulation,
 } from "./technical_briefing_store";
 import { saveSimulation, SIM_COL, SIM_TTL_MS } from "./simulation_store";
-import { fsUpdateTransactional } from "./kv_store";
+import { KV_COL } from "./kv_store";
 import { uid } from "./ids";
 import { TROFEU_GOJOVEM_PRODUCT_ID, calculateTrofeuGoJovem } from "./trofeu_gojovem";
 import { nomeConfirmado, telefoneConfirmado, type NextCommercialAction } from "./orchestrator";
@@ -285,21 +285,52 @@ export async function executeCreateQuote(params: {
   // `atdLimparConversaTeste`, `functions/src/atendimentos.ts`) — a
   // leitura de `maxN` abaixo e a escrita final precisam estar na MESMA
   // transação (mesmo mecanismo que `_cloudSaveExec` já usa,
-  // `index.html:1769-1829` — ver `kv_store.ts::fsUpdateTransactional`).
-  const orc: OrcamentoEnviado = await fsUpdateTransactional<OrcamentoEnviado[]>("orcamentos", (current) => {
-    const orcamentos = current ?? [];
+  // `index.html:1769-1829`).
+  //
+  // FASE 3.6O — além disso, `num` agora vem do MESMO contador atômico
+  // real (`erp_vr/erp_orc_counter`) que o humano usa
+  // (`orcProximoNumeroAtomico`, index.html:29648-29668) — nunca mais um
+  // `Math.max` local sobre `o.n`, que nunca olhava `o.num` e por isso
+  // nunca coincidia com a numeração humana. Lido e incrementado na MESMA
+  // transação que grava `orcamentos`, pelo mesmo motivo acima.
+  const orc: OrcamentoEnviado = await db.runTransaction(async (tx) => {
+    const counterRef = db.collection(KV_COL).doc("erp_orc_counter");
+    const orcamentosRef = db.collection(KV_COL).doc("orcamentos");
+    const [counterSnap, orcamentosSnap] = await Promise.all([tx.get(counterRef), tx.get(orcamentosRef)]);
+
+    const counterAtual = (counterSnap.exists && typeof counterSnap.data()?.n === "number") ? (counterSnap.data()!.n as number) : 0;
+    const proximoNumero = counterAtual + 1;
+
+    const raw = orcamentosSnap.exists ? (orcamentosSnap.data()?.data as string | undefined) : undefined;
+    const orcamentos: OrcamentoEnviado[] = raw ? JSON.parse(raw) : [];
     const maxN = orcamentos.reduce((m, o) => Math.max(m, parseInt(String(o.n ?? 0), 10) || 0), 0);
+
+    // FASE 3.6O — política de revisão (seção 1 do pedido): toda vez que a
+    // Valéria prepara um pré-orçamento, nasce com `status:"aguardando"`
+    // (o mesmo estado real que o humano usa — nunca um valor órfão como
+    // "pre_orc_valeria", que não existe em ORC_STATUS_LABEL/COLOR) +
+    // `revisaoPendente:true`. Só `orcMarcarRevisadoValeria` (Cloud
+    // Function dedicada) pode mudar `revisaoPendente` para false — nunca
+    // a própria Valéria, nunca um `.set()` direto. `valorBase`/`valorFinal`
+    // deliberadamente OMITIDOS (nunca inventados): o motor desta Valéria
+    // não calcula taxa de cartão/parcelamento/desconto condicional (ver
+    // UNSUPPORTED_COMMERCIAL_FIELDS, quote_core.ts) — `total`/`totalCost`
+    // já expressam o preço técnico real, sem fingir uma condição de
+    // pagamento que nunca foi resolvida.
     const novo: OrcamentoEnviado = {
-      id: orcId, n: maxN + 1,
-      nomeCliente, telCliente,
-      emailCliente: "", descricao: "",
+      id: orcId, n: maxN + 1, num: String(proximoNumero).padStart(6, "0"),
+      nomeCliente, cliente: nomeCliente,
+      telCliente, tel: telCliente,
+      emailCliente: "", email: "",
+      descricao: "",
       itens: sim.itensNormalizados,
       total: sim.finalPrice, totalCost: sim.finalPrice,
       pricingVersion: sim.pricingVersion, quoteEngine: "erp_official",
-      simulationId, communicableToCustomer: true, status: "pre_orc_valeria",
+      simulationId, communicableToCustomer: true,
+      status: "aguardando", revisaoPendente: true, versoes: [],
       data: new Date().toISOString(), marca: "vr", origem: "valeria",
       conversationId, agentId, organizationId,
-      atendimentoId: conversationId, leadId, clienteId, oportunidadeId,
+      atendimentoId: conversationId, leadId, clienteId, oportunidadeId, crmLeadId: leadId,
       isTest: isTestFromAtd || sim.isTest === true,
       recipeSnapshot: briefingSnap ? { productId: briefingSnap.productId ?? null, recipeVersion: briefingSnap.recipeVersion ?? null } : null,
       technicalBriefingSnapshot: sim.technicalBriefingSnapshot ?? null,
@@ -307,8 +338,11 @@ export async function executeCreateQuote(params: {
       productionStatus: "aguardando_pagamento",
     };
     orcamentos.unshift(novo);
-    return orcamentos;
-  }).then((lista) => lista.find((o) => o.id === orcId)!);
+
+    tx.set(counterRef, { n: proximoNumero });
+    tx.set(orcamentosRef, { data: JSON.stringify(orcamentos), ts: Date.now() });
+    return novo;
+  });
 
   await db.collection("valeria_conversations").doc(conversationId).set({ orcamentoId: orc.id, updatedAt: Date.now() }, { merge: true });
 

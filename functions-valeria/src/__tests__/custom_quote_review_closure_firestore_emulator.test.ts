@@ -128,10 +128,14 @@ d("Critério de encerramento da qualificação personalizada (Fase 3.6K/3.6L)", 
     const orcamentosDepois = (await fsRead("orcamentos")) || [];
     expect(orcamentosDepois.length).toBe(orcamentosAntes + 1);
     const criado = orcamentosDepois[0];
-    expect(criado.status).toBe("pre_orc_valeria"); // nunca "aprovado"/"enviado" — sempre pendente de revisão humana
+    expect(criado.status).toBe("aguardando"); // FASE 3.6O — status real do ERP, nunca um valor órfão
+    expect(criado.revisaoPendente).toBe(true); // nunca "aprovado"/"enviado" — sempre pendente de revisão humana
     expect(criado.marca).toBe("vr"); // mesma coleção/marca do fluxo PERSONALIZADO — VR MARCAS manual, nunca um terceiro destino
     expect(typeof criado.total).toBe("number");
     expect(criado.total).toBeGreaterThan(0); // preço real do motor (quote_core.ts/pricing.ts), nunca inventado — nunca exposto no texto da Valéria (ver meta_brain_prompt.ts)
+    expect(criado.num).toMatch(/^\d{6}$/); // FASE 3.6O — mesmo contador atômico/formato do humano (index.html:29697)
+    expect(criado.cliente).toBe(criado.nomeCliente); // aliases canônicos presentes
+    expect(criado.versoes).toEqual([]);
   });
 
   test("2. Cliente altera apenas a espessura — isso É uma mudança de especificação real (estado F), espessura atualizada no briefing", async () => {

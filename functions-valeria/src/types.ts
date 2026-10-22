@@ -86,9 +86,27 @@ export interface Cliente {
 export interface OrcamentoEnviado {
   id: string;
   n: number;
+  /**
+   * FASE 3.6O — contrato canônico de compatibilidade com o consumidor
+   * humano (`index.html`). Os campos internos (`n`/`nomeCliente`/
+   * `telCliente`/`emailCliente`/`leadId`) NUNCA foram removidos (outro
+   * código deste mesmo codebase ainda os lê) — estes são ADIÇÕES,
+   * sempre escritas em paralelo pelo mesmo escritor
+   * (`action_executor.ts::executeCreateQuote`), nunca uma migração/rename
+   * retroativo. `num` é o MESMO contador atômico que o humano usa
+   * (`erp_vr/erp_orc_counter`, index.html:29648-29706) — nunca um
+   * `Math.max` local — formatado igual (`String(n).padStart(6,'0')`).
+   */
+  num?: string;
   nomeCliente: string;
+  /** Alias canônico de `nomeCliente` — campo que `index.html::orcEnvAbrir`/`orcMontarHtmlOrcamento` leem de verdade. */
+  cliente?: string;
   telCliente: string;
+  /** Alias canônico de `telCliente`. */
+  tel?: string;
   emailCliente?: string;
+  /** Alias canônico de `emailCliente` — `index.html::orcEnvAbrir` lê `o.email`, nunca `o.emailCliente`. */
+  email?: string;
   descricao: string;
   itens?: QuoteItem[];
   total: number;
@@ -102,6 +120,24 @@ export interface OrcamentoEnviado {
   data: string;           // ISO-8601
   marca?: string;
   origem: "valeria";
+  /**
+   * FASE 3.6O — política de revisão: todo orçamento criado pela Valéria
+   * nasce com `revisaoPendente:true` — nenhuma ação comercial final
+   * (confirmar pagamento, etc.) pode prosseguir enquanto este campo for
+   * true. Só `orcMarcarRevisadoValeria` (Cloud Function dedicada,
+   * `functions/src/atendimentos.ts`) pode mudar para false — nunca o
+   * próprio cliente/LLM, nunca um `.set()` direto.
+   */
+  revisaoPendente?: boolean;
+  /**
+   * FASE 3.6O — histórico de revisão, MESMO conceito de `index.html`
+   * (`orc.versoes[]`, populado só em edição humana — ver
+   * `orcAvaliarRevisaoFinanceira`). Nasce vazio; a Valéria nunca escreve
+   * entradas aqui, só o wizard humano ao editar.
+   */
+  versoes?: unknown[];
+  /** Alias canônico de `leadId` — `index.html::crmUpsertLeadPorOrcamento` só reconhece `orc.crmLeadId`, nunca `orc.leadId`. */
+  crmLeadId?: string | null;
   conversationId: string;
   agentId: string;
   organizationId: string;

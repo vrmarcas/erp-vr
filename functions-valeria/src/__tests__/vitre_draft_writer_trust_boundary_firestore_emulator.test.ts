@@ -55,17 +55,39 @@ d("Fronteira de confiança do rascunho Vitre da Valéria (Fase 3.6N)", () => {
     });
   }
 
-  test("1. Produto ativo, preço correto (igual ao lido agora) — rascunho criado normalmente", async () => {
-    const { createVitreDraftIfNotExists } = require("../vitre_draft_writer");
+  test("1. Produto ativo, preço correto (igual ao lido agora) — rascunho criado normalmente, status:rascunho + revisaoPendente:true (Fase 3.6O)", async () => {
+    const { createVitreDraftIfNotExists, draftDocId } = require("../vitre_draft_writer");
     const produtoId = uniq("prod_ok");
     await seedProduto(produtoId, { precoVenda: 199.9 });
+    const conversationId = uniq("conv_ok");
     const result = await createVitreDraftIfNotExists({
-      conversationId: uniq("conv_ok"), organizationId: "org_teste", clienteNome: "[TESTE] Cliente",
+      conversationId, organizationId: "org_teste", clienteNome: "[TESTE] Cliente",
       produto: { id: produtoId, sku: `SINT_${produtoId}`, nome: "[TESTE] Produto", precoVenda: 199.9 },
       quantity: 2,
     });
     expect(result.jaProcessado).toBe(false);
     expect(result.total).toBeCloseTo(399.8, 2);
+
+    const doc = await admin.firestore().collection("vitre_orcamentos").doc(draftDocId(conversationId)).get();
+    expect(doc.data()!.status).toBe("rascunho");
+    expect(doc.data()!.revisaoPendente).toBe(true); // FASE 3.6O — nunca comunicado ao cliente até revisão humana
+  });
+
+  test("1b. clienteNome vazio — rejeitado, nunca grava rascunho sem identificação do cliente", async () => {
+    const { createVitreDraftIfNotExists, VitreDraftRejectedError } = require("../vitre_draft_writer");
+    const produtoId = uniq("prod_sem_cliente");
+    await seedProduto(produtoId, { precoVenda: 10 });
+    let erro: { reason?: string } | null = null;
+    try {
+      await createVitreDraftIfNotExists({
+        conversationId: uniq("conv_sem_cliente"), organizationId: "org_teste", clienteNome: "   ",
+        produto: { id: produtoId, sku: `SINT_${produtoId}`, nome: "[TESTE] Produto", precoVenda: 10 },
+        quantity: 1,
+      });
+    } catch (e) {
+      erro = e as { reason?: string };
+    }
+    expect(erro?.reason).toBe("CLIENT_NAME_MISSING");
   });
 
   test("2. Produto NÃO existe mais em vitre_produtos — rejeitado, nunca grava rascunho com preço inventado", async () => {
