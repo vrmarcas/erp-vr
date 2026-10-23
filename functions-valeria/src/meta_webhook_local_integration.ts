@@ -110,6 +110,8 @@ const RE_SEM_TAMPA = /sem\s+tampa/i;
 const RE_COM_TAMPA = /\bcom\s+tampa\b/i;
 const RE_MATERIAL_TEXTO = /(acr[íi]lico(?:\s+\w+)?|mdf|acm)/i;
 const RE_CHAME_DE = /\b(?:me\s+chame\s+de|pode\s+me\s+chamar\s+de|meu\s+nome\s+[ée]|sou\s+a|sou\s+o)\s+([A-ZÀ-Ü][a-zà-ü]+)/i;
+/** Fase 3.7K, seção 7 — "queria adesivo personalizado também" (cenário Fernanda) precisa virar `itensAdicionaisSolicitados`, que `custom_briefing_patch.ts` já sabe redirecionar para o booleano `adesivo` (alias, Fase 3.7F). Nunca o NLU real — só reconhece a palavra, igual às demais classes deste mock. */
+const RE_ADESIVO = /adesivo/i;
 
 interface ExtractedSignals {
   categoriaComercial: "caixa" | "trofeu" | "placa" | null;
@@ -119,13 +121,14 @@ interface ExtractedSignals {
   temTampa: boolean | null;
   materialTexto: string | null;
   clientStatedFirstName: string | null;
+  itensAdicionaisSolicitados: string[] | null;
 }
 
 /** NUNCA o NLU real — ver header do arquivo. Só reconhece um subconjunto mínimo de sinais de texto livre. */
 export function extractScriptedSignals(text: string | null): ExtractedSignals {
   const out: ExtractedSignals = {
     categoriaComercial: null, dimensoesCm: null, quantity: null, thicknessMm: null,
-    temTampa: null, materialTexto: null, clientStatedFirstName: null,
+    temTampa: null, materialTexto: null, clientStatedFirstName: null, itensAdicionaisSolicitados: null,
   };
   if (!text) return out;
 
@@ -153,12 +156,16 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
   if (materialMatch) out.materialTexto = materialMatch[1];
   const nomeMatch = text.match(RE_CHAME_DE);
   if (nomeMatch) out.clientStatedFirstName = nomeMatch[1];
+  if (RE_ADESIVO.test(text)) out.itensAdicionaisSolicitados = ["adesivo personalizado"];
 
   return out;
 }
 
 function hasAnySignal(s: ExtractedSignals): boolean {
-  return s.categoriaComercial !== null || s.dimensoesCm !== null || s.quantity !== null || s.thicknessMm !== null || s.temTampa !== null || s.materialTexto !== null || s.clientStatedFirstName !== null;
+  return (
+    s.categoriaComercial !== null || s.dimensoesCm !== null || s.quantity !== null || s.thicknessMm !== null ||
+    s.temTampa !== null || s.materialTexto !== null || s.clientStatedFirstName !== null || s.itensAdicionaisSolicitados !== null
+  );
 }
 
 function buildAtualizarQualificacaoArgs(s: ExtractedSignals): Record<string, unknown> {
@@ -167,6 +174,7 @@ function buildAtualizarQualificacaoArgs(s: ExtractedSignals): Record<string, unk
   if (s.temTampa !== null) categoryQualificationSignals.temTampa = s.temTampa;
   if (s.materialTexto) categoryQualificationSignals.materialTexto = s.materialTexto;
   if (s.thicknessMm !== null) categoryQualificationSignals.espessura = s.thicknessMm;
+  if (s.itensAdicionaisSolicitados) categoryQualificationSignals.itensAdicionaisSolicitados = s.itensAdicionaisSolicitados;
 
   return {
     categoria,
@@ -195,6 +203,7 @@ function resumoDeTexto(s: ExtractedSignals): string {
   if (s.thicknessMm) partes.push(`${s.thicknessMm}mm`);
   if (s.temTampa === false) partes.push("sem tampa");
   else if (s.temTampa === true) partes.push("com tampa");
+  if (s.itensAdicionaisSolicitados?.length) partes.push(s.itensAdicionaisSolicitados.join(", "));
   const base = partes.length ? `Anotado: ${partes.join(", ")}.` : "Certo, pode me dar mais detalhes?";
   return s.clientStatedFirstName ? `${base} Prazer, ${s.clientStatedFirstName}!` : base;
 }

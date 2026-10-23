@@ -143,3 +143,26 @@ export function assertEnvironmentForExternalEffect(operation: string): RuntimeEn
   }
   return env;
 }
+
+/**
+ * Fase 3.7K, seção 4 — guarda MAIS ESTRITA que `assertEnvironmentForExternalEffect`:
+ * exige não só "homologacao" (que também aceita `HOMOLOG_PROJECT_ID` real,
+ * `erp-vrmarcas-homolog`, um projeto GCP de verdade), mas especificamente
+ * um `projectId` `demo-*` RODANDO SOB O FIRESTORE EMULATOR — nunca nenhum
+ * projeto GCP real, mesmo de homologação. Uso exclusivo da simulação
+ * local da Central de Inteligência (`cia_local_simulation.ts`), que o
+ * pedido exige rodar "exclusivamente em ambiente de emuladores".
+ */
+export function assertStrictEmulatorEnvironment(operation: string): void {
+  const signals = resolveRawProjectIdSignals();
+  const presentes = [signals.fromAdminApp, signals.fromGcloudProjectEnv, signals.fromGoogleCloudProjectEnv, signals.fromFirebaseConfigEnv].filter(
+    (v): v is string => !!v
+  );
+  const distintos = new Set(presentes);
+  const projectId = distintos.size === 1 ? presentes[0] : null;
+  const ok = !!projectId && isDemoEmulatorProject(projectId);
+  if (!ok) {
+    logBlockedAttempt(operation, "NAO_E_AMBIENTE_DE_EMULADOR_ESTRITO");
+    throw new Error(`BLOQUEADO: operação "${operation}" exige rodar exclusivamente sob o Firestore Emulator (projectId demo-* + FIRESTORE_EMULATOR_HOST) — nunca em nenhum projeto GCP real, mesmo de homologação.`);
+  }
+}

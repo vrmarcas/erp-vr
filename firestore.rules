@@ -640,6 +640,20 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Fase 3.7K — idempotência e limite de requisições da simulação local
+    // da Central de Inteligência (ciaSimularMensagemValeria/
+    // ciaExecutarCasoRegressaoLocal, functions-valeria/src/cia_local_simulation.ts).
+    // Nunca lidas/escritas pelo client — puramente controle interno via
+    // Admin SDK, mesma fronteira das demais coleções desta seção.
+    match /valeria_cia_sim_idem/{requestId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+    match /valeria_cia_sim_ratelimit/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
     // ── Nega por padrão qualquer coleção não listada explicitamente acima ────
     // ACHADO CRÍTICO desta rodada (autodescoberto e autocorrigido): a versão
     // anterior deste catch-all fazia `allow read,write: if isAuthenticated()

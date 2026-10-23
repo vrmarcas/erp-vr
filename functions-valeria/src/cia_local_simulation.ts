@@ -1,0 +1,269 @@
+/**
+ * cia_local_simulation.ts — Fase 3.7K (2026-10-22).
+ *
+ * Expõe, como Cloud Functions LOCAIS (nunca o webhook Meta publicado,
+ * nunca um terceiro pipeline), o fluxo real já construído
+ * (`meta_webhook_local_integration.ts` → `ValeriaLlmBrain` →
+ * `executeTool` → `technical_briefing.ts` → projeção em
+ * `atendimentos`/`valeria_briefings`) — para que a Central de
+ * Inteligência consiga simular uma conversa pela INTERFACE, sem depender
+ * do Terminal (seção 3 do pedido).
+ *
+ * Duas operações:
+ *  - `ciaSimularMensagemValeria` — equivalente a "enviar mensagem do
+ *    cliente" pelo webhook Meta, mas com entrada local (nunca HTTP real,
+ *    nunca a Graph API, nunca OpenAI real — LLM roteirizado sempre).
+ *  - `ciaExecutarCasoRegressaoLocal` — roda `regression_case_runner.ts`
+ *    (o MESMO módulo que `run_regression_cases_cli.ts` usa) a partir da
+ *    Central, sem Terminal.
+ *
+ * Segurança (seção 4 do pedido, um a um):
+ *  - Firebase Auth + perfil Master — `requireMasterCaller`.
+ *  - Ambiente de emuladores verificado — `assertStrictEmulatorEnvironment`
+ *    (nunca nenhum projeto GCP real, nem o de homologação de verdade).
+ *  - Atendimento marcado como teste — `resolveOrCreateIdentity` já grava
+ *    `isTeste` a partir do ambiente (nunca aceito do cliente); reconferido
+ *    aqui depois de criado.
+ *  - Organização confiável do backend — SEMPRE `VALERIA_META_ORGANIZATION_ID`
+ *    (a mesma constante do pipeline real), nunca um valor do cliente.
+ *  - `atendimentoId` NUNCA aceito do cliente como autoridade — o cliente
+ *    só manda um `sessionId` opaco (correlação, não autorização); o
+ *    `atendimentoId` real é sempre derivado no servidor
+ *    (`atendimentoIdForMeta`) a partir de um `phoneNumberId` FIXO e
+ *    exclusivo desta simulação (`LOCAL_SIM_PHONE_NUMBER_ID`, nunca
+ *    numérico — nunca pode colidir com um `phone_number_id` real da
+ *    Meta, que é sempre numérico).
+ *  - Dados sintéticos — mesmo texto/payload size limit abaixo.
+ *  - Limite de requisições e tamanho de payload — `enforceRateLimit` +
+ *    corte de `texto` em 1000 caracteres.
+ *  - Idempotência — `acquireLocalIdem` por `requestId`.
+ *  - Registro de auditoria — `writeLocalAudit`.
+ */
+import * as functions from "firebase-functions";
+import * as admin from "firebase-admin";
+import * as crypto from "crypto";
+import { requireMasterCaller, acquireLocalIdem, enforceRateLimit, writeLocalAudit } from "./cia_local_auth";
+import { assertStrictEmulatorEnvironment } from "./environment_guard";
+import { handleMetaWebhookLocalIntegrationPost } from "./meta_webhook_local_integration";
+import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
+import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
+import {
+  executarCasoDeRegressao,
+  derivarVerificacaoDeterministicaPadrao,
+  type RegressionCase,
+  type ClassificacaoCategoria,
+} from "./regression_case_runner";
+
+/** Nunca numérico — um `phone_number_id` real da Meta é SEMPRE uma sequência de dígitos; esta constante nunca pode colidir com uma identidade de cliente real, mesmo que `from` coincida por acaso. */
+const LOCAL_SIM_PHONE_NUMBER_ID = "cia_simulacao_local_3_7k";
+
+const MAX_TEXTO_CHARS = 1000;
+const MAX_SIMULACOES_POR_MINUTO = 20;
+const MAX_EXECUCOES_REGRESSAO_POR_MINUTO = 20;
+
+/**
+ * Assinatura interna — nunca um segredo real da Meta, só o plumbing para
+ * satisfazer `verifyMetaSignature`, que `handleMetaWebhookLocalIntegrationPost`
+ * já exige independentemente de quem o chama. Define o fallback UMA vez,
+ * só se nada já estiver configurado no ambiente (nunca sobrescreve um
+ * valor real).
+ */
+const INTERNAL_SIM_SIGNING_SECRET = "cia_local_simulation_internal_fase_3_7k";
+if (!process.env.META_APP_SECRET && !process.env.META_LOCAL_INTEGRATION_TEST_SECRET) {
+  process.env.META_LOCAL_INTEGRATION_TEST_SECRET = INTERNAL_SIM_SIGNING_SECRET;
+}
+
+function signPayload(rawBody: Buffer): string {
+  const secret = process.env.META_APP_SECRET || process.env.META_LOCAL_INTEGRATION_TEST_SECRET || INTERNAL_SIM_SIGNING_SECRET;
+  return "sha256=" + crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+}
+
+function buildFakeExpressReqRes(payload: Record<string, unknown>): { req: Parameters<typeof handleMetaWebhookLocalIntegrationPost>[0]; res: Parameters<typeof handleMetaWebhookLocalIntegrationPost>[1]; result: { statusCode: number | null; body: unknown } } {
+  const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+  const req = { rawBody, body: payload, headers: { "x-hub-signature-256": signPayload(rawBody) } } as unknown as Parameters<typeof handleMetaWebhookLocalIntegrationPost>[0];
+  const result: { statusCode: number | null; body: unknown } = { statusCode: null, body: null };
+  const res = {
+    status(code: number) { result.statusCode = code; return res; },
+    send(body: unknown) { result.body = body; return res; },
+    json(body: unknown) { result.body = body; return res; },
+  } as unknown as Parameters<typeof handleMetaWebhookLocalIntegrationPost>[1];
+  return { req, res, result };
+}
+
+/**
+ * "Escolher um cenário de teste existente" (seção 5) — a UI monta a
+ * sequência de mensagens no CLIENTE (texto puro, nunca lógica de
+ * negócio) e envia uma de cada vez por este endpoint; nenhum cenário
+ * fica hardcoded no backend — manter o backend genérico evita um
+ * segundo lugar com regras de negócio.
+ */
+export const ciaSimularMensagemValeria = functions.https.onCall(async (data, context) => {
+  const caller = await requireMasterCaller(context);
+  assertStrictEmulatorEnvironment("ciaSimularMensagemValeria");
+
+  const requestId = String(data?.requestId || "").trim();
+  if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");
+  const textoBruto = String(data?.texto || "").trim();
+  if (!textoBruto) throw new functions.https.HttpsError("invalid-argument", "texto obrigatório.");
+  if (textoBruto.length > MAX_TEXTO_CHARS) {
+    throw new functions.https.HttpsError("invalid-argument", `texto excede o limite de ${MAX_TEXTO_CHARS} caracteres.`);
+  }
+  // `sessionId` é só um handle de correlação (continuar a MESMA conversa
+  // simulada em turnos seguintes) — NUNCA tratado como autoridade de
+  // atendimentoId/organizationId; o servidor sempre deriva os dois.
+  const sessionIdBruto = typeof data?.sessionId === "string" ? data.sessionId.trim() : "";
+  const sessionId = /^[a-zA-Z0-9_-]{1,80}$/.test(sessionIdBruto) ? sessionIdBruto : crypto.randomUUID();
+
+  await enforceRateLimit(caller.uid, "simular_mensagem", MAX_SIMULACOES_POR_MINUTO);
+  const novaIdem = await acquireLocalIdem("valeria_cia_sim_idem", requestId);
+  if (!novaIdem) {
+    throw new functions.https.HttpsError("already-exists", "Esta mensagem já foi processada (idempotência) — nunca enviada duas vezes.");
+  }
+
+  // Defesa extra (seção 3: "não use OpenAI real") — mesmo que alguém
+  // ligue `VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER=openai_real` no
+  // ambiente por engano (ex.: copiado de um script de piloto pago), esta
+  // simulação da Central RECUSA rodar em vez de arriscar uma chamada
+  // paga sem a confirmação explícita que os pilotos reais exigem.
+  if (process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER === "openai_real") {
+    throw new functions.https.HttpsError("failed-precondition", "Simulação da Central recusada: ambiente está configurado para OpenAI real — nunca permitido aqui.");
+  }
+
+  const from = `cia_sim_${sessionId}`;
+  const wamid = `cia_sim_wamid_${requestId}`;
+  const payload = {
+    entry: [
+      {
+        id: "cia_local_simulation",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              metadata: { phone_number_id: LOCAL_SIM_PHONE_NUMBER_ID },
+              messages: [{ id: wamid, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: textoBruto } }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const { req, res, result } = buildFakeExpressReqRes(payload);
+  await handleMetaWebhookLocalIntegrationPost(req, res);
+  if (result.statusCode !== 200) {
+    throw new functions.https.HttpsError("internal", `Falha ao processar simulação (status ${result.statusCode}).`);
+  }
+  const body = result.body as { results?: Array<{ atendimentoId: string | null; outcome: string }> };
+  const primeiro = body?.results?.[0] ?? null;
+  const atendimentoId = primeiro?.atendimentoId ?? atendimentoIdForMeta(VALERIA_META_ORGANIZATION_ID, LOCAL_SIM_PHONE_NUMBER_ID, from);
+
+  // Defesa em profundidade — nunca confia que o pipeline marcou isTeste
+  // corretamente sem reconferir aqui antes de devolver qualquer dado.
+  const atdSnap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  if (!atdSnap.exists || atdSnap.data()?.isTeste !== true) {
+    console.error(`[cia_local_simulation] atendimento resultante NÃO está marcado isTeste:true (atendimentoId=${atendimentoId}) — resposta recusada por segurança.`);
+    throw new functions.https.HttpsError("failed-precondition", "Falha de segurança: o atendimento resultante não está marcado como teste.");
+  }
+
+  // Só devolve uma "resposta da Valéria" quando ESTE turno de fato gerou
+  // uma (outcome==="sent") — nunca a última mensagem histórica de um
+  // turno anterior, que daria a falsa impressão de resposta nova quando
+  // o controle humano está ativo (outcome==="skipped_human_in_control")
+  // ou quando nenhuma regra de negócio autorizou o envio.
+  const outcomeAtual = primeiro?.outcome ?? null;
+  const ultimaValeriaSnap = outcomeAtual === "sent" ? await atdSnap.ref.collection(MENSAGENS_SUBCOL).where("actorType", "==", "valeria").orderBy("createdAt", "desc").limit(1).get() : null;
+  const respostaValeria = ultimaValeriaSnap && !ultimaValeriaSnap.empty ? ultimaValeriaSnap.docs[0].data() : null;
+
+  const briefingSnap = await admin.firestore().collection("valeria_briefings").doc(atendimentoId).get();
+
+  await writeLocalAudit("cia_simular_mensagem_valeria", caller.uid, { atendimentoId, sessionId, outcome: primeiro?.outcome ?? null });
+
+  return {
+    ok: true,
+    sessionId,
+    atendimentoId,
+    outcome: primeiro?.outcome ?? null,
+    respostaValeria: respostaValeria
+      ? { text: respostaValeria.text ?? null, model: respostaValeria.model ?? null, promptVersion: respostaValeria.promptVersion ?? null, entregaReal: respostaValeria.entregaReal ?? false }
+      : null,
+    briefing: briefingSnap.exists ? briefingSnap.data() : null,
+    modoAtendimento: atdSnap.data()?.modoAtendimento ?? null,
+  };
+});
+
+function toRegressionCaseLocal(id: string, doc: Record<string, unknown>): RegressionCase {
+  let verificacaoDeterministica = (doc.verificacaoDeterministica as RegressionCase["verificacaoDeterministica"]) ?? null;
+  const camposQuePrecisamPermanecerIntactos = (doc.camposQuePrecisamPermanecerIntactos as RegressionCase["camposQuePrecisamPermanecerIntactos"]) ?? [];
+  const categoria = (doc.classificacao as { categoria?: string } | null)?.categoria as ClassificacaoCategoria | undefined;
+  if (!verificacaoDeterministica && categoria) {
+    verificacaoDeterministica = derivarVerificacaoDeterministicaPadrao(categoria, camposQuePrecisamPermanecerIntactos, (doc.mensagemQueMotivouResposta as string | null) ?? null);
+  }
+  return {
+    id,
+    feedbackId: String(doc.feedbackId || ""),
+    origemAvaliacao: doc.origemAvaliacao as RegressionCase["origemAvaliacao"],
+    classificacao: (doc.classificacao as RegressionCase["classificacao"]) ?? { categoria: "outro", prioridade: "media", observacoes: null },
+    contextoAnterior: (doc.contextoAnterior as string | null) ?? null,
+    mensagemQueMotivouResposta: (doc.mensagemQueMotivouResposta as string | null) ?? null,
+    estadoComercialAtendimento: (doc.estadoComercialAtendimento as RegressionCase["estadoComercialAtendimento"]) ?? null,
+    respostaOriginal: (doc.respostaOriginal as string | null) ?? null,
+    respostaEsperadaOuCriteriosAceitacao: (doc.respostaEsperadaOuCriteriosAceitacao as string | null) ?? null,
+    camposQuePrecisamPermanecerIntactos,
+    acoesQueNaoDevemAcontecer: (doc.acoesQueNaoDevemAcontecer as string[]) ?? [],
+    verificacaoDeterministica,
+  };
+}
+
+/**
+ * Equivalente, pela interface, a rodar `run_regression_cases_cli.ts`
+ * para UM caso já existente — mesmo módulo (`regression_case_runner.ts`),
+ * mesma semântica de 3 camadas (nunca finge testar qualidade de
+ * linguagem), mesmo formato de persistência. Nunca altera o prompt da
+ * Valéria (seção 6 do pedido).
+ */
+export const ciaExecutarCasoRegressaoLocal = functions.https.onCall(async (data, context) => {
+  const caller = await requireMasterCaller(context);
+  assertStrictEmulatorEnvironment("ciaExecutarCasoRegressaoLocal");
+
+  const requestId = String(data?.requestId || "").trim();
+  if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");
+  const caseId = String(data?.caseId || "").trim();
+  if (!caseId) throw new functions.https.HttpsError("invalid-argument", "caseId obrigatório.");
+
+  await enforceRateLimit(caller.uid, "executar_caso_regressao", MAX_EXECUCOES_REGRESSAO_POR_MINUTO);
+  const novaIdem = await acquireLocalIdem("valeria_cia_sim_idem", requestId);
+  if (!novaIdem) {
+    throw new functions.https.HttpsError("already-exists", "Esta execução já foi processada (idempotência).");
+  }
+
+  const ref = admin.firestore().collection("valeria_regression_case").doc(caseId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new functions.https.HttpsError("not-found", "Caso de regressão não encontrado.");
+
+  let resultado;
+  let erro: string | null = null;
+  try {
+    const caso = toRegressionCaseLocal(caseId, snap.data() as Record<string, unknown>);
+    resultado = executarCasoDeRegressao(caso);
+    const historicoAnterior = ((snap.data() as Record<string, unknown>).historicoExecucoes as unknown[]) ?? [];
+    await ref.set(
+      {
+        verificacaoDeterministica: caso.verificacaoDeterministica ?? null,
+        status: resultado.statusGeral,
+        ultimoResultado: resultado,
+        motivoFalha: resultado.camadas.find((c) => c.status === "falhou")?.detalhe ?? null,
+        historicoExecucoes: [...historicoAnterior, resultado].slice(-20),
+        executadoEm: resultado.executadoEm,
+      },
+      { merge: true }
+    );
+  } catch (e) {
+    erro = (e as Error).message;
+    console.error(`[cia_local_simulation] falha ao executar caso de regressão ${caseId}:`, erro);
+  }
+
+  await writeLocalAudit("cia_executar_caso_regressao_local", caller.uid, { caseId, statusGeral: resultado?.statusGeral ?? null, erro });
+
+  if (erro) throw new functions.https.HttpsError("internal", `Falha ao executar caso de regressão: ${erro}`);
+  return { ok: true, resultado };
+});

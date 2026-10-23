@@ -5382,8 +5382,28 @@ function _authFirebaseError(code){
       <div class="atd-wrap" id="ciaWrap">
         <!-- Coluna 1: lista de conversas de homologação -->
         <div class="atd-col atd-col-list">
-          <div class="atd-list-hdr">
+          <div class="atd-list-hdr" style="flex-direction:column;align-items:stretch;gap:7px">
             <input class="kb-search" id="ciaSearch" placeholder="🔍 Buscar conversa..." oninput="ciaRenderLista()" style="width:100%">
+            <button id="ciaBtnAbrirSimulacao" onclick="ciaToggleSimulacaoPanel()" style="display:none;width:100%;padding:8px 0;border-radius:8px;border:1.5px solid var(--brand-mid);background:var(--surface);color:var(--brand-mid);font-weight:700;font-size:11.5px;cursor:pointer">🧪 Simular com Valéria (homologação)</button>
+          </div>
+          <!-- Fase 3.7K — painel de simulação local, SÓ visível em modo homologação (_HOMOLOG_MODE), SÓ Master (mesma checagem de ciaInit). -->
+          <div id="ciaSimulacaoPanel" style="display:none;padding:9px;border-bottom:1px solid var(--border);background:var(--surface)">
+            <div style="font-size:10px;font-weight:800;color:#92400E;background:#FEF3C7;border-radius:6px;padding:4px 7px;margin-bottom:7px;line-height:1.5">
+              🧪 SIMULAÇÃO — nenhuma mensagem entregue por WhatsApp · nenhuma chamada paga à OpenAI · dados sintéticos
+            </div>
+            <select id="ciaSimCenario" onchange="ciaSimAplicarCenario()" style="width:100%;margin-bottom:6px;font-size:11px">
+              <option value="">Mensagem livre…</option>
+              <option value="fernanda_1">Fernanda 1/4 — pedido inicial (caixa 3mm)</option>
+              <option value="fernanda_2">Fernanda 2/4 — corrige espessura p/ 5mm</option>
+              <option value="fernanda_3">Fernanda 3/4 — informa o nome</option>
+              <option value="fernanda_4">Fernanda 4/4 — pede adesivo</option>
+            </select>
+            <textarea id="ciaSimTexto" placeholder="Mensagem do cliente simulado…" style="width:100%;font-size:11.5px;min-height:50px;margin-bottom:6px"></textarea>
+            <div class="cia-form-actions">
+              <button class="cia-btn-avaliar" onclick="ciaSimEnviar()">Enviar mensagem simulada</button>
+              <button class="cia-btn-cancel" onclick="ciaSimNovaConversa()">🆕 Nova conversa</button>
+            </div>
+            <div id="ciaSimStatus" style="font-size:10.5px;color:var(--muted);margin-top:5px"></div>
           </div>
           <div class="atd-list-scroll" id="ciaListaBody"><div class="atd-empty">Carregando…</div></div>
         </div>
@@ -5392,8 +5412,12 @@ function _authFirebaseError(code){
         <div class="atd-col atd-col-thread">
           <div class="atd-empty" id="ciaThreadEmpty">Selecione uma conversa de homologação.</div>
           <div id="ciaThreadActive" style="display:none;flex-direction:column;height:100%">
-            <div class="atd-thread-hdr">
+            <div class="atd-thread-hdr" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
               <div id="ciaThreadNome" style="font-size:13px;font-weight:800;color:var(--text)"></div>
+              <div style="display:flex;gap:6px">
+                <button class="cia-btn-cancel" id="ciaBtnAssumir" onclick="ciaAssumirAtendimento()" style="font-size:10px;padding:4px 8px">🙋 Assumir</button>
+                <button class="cia-btn-cancel" id="ciaBtnDevolver" onclick="ciaDevolverAtendimento()" style="font-size:10px;padding:4px 8px">🤖 Devolver à IA</button>
+              </div>
             </div>
             <div class="atd-thread-msgs" id="ciaThreadMsgs"></div>
           </div>
@@ -38609,6 +38633,16 @@ var CIA_CLASSIF_CACHE = {}; // por feedbackId
 var CIA_CASES_UNSUB = null;
 var CIA_CASES_CACHE = [];
 var CIA_CLASSIF_FORM_OPEN = null; // feedbackId com o formulário de classificação aberto
+// Fase 3.7K — simulação local pela interface (seção 3/5 do pedido).
+var CIA_SIM_SESSION_ID = null; // handle de correlação opaco — o servidor é quem decide o atendimentoId real a partir dele, nunca o inverso.
+var CIA_SIM_BUSY = false;
+
+var CIA_SIM_CENARIOS = {
+  fernanda_1: 'Bom dia! Quero três caixas personalizadas de acrílico de 40x30x15 cm, com 3 mm, sem tampa.',
+  fernanda_2: 'Na verdade, pode ser 5 mm.',
+  fernanda_3: 'Pode me chamar de Fernanda.',
+  fernanda_4: 'Queria adesivo personalizado também.',
+};
 
 function ciaInit(){
   var body = document.getElementById('ciaListaBody');
@@ -38616,7 +38650,98 @@ function ciaInit(){
     if(body) body.innerHTML = '<div class="atd-empty" style="color:#B91C1C;font-weight:700">🔒 Central de Inteligência é restrita a Master — contate o administrador.</div>';
     return;
   }
+  // Fase 3.7K, seção 4 — o botão de simulação só aparece em modo
+  // homologação de verdade (_HOMOLOG_MODE, já calculado globalmente a
+  // partir de localhost/127.0.0.1 + ?emulator=1 explícito — nunca em
+  // produção). O backend (assertStrictEmulatorEnvironment) é a proteção
+  // real; isto é só para nunca mostrar o botão onde ele nunca funcionaria.
+  var btnSim = document.getElementById('ciaBtnAbrirSimulacao');
+  if(btnSim) btnSim.style.display = (typeof _HOMOLOG_MODE!=='undefined' && _HOMOLOG_MODE) ? 'block' : 'none';
   ciaAtdListenerInit();
+}
+
+function ciaToggleSimulacaoPanel(){
+  var p = document.getElementById('ciaSimulacaoPanel');
+  if(!p) return;
+  p.style.display = (p.style.display==='none') ? 'block' : 'none';
+}
+
+function ciaSimAplicarCenario(){
+  var sel = document.getElementById('ciaSimCenario');
+  var txt = document.getElementById('ciaSimTexto');
+  if(!sel || !txt) return;
+  if(sel.value && CIA_SIM_CENARIOS[sel.value]) txt.value = CIA_SIM_CENARIOS[sel.value];
+}
+
+function ciaSimNovaConversa(){
+  CIA_SIM_SESSION_ID = null;
+  var status = document.getElementById('ciaSimStatus');
+  if(status) status.textContent = 'Nova conversa — a próxima mensagem cria um atendimento fictício novo.';
+}
+
+function ciaSimEnviar(){
+  if(CIA_SIM_BUSY) return;
+  var txtEl = document.getElementById('ciaSimTexto');
+  var texto = (txtEl && txtEl.value || '').trim();
+  if(!texto){ showToast('Digite (ou escolha) uma mensagem simulada.','erro'); return; }
+  var status = document.getElementById('ciaSimStatus');
+  CIA_SIM_BUSY = true;
+  if(status) status.textContent = 'Enviando simulação…';
+  var requestId = 'cia_sim_' + Date.now() + '_' + Math.random().toString(36).slice(2,8);
+  firebase.functions().httpsCallable('ciaSimularMensagemValeria')({ requestId: requestId, sessionId: CIA_SIM_SESSION_ID, texto: texto })
+    .then(function(res){
+      var d = res.data || {};
+      CIA_SIM_SESSION_ID = d.sessionId || CIA_SIM_SESSION_ID;
+      if(txtEl) txtEl.value = '';
+      var sel = document.getElementById('ciaSimCenario'); if(sel) sel.value = '';
+      if(status){
+        if(d.outcome==='sent') status.textContent = '✅ Valéria respondeu (roteirizado, simulado).';
+        else if(d.outcome==='skipped_human_in_control') status.textContent = 'ℹ️ Atendimento está com um funcionário — Valéria não respondeu (esperado).';
+        else status.textContent = 'Processado (' + (d.outcome||'?') + ').';
+      }
+      if(d.atendimentoId) ciaSelecionar(d.atendimentoId);
+      showToast('Mensagem simulada enviada.','ok');
+    })
+    .catch(function(e){
+      console.error(e);
+      if(status) status.textContent = '';
+      showToast('Erro na simulação: '+(e&&e.message||''),'erro');
+    })
+    .finally(function(){ CIA_SIM_BUSY = false; });
+}
+
+// Fase 3.7K, seção 5 — "assumir como funcionário"/"devolver à IA" pela
+// Central, reaproveitando as MESMAS Cloud Functions que a aba
+// Atendimentos já usa (atdAssumirAtendimento/atdDevolverParaValeria) —
+// nunca uma segunda implementação de controle humano.
+function ciaAssumirAtendimento(){
+  if(!CIA_SELECTED_ID || CIA_SIM_BUSY) return;
+  CIA_SIM_BUSY = true;
+  firebase.functions().httpsCallable('atdAssumirAtendimento')({ atendimentoId: CIA_SELECTED_ID })
+    .then(function(){ showToast('Atendimento assumido.','ok'); })
+    .catch(function(e){ showToast('Erro ao assumir: '+(e&&e.message||''),'erro'); })
+    .finally(function(){ CIA_SIM_BUSY = false; });
+}
+function ciaDevolverAtendimento(){
+  if(!CIA_SELECTED_ID || CIA_SIM_BUSY) return;
+  CIA_SIM_BUSY = true;
+  firebase.functions().httpsCallable('atdDevolverParaValeria')({ atendimentoId: CIA_SELECTED_ID })
+    .then(function(){ showToast('Atendimento devolvido à Valéria.','ok'); })
+    .catch(function(e){ showToast('Erro ao devolver: '+(e&&e.message||''),'erro'); })
+    .finally(function(){ CIA_SIM_BUSY = false; });
+}
+
+function ciaExecutarCasoRegressaoLocal(caseId){
+  if(CIA_SIM_BUSY) return;
+  CIA_SIM_BUSY = true;
+  var requestId = 'cia_exec_' + Date.now() + '_' + Math.random().toString(36).slice(2,8);
+  firebase.functions().httpsCallable('ciaExecutarCasoRegressaoLocal')({ requestId: requestId, caseId: caseId })
+    .then(function(res){
+      var r = (res.data||{}).resultado || {};
+      showToast('Regressão executada: ' + (r.statusGeral||'?') + '.', r.statusGeral==='falhou' ? 'erro' : 'ok');
+    })
+    .catch(function(e){ showToast('Erro ao executar regressão: '+(e&&e.message||''),'erro'); })
+    .finally(function(){ CIA_SIM_BUSY = false; });
 }
 
 // Mesma coleção/consulta de atdListenerInit() (Atendimentos) — reaproveita
@@ -38996,6 +39121,7 @@ function ciaRenderPainel(){
         + '</div>'
         + (c.classificacao ? ('<div style="font-size:11px;margin-top:3px">'+ciaEsc((CIA_CLASSIF_CATEGORIAS.find(function(x){return x[0]===c.classificacao.categoria;})||[null,c.classificacao.categoria])[1])+'</div>') : '')
         + (c.motivoFalha ? ('<div class="cia-patchlog-row">⚠️ '+ciaEsc(c.motivoFalha)+'</div>') : '')
+        + ((typeof _HOMOLOG_MODE!=='undefined' && _HOMOLOG_MODE) ? ('<button class="cia-btn-cancel" style="margin-top:5px" onclick="ciaExecutarCasoRegressaoLocal(\''+c.id+'\')">▶️ Executar teste determinístico</button>') : '')
         + '</div>';
     }).join('');
   }

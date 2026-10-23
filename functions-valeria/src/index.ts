@@ -60,6 +60,12 @@ export { valeriaMudarEtapa, valeriaFechamento } from "./crm_etapas";
 // ── Fase E: Tools de catálogo ValerIA 2.0 (gated por feature flag + allowlist) ─
 export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_tools";
 
+// Fase 3.7K — simulação local da Valéria pela Central de Inteligência
+// (nunca o webhook Meta publicado, nunca OpenAI real); guardadas por
+// `assertStrictEmulatorEnvironment` — sempre recusam fora do Firestore
+// Emulator, mesmo que acidentalmente deployadas.
+export { ciaSimularMensagemValeria, ciaExecutarCasoRegressaoLocal } from "./cia_local_simulation";
+
 // ── Fase 2 (2026-10-21): canal direto WhatsApp Cloud API (Meta) ──────────────
 // NÃO FAZER DEPLOY sem autorização explícita — caminho ainda não validado
 // com credenciais reais da Meta (ver relatório da Fase 2). Desligado por
