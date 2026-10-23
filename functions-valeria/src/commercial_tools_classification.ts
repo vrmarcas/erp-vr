@@ -20,7 +20,7 @@
  *    processo — a única classe que exige o gateway injetável
  *    (`commercial_effects_gateway.ts`), nunca executada diretamente.
  */
-import { resolveRuntimeEnvironment, type RuntimeEnvironment } from "./environment_guard";
+import { resolveRuntimeEnvironment, isHomologInternaAutorizado, type RuntimeEnvironment } from "./environment_guard";
 
 export type ToolEffectClass = "PURE" | "READ" | "WRITE" | "EXTERNAL_EFFECT";
 
@@ -87,7 +87,22 @@ export function assertToolAllowedNow(toolName: string): ToolClassificationEntry 
   if (!entry) {
     throw new Error(`BLOQUEADO: ferramenta "${toolName}" não está no registro de classificação — nunca executada sem classificação explícita.`);
   }
-  const env = resolveRuntimeEnvironment();
+  const envBruto = resolveRuntimeEnvironment();
+  // Achado real da Etapa 5AB (2026-10-23) — mesmo achado e mesmo padrão já
+  // aplicado em `meta_identity_bridge.ts::resolveOrCreateIdentity` (Etapa
+  // 5B): "erp-vrmarcas-cia-interna" é, por desenho, "indeterminado" para
+  // `resolveRuntimeEnvironment` (que só conhece produção/
+  // "erp-vrmarcas-homolog"/`demo-*`, nunca este projeto dedicado à Central
+  // de Inteligência, criado bem depois). Sem este ajuste, TODA ferramenta
+  // WRITE/EXTERNAL_EFFECT (`atualizar_qualificacao`, `transferir_para_humano`,
+  // `saveTechnicalBriefing`...) era bloqueada SILENCIOSAMENTE (o catch em
+  // `executeTool` devolve `ok:false` sem log nenhum) nesse projeto, mesmo
+  // com Master autenticado e com `assertSimulacaoCentralAutorizada` já
+  // tendo autorizado a chamada na porta de entrada. Nunca uma aceitação
+  // genérica de "qualquer indeterminado" — só quando
+  // `isHomologInternaAutorizado()` confirma especificamente este
+  // `projectId` exato (ou seu gêmeo `demo-` sob o Firestore Emulator).
+  const env: RuntimeEnvironment = envBruto === "indeterminado" && isHomologInternaAutorizado() ? "homologacao" : envBruto;
   if (!isEffectClassAllowed(entry.effectClass, env)) {
     throw new Error(`BLOQUEADO: ferramenta "${toolName}" (${entry.effectClass}) não é permitida no ambiente "${env}".`);
   }

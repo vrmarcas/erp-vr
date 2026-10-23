@@ -94,6 +94,7 @@ import { allocateBriefingEventSeq } from "./technical_briefing_store";
 import { assertRealCallPreconditions, RECOMMENDED_MODEL } from "./local_shadow_harness";
 import { OpenAiToolCallingClient } from "./llm_provider_openai";
 import { CostGuardedLlmClient, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
+import { detectHumanHandoff } from "./handoff_detector";
 
 /**
  * Guard HISTÓRICO (Fase 3.7C) — mantido INTACTO, nunca removido, porque
@@ -264,17 +265,47 @@ function baseChatResult(request: LlmChatRequest, partial: Partial<LlmChatResult>
   };
 }
 
-/** NUNCA a OpenAI real — ver header do arquivo. */
+/**
+ * NUNCA a OpenAI real — ver header do arquivo.
+ *
+ * Achado real da Etapa 5AB (2026-10-23): esta versão original só decidia
+ * chamar `atualizar_qualificacao` — nunca `transferir_para_humano`, mesmo
+ * quando o texto do cliente pedia explicitamente um atendente humano
+ * ("quero falar com um atendente humano"). `handoff_detector.ts::detectHumanHandoff`
+ * já existia e seu próprio padrão (`CUSTOMER_REQUEST_PATTERNS`) já
+ * reconhecia essa frase corretamente — só nunca era alcançado, porque
+ * `executeTransferirParaHumano` (meta_brain_tools.ts) só roda quando ALGUÉM
+ * (LLM real ou, aqui, este mock) decide chamar essa ferramenta. A
+ * checagem abaixo tem PRIORIDADE sobre a extração de sinais de produto —
+ * mesma prioridade que `handoff_detector.ts` já documenta ("pedido
+ * explícito de humano — sempre o motivo mais forte"). Nunca decide por
+ * conta própria se o handoff é legítimo (isso continua 100% de
+ * `detectHumanHandoff`, chamado de novo dentro de `executeTransferirParaHumano`
+ * com o MESMO texto) — este mock só reporta o sinal observável, exatamente
+ * como um LLM real reportaria.
+ */
 export function buildScriptedLlmToolCallingClient(): LlmToolCallingClient {
   return {
     providerName: "scripted_local_integration_3_7d",
     async chat(request: LlmChatRequest): Promise<LlmChatResult> {
       const text = lastUserText(request.messages);
+      const handoff = text ? detectHumanHandoff({ texto: text }) : { requiresHuman: false, humanReason: null, priority: "NORMAL" as const };
       const signals = extractScriptedSignals(text);
 
       if (lastRole(request.messages) === "tool") {
         // Já emitimos a chamada de ferramenta nesta iteração — hora do texto final.
+        if (handoff.requiresHuman) {
+          return baseChatResult(request, { text: "Entendido — vou te transferir para um atendente humano agora. Só um momento." });
+        }
         return baseChatResult(request, { text: resumoDeTexto(signals) });
+      }
+
+      if (handoff.requiresHuman) {
+        return baseChatResult(request, {
+          text: null,
+          finishReason: "tool_calls",
+          toolCalls: [{ id: `scripted_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, toolName: "transferir_para_humano", arguments: { textoCliente: text ?? "" } }],
+        });
       }
 
       if (!hasAnySignal(signals)) {

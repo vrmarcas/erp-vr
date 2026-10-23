@@ -99,4 +99,38 @@ describe("assertToolAllowedNow — checagem em tempo real, nunca em cache", () =
     setProjectId(null);
     expect(() => assertToolAllowedNow("computeQualificationGaps")).not.toThrow();
   });
+
+  // Achado real da Etapa 5AB (2026-10-23) — ver nota no código: sem o
+  // ajuste `isHomologInternaAutorizado()`, estes dois casos lançavam
+  // "BLOQUEADO... não é permitida no ambiente 'indeterminado'", mesmo
+  // Master autenticado e mesmo a porta de entrada
+  // (`assertSimulacaoCentralAutorizada`) já tendo autorizado a chamada —
+  // o bloqueio era silencioso (`executeTool` só devolve `ok:false`, nunca
+  // loga), explicando por que `valeria_catalog_drafts`/`valeria_briefings`
+  // nunca eram gravados nos testes reais desta etapa.
+  test("WRITE/EXTERNAL_EFFECT no projeto real de homologação interna (erp-vrmarcas-cia-interna) → permitido, mesmo resolveRuntimeEnvironment() classificando como indeterminado", () => {
+    setProjectId("erp-vrmarcas-cia-interna");
+    expect(() => assertToolAllowedNow("atualizar_qualificacao")).not.toThrow();
+    expect(() => assertToolAllowedNow("transferir_para_humano")).not.toThrow();
+  });
+
+  test("WRITE/EXTERNAL_EFFECT no gêmeo demo- da homologação interna, só sob o Firestore Emulator → permitido", () => {
+    setProjectId("demo-erp-vrmarcas-cia-interna");
+    process.env.FIRESTORE_EMULATOR_HOST = "localhost:8080";
+    try {
+      expect(() => assertToolAllowedNow("atualizar_qualificacao")).not.toThrow();
+    } finally {
+      delete process.env.FIRESTORE_EMULATOR_HOST;
+    }
+  });
+
+  test("o gêmeo demo- da homologação interna SEM o Firestore Emulator continua bloqueado (nunca uma aceitação genérica de 'qualquer demo-*')", () => {
+    setProjectId("demo-erp-vrmarcas-cia-interna");
+    expect(() => assertToolAllowedNow("atualizar_qualificacao")).toThrow();
+  });
+
+  test("um projeto GCP realmente desconhecido (nunca erp-vrmarcas-cia-interna) continua bloqueado — nunca uma aceitação genérica de 'qualquer indeterminado'", () => {
+    setProjectId("algum-outro-projeto-gcp-desconhecido");
+    expect(() => assertToolAllowedNow("atualizar_qualificacao")).toThrow();
+  });
 });
