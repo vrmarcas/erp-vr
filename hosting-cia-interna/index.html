@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Central de Inteligência — Homologação Interna</title>
+<!--
+  Implantação Controlada, Etapa 5AG (2026-10-23) — interface EXCLUSIVA
+  da Central de Inteligência da Valéria, publicada SÓ no Hosting de
+  "erp-vrmarcas-cia-interna" (homologação interna, nunca produção).
+
+  NUNCA referencia: erp-vrmarcas (produção), o agente de atendimento
+  humano externo usado em produção, a Graph API da Meta, nenhum provedor
+  de linguagem pago real, nenhuma página administrativa do ERP, nenhum
+  dado comercial real. Chama exclusivamente as 5 Cloud Functions deste
+  projeto isolado (3 administrativas da Central + 2 de simulação da
+  Valéria) — todas já com seu próprio contrato de segurança no backend
+  (Master + isTeste + ambiente), auditado nas Etapas 5N-5AF.
+
+  O bloqueio visual abaixo (botões desabilitados até confirmar Master)
+  é só UX — a autorização REAL é sempre do backend
+  (requireMasterCaller/assertSimulacaoCentralAutorizada/isTeste), nunca
+  desta página. Mesmo que alguém edite o HTML/JS no navegador, nenhuma
+  chamada passa sem o Firebase Auth real + o perfil Master real.
+
+  firebaseConfig.apiKey é a chave Web PÚBLICA do projeto (nunca uma
+  credencial de servidor) — o mesmo valor já usado nas páginas de
+  diagnóstico local das Etapas 5P/5Y, aqui só formalizado para
+  publicação. Nenhum segredo, nenhum token, nenhuma credencial de
+  serviço aparece em nenhum lugar deste arquivo.
+-->
+<style>
+  :root { color-scheme: light; }
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px 64px; color: #1a1a1a; }
+  h1 { font-size: 1.35rem; margin-bottom: 4px; }
+  h2 { font-size: 1.05rem; }
+  h3 { font-size: 0.95rem; margin-bottom: 4px; }
+  .banner { background: #fff3cd; border: 1px solid #e0b400; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.88rem; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  label { display: block; font-size: 0.85rem; margin-top: 8px; color: #444; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; margin-top: 2px; border: 1px solid #ccc; border-radius: 4px; font-family: inherit; }
+  button { margin-top: 10px; padding: 8px 14px; border-radius: 6px; border: 1px solid #999; background: #f3f3f3; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary { background: #2563eb; color: white; border-color: #2563eb; }
+  button.secondary { background: #fff; }
+  .status-ok { color: #0a7a2a; font-weight: 600; }
+  .status-bad { color: #b00020; font-weight: 600; }
+  .status-empty { color: #666; font-style: italic; }
+  pre { background: #f7f7f7; border: 1px solid #eee; border-radius: 6px; padding: 10px; overflow-x: auto; font-size: 0.8rem; white-space: pre-wrap; word-break: break-word; min-height: 1.2em; }
+  .chat-log { max-height: 260px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; background: #fafafa; }
+  .msg { margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; max-width: 80%; }
+  .msg.customer { background: #e0ecff; margin-left: auto; text-align: right; }
+  .msg.valeria { background: #e8f5e9; }
+  .msg.system { background: #fff3cd; font-size: 0.82rem; text-align: center; max-width: 100%; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { margin-top: 0; }
+  .tabs button.active { background: #1e293b; color: white; border-color: #1e293b; }
+  .hidden { display: none; }
+  .projectTag { font-family: monospace; background: #eef; padding: 2px 6px; border-radius: 4px; }
+  footer { margin-top: 32px; font-size: 0.78rem; color: #888; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>Central de Inteligência — Valéria</h1>
+<div class="banner">
+  Projeto: <span class="projectTag">erp-vrmarcas-cia-interna</span> (homologação interna, nunca produção).
+  Toda ação aqui cria apenas dados <b>sintéticos</b> (<code>isTeste:true</code>), nunca atendimentos reais.
+  Nunca aciona WhatsApp/Meta real, o agente externo de atendimento humano ou um provedor de linguagem pago real — provedor de linguagem sempre roteirizado.
+</div>
+
+<div class="card" id="loginCard">
+  <h2>1. Login (Firebase Authentication)</h2>
+  <label>E-mail</label>
+  <input type="email" id="email" autocomplete="username" />
+  <label>Senha</label>
+  <input type="password" id="password" autocomplete="current-password" />
+  <div>
+    <button class="primary" id="btnLogin">Entrar</button>
+    <button id="btnLogout" disabled>Sair</button>
+  </div>
+  <p id="loginStatus" class="status-empty">Não autenticado.</p>
+</div>
+
+<div class="card" id="masterCard">
+  <h2>2. Perfil Master</h2>
+  <p id="masterStatus" class="status-empty">Faça login para verificar.</p>
+</div>
+
+<div id="appArea" class="hidden">
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="simulacao">Simular conversa</button>
+    <button class="tab-btn" data-tab="regressao">Regressão</button>
+    <button class="tab-btn" data-tab="feedback">Feedback &amp; classificação</button>
+  </div>
+
+  <section id="tab-simulacao" class="card">
+    <h2>3. Simulação sintética (ciaSimularMensagemValeria)</h2>
+    <p style="font-size:0.85rem;color:#666">
+      Cada envio é um clique separado. A conversa continua pelo mesmo <code>sessionId</code> (gerado uma vez abaixo).
+      Peça um produto, informe dimensões/espessura/quantidade e, se quiser, peça para falar com um atendente humano.
+    </p>
+    <label>sessionId desta conversa</label>
+    <input id="sessionId" readonly />
+    <div class="chat-log" id="chatLog"><p class="status-empty">Nenhuma mensagem ainda.</p></div>
+    <label>Mensagem da cliente sintética</label>
+    <textarea id="textoCliente" rows="2">Oi, queria um orçamento de uma placa de acrílico</textarea>
+    <button class="primary" id="btnEnviarMensagem" disabled>Enviar mensagem</button>
+    <button class="secondary" id="btnNovaConversa">Reiniciar conversa (novo sessionId)</button>
+    <p id="estadoAtendimento" class="status-empty">—</p>
+    <pre id="outMensagem"></pre>
+  </section>
+
+  <section id="tab-regressao" class="card hidden">
+    <h2>4. Regressão determinística (ciaExecutarCasoRegressaoLocal)</h2>
+    <label>caseId</label>
+    <input id="caseId" placeholder="ID de um valeria_regression_case existente" />
+    <button class="primary" id="btnRegressaoExec" disabled>Executar caso de regressão</button>
+    <pre id="outRegressaoExec"></pre>
+  </section>
+
+  <section id="tab-feedback" class="card hidden">
+    <h2>5. Feedback e classificação (ciaRegistrarFeedback / ciaClassificarFeedback / ciaGerarCasoRegressao)</h2>
+    <h3>5.1 — Registrar feedback</h3>
+    <label>atendimentoId</label>
+    <input id="atendimentoId" placeholder="atendimentoId de uma mensagem já existente" />
+    <label>mensagemId (mensagem da Valéria, dentro desse atendimento)</label>
+    <input id="mensagemId" />
+    <label>resultado</label>
+    <input id="resultado" value="adequada" />
+    <button class="primary" id="btnFeedback" disabled>Registrar feedback</button>
+    <pre id="outFeedback"></pre>
+
+    <h3>5.2 — Classificar feedback</h3>
+    <label>feedbackId (preenchido automaticamente após 5.1, ou informe manualmente)</label>
+    <input id="feedbackId" />
+    <label>categoria</label>
+    <input id="categoria" value="outro" />
+    <label>prioridade</label>
+    <input id="prioridade" value="media" />
+    <button class="primary" id="btnClassificar" disabled>Classificar feedback</button>
+    <pre id="outClassificar"></pre>
+
+    <h3>5.3 — Gerar caso de regressão a partir do feedback</h3>
+    <label>feedbackId (mesmo de cima)</label>
+    <input id="feedbackIdRegressao" />
+    <button class="primary" id="btnGerarRegressao" disabled>Gerar caso de regressão</button>
+    <pre id="outGerarRegressao"></pre>
+  </section>
+</div>
+
+<footer>Central de Inteligência — uso exclusivo Master, dados sintéticos, projeto de homologação interna.</footer>
+
+<!-- Firebase Web SDK — compat (CDN oficial gstatic), só Auth/Functions/Firestore. -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+"use strict";
+
+// Config PÚBLICA do projeto erp-vrmarcas-cia-interna — apiKey Web é
+// restrita por domínio/uso no Google Cloud, nunca uma credencial de
+// servidor. Nenhuma chave privada, nenhum Admin SDK, nenhum token fixo.
+const firebaseConfig = {
+  apiKey: "AIzaSyBO5rm1QpbJIx_Z6zJ-c_QSl2ROhuWJ_PU",
+  authDomain: "erp-vrmarcas-cia-interna.firebaseapp.com",
+  projectId: "erp-vrmarcas-cia-interna",
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const functions = firebase.app().functions("us-central1");
+const db = firebase.firestore();
+
+const el = (id) => document.getElementById(id);
+function setBusy(btn, busy) { btn.disabled = busy; }
+
+function novoSessionId() {
+  return "sess_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+}
+el("sessionId").value = novoSessionId();
+
+// ── Abas ─────────────────────────────────────────────────────────────────
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll("#appArea section").forEach((s) => s.classList.add("hidden"));
+    btn.classList.add("active");
+    el("tab-" + btn.dataset.tab).classList.remove("hidden");
+  });
+});
+
+// ── Login/Logout ─────────────────────────────────────────────────────────
+el("btnLogin").addEventListener("click", async () => {
+  el("loginStatus").textContent = "Entrando...";
+  el("loginStatus").className = "";
+  try {
+    await auth.signInWithEmailAndPassword(el("email").value.trim(), el("password").value);
+    el("password").value = ""; // nunca mantém a senha em memória além do necessário
+  } catch (e) {
+    el("loginStatus").innerHTML = '<span class="status-bad">Falha no login: ' + (e.message || e.code) + '</span>';
+  }
+});
+
+el("btnLogout").addEventListener("click", async () => { await auth.signOut(); });
+
+auth.onAuthStateChanged(async (user) => {
+  const botoesFn = [
+    el("btnEnviarMensagem"), el("btnRegressaoExec"), el("btnFeedback"), el("btnClassificar"), el("btnGerarRegressao"),
+  ];
+  if (!user) {
+    el("loginStatus").textContent = "Não autenticado.";
+    el("loginStatus").className = "status-empty";
+    el("btnLogout").disabled = true;
+    el("masterStatus").textContent = "Faça login para verificar.";
+    el("masterStatus").className = "status-empty";
+    el("appArea").classList.add("hidden");
+    botoesFn.forEach((b) => (b.disabled = true));
+    return;
+  }
+  el("loginStatus").innerHTML = '<span class="status-ok">Autenticado como ' + user.email + '</span>';
+  el("btnLogout").disabled = false;
+
+  // Dupla verificação (claim do token + documento Firestore) — a MESMA
+  // disciplina que o backend (requireMasterCaller) já aplica a cada
+  // chamada; esta checagem no cliente é só para liberar a UI, nunca a
+  // autorização real.
+  try {
+    const tokenResult = await user.getIdTokenResult();
+    const claimRole = tokenResult.claims.role || null;
+    const userDoc = await db.collection("erp_vr_usuarios").doc(user.uid).get();
+    const docFuncao = userDoc.exists ? userDoc.data().funcao : null;
+    const docAtivo = userDoc.exists ? userDoc.data().ativo : null;
+    const isMaster = claimRole === "master" && docFuncao === "master" && (docAtivo === 1 || docAtivo === true);
+    el("masterStatus").innerHTML = isMaster
+      ? '<span class="status-ok">Master confirmado — ' + user.email + '</span>'
+      : '<span class="status-bad">Não é Master — acesso às ferramentas abaixo permanece bloqueado.</span>';
+    el("masterStatus").className = "";
+    el("appArea").classList.toggle("hidden", !isMaster);
+    botoesFn.forEach((b) => (b.disabled = !isMaster));
+  } catch (e) {
+    el("masterStatus").innerHTML = '<span class="status-bad">Erro ao verificar perfil: ' + e.message + '</span>';
+    el("appArea").classList.add("hidden");
+  }
+});
+
+// ── 3. Simulação ─────────────────────────────────────────────────────────
+function logMsg(tipo, texto) {
+  const log = el("chatLog");
+  const vazio = log.querySelector(".status-empty");
+  if (vazio) vazio.remove();
+  const div = document.createElement("div");
+  div.className = "msg " + tipo;
+  div.textContent = texto;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+el("btnNovaConversa").addEventListener("click", () => {
+  el("sessionId").value = novoSessionId();
+  el("chatLog").innerHTML = '<p class="status-empty">Nenhuma mensagem ainda.</p>';
+  el("outMensagem").textContent = "";
+  el("estadoAtendimento").textContent = "—";
+  el("estadoAtendimento").className = "status-empty";
+});
+
+el("btnEnviarMensagem").addEventListener("click", async () => {
+  const btn = el("btnEnviarMensagem");
+  setBusy(btn, true);
+  const texto = el("textoCliente").value.trim();
+  if (!texto) { setBusy(btn, false); return; }
+  logMsg("customer", texto);
+  el("outMensagem").textContent = "Chamando ciaSimularMensagemValeria...";
+  try {
+    const requestId = "req_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    const call = functions.httpsCallable("ciaSimularMensagemValeria");
+    const r = await call({ requestId, texto, sessionId: el("sessionId").value });
+    el("outMensagem").textContent = JSON.stringify(r.data, null, 2);
+    if (r.data && r.data.respostaValeria && r.data.respostaValeria.text) {
+      logMsg("valeria", r.data.respostaValeria.text);
+    } else if (r.data && r.data.outcome === "skipped_human_in_control") {
+      logMsg("system", "(bloqueado — atendimento sob controle humano, sem resposta automática)");
+    } else {
+      logMsg("system", "(sem resposta nova — outcome: " + (r.data ? r.data.outcome : "?") + ")");
+    }
+    if (r.data && r.data.handoffHumanoSimulado && r.data.handoffHumanoSimulado.aplicado) {
+      logMsg("system", "Handoff humano simulado aplicado — motivo: " + r.data.handoffHumanoSimulado.motivo);
+    }
+    const modo = r.data ? r.data.modoAtendimento : null;
+    el("estadoAtendimento").textContent = modo ? "modoAtendimento: " + modo : "—";
+    el("estadoAtendimento").className = modo === "humano" ? "status-bad" : "status-ok";
+  } catch (e) {
+    el("outMensagem").textContent = "ERRO: " + e.code + " — " + e.message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+// ── 4. Regressão ─────────────────────────────────────────────────────────
+el("btnRegressaoExec").addEventListener("click", async () => {
+  const btn = el("btnRegressaoExec");
+  const caseId = el("caseId").value.trim();
+  if (!caseId) { el("outRegressaoExec").innerHTML = '<span class="status-bad">Informe um caseId.</span>'; return; }
+  setBusy(btn, true);
+  el("outRegressaoExec").textContent = "Chamando ciaExecutarCasoRegressaoLocal...";
+  try {
+    const requestId = "req_regressao_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    const call = functions.httpsCallable("ciaExecutarCasoRegressaoLocal");
+    const r = await call({ requestId, caseId });
+    el("outRegressaoExec").textContent = JSON.stringify(r.data, null, 2);
+  } catch (e) {
+    el("outRegressaoExec").textContent = "ERRO: " + e.code + " — " + e.message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+// ── 5. Feedback & classificação ──────────────────────────────────────────
+el("btnFeedback").addEventListener("click", async () => {
+  const btn = el("btnFeedback");
+  const atendimentoId = el("atendimentoId").value.trim();
+  const mensagemId = el("mensagemId").value.trim();
+  if (!atendimentoId || !mensagemId) { el("outFeedback").innerHTML = '<span class="status-bad">Informe atendimentoId e mensagemId.</span>'; return; }
+  setBusy(btn, true);
+  el("outFeedback").textContent = "Chamando ciaRegistrarFeedback...";
+  try {
+    const call = functions.httpsCallable("ciaRegistrarFeedback");
+    const r = await call({ atendimentoId, mensagemId, resultado: el("resultado").value.trim() });
+    el("outFeedback").textContent = JSON.stringify(r.data, null, 2);
+    if (r.data && r.data.feedbackId) {
+      el("feedbackId").value = r.data.feedbackId;
+      el("feedbackIdRegressao").value = r.data.feedbackId;
+    }
+  } catch (e) {
+    el("outFeedback").textContent = "ERRO: " + e.code + " — " + e.message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+el("btnClassificar").addEventListener("click", async () => {
+  const btn = el("btnClassificar");
+  const feedbackId = el("feedbackId").value.trim();
+  if (!feedbackId) { el("outClassificar").innerHTML = '<span class="status-bad">Informe um feedbackId.</span>'; return; }
+  setBusy(btn, true);
+  el("outClassificar").textContent = "Chamando ciaClassificarFeedback...";
+  try {
+    const call = functions.httpsCallable("ciaClassificarFeedback");
+    const r = await call({ feedbackId, categoria: el("categoria").value.trim(), prioridade: el("prioridade").value.trim() });
+    el("outClassificar").textContent = JSON.stringify(r.data, null, 2);
+  } catch (e) {
+    el("outClassificar").textContent = "ERRO: " + e.code + " — " + e.message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+el("btnGerarRegressao").addEventListener("click", async () => {
+  const btn = el("btnGerarRegressao");
+  const feedbackId = el("feedbackIdRegressao").value.trim();
+  if (!feedbackId) { el("outGerarRegressao").innerHTML = '<span class="status-bad">Informe um feedbackId.</span>'; return; }
+  setBusy(btn, true);
+  el("outGerarRegressao").textContent = "Chamando ciaGerarCasoRegressao...";
+  try {
+    const call = functions.httpsCallable("ciaGerarCasoRegressao");
+    const r = await call({ feedbackId });
+    el("outGerarRegressao").textContent = JSON.stringify(r.data, null, 2);
+  } catch (e) {
+    el("outGerarRegressao").textContent = "ERRO: " + e.code + " — " + e.message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+</script>
+</body>
+</html>

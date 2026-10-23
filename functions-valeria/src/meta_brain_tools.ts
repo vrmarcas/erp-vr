@@ -71,7 +71,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
-import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
+import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, ATENDIMENTOS_COL, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { prepareCustomQuote, type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
@@ -573,6 +573,37 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   applyTechnicalBriefingPatchOrdered,
 };
 
+/**
+ * Achado real das Etapas 5AF/5AG (2026-10-23): um atendimento real com
+ * `isTeste:true` produzia rascunhos (`valeria_catalog_drafts`) com
+ * `isTest:false` — `emptyCatalogDraft` era chamado aqui com `false`
+ * hardcoded, nunca derivado de nada. Mesma disciplina já estabelecida em
+ * `vitre_draft_writer.ts::deriveIsTest` (Fase E.1.2): isTest NUNCA é
+ * inferido de nome/padrão de texto, nunca aceito de um argumento do
+ * LLM/payload do cliente — só da flag explícita do atendimento REAL já
+ * persistido. Nunca reaproveita `vitre_draft_writer.ts::deriveIsTest`
+ * diretamente (aquela função é keyed por `conversationId`, correto para
+ * o pipeline V1/V2 onde `conversationId` já É o `atendimentoId` — mas
+ * incorreto aqui: no pipeline Meta, `conversationId` nunca inclui o
+ * prefixo `"meta_"` nem `organizationId`, então buscaria um documento
+ * que nunca existe e sempre devolveria `false`, mesmo para um
+ * atendimento real `isTeste:true`). Por isso recebe o `atendimentoId`
+ * REAL já resolvido pelo chamador (`identityForName`/`resolveHandoffIdentity`
+ * — a MESMA ponte de identidade, nunca uma segunda resolução paralela).
+ * Leitura best-effort, fail-closed: identidade não resolvida ou erro de
+ * leitura NUNCA fabrica `true`, sempre cai para `false`.
+ */
+async function deriveIsTestDoAtendimentoMetaReal(atendimentoId: string | null): Promise<boolean> {
+  if (!atendimentoId) return false;
+  try {
+    const snap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+    return snap.exists && snap.data()?.isTeste === true;
+  } catch (e) {
+    console.error("[meta_brain_tools] falha ao derivar isTest do atendimento real:", (e as Error).message);
+    return false;
+  }
+}
+
 export async function executeAtualizarQualificacao(
   input: AtualizarQualificacaoInput,
   context: TrustedExecutionContext,
@@ -605,7 +636,9 @@ export async function executeAtualizarQualificacao(
     }
   }
 
-  const draftAtual = (await deps.loadCatalogDraft(context.conversationId)) || emptyCatalogDraft(context.conversationId, null, false);
+  const draftAtual =
+    (await deps.loadCatalogDraft(context.conversationId)) ||
+    emptyCatalogDraft(context.conversationId, null, await deriveIsTestDoAtendimentoMetaReal(identityForName.ok ? identityForName.atendimentoId : null));
 
   const categoria = input.categoria || draftAtual.category || null;
   const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();

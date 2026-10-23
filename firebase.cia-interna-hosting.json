@@ -1,0 +1,8 @@
+{
+  "_comentario": "Implantação Controlada, Etapa 5AG (2026-10-23) — manifesto EXCLUSIVO para publicar SÓ a interface estática da Central de Inteligência (hosting-cia-interna/), só no projeto de homologação interna (erp-vrmarcas-cia-interna). NUNCA referencia o diretório raiz do ERP (que o firebase.json de produção publica como 'public: \".\"') — 'public' aqui é sempre 'hosting-cia-interna', um diretório isolado, exclusivo, sem nenhuma página administrativa de produção. Nunca declara 'functions'/'firestore' neste manifesto — só 'hosting', para que um '--only hosting' nunca tenha nem a chance de acionar outro predeploy.",
+  "hosting": {
+    "public": "hosting-cia-interna",
+    "predeploy": ["node scripts/guard_deploy_cia_interna_hosting.js"],
+    "ignore": ["**/.*", "**/*.md", "**/*.ts", "**/node_modules/**"]
+  }
+}
