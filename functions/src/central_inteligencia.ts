@@ -255,13 +255,29 @@ export const ciaGerarCasoRegressao = functions.https.onCall(async (data, context
   const briefing = briefingSnap.exists ? briefingSnap.data() : null;
   const camposQuePrecisamPermanecerIntactos: Array<{ campo: string; valorEsperado: unknown }> = [];
   if (briefing) {
+    // Fase 3.7L — achado real: `confirmedFields` usa os nomes INTERNOS do
+    // TechnicalBriefing (productId/larguraMm/alturaMm/profundidadeMm/
+    // quantity/materialId/thicknessMm — ver confirmed_field_guard.ts), mas
+    // a projeção do painel (`valeria_briefings`, lida aqui) usa nomes
+    // DIFERENTES para alguns deles (produto/quantidade/material/
+    // espessuraMm) e nunca aninha as dimensões sob `dimensions` (são
+    // campos de primeiro nível: larguraMm/alturaMm/profundidadeMm direto
+    // em `briefing`). Sem este mapa, todo caso de regressão gerado pela
+    // Central nascia com `camposQuePrecisamPermanecerIntactos:[]` —
+    // nunca testável de verdade, mascarado porque os testes anteriores
+    // sempre seedavam o painel já no formato "certo" manualmente.
+    const PAINEL_FIELD_NAME: Record<string, string> = { productId: "produto", quantity: "quantidade", materialId: "material", thicknessMm: "espessuraMm" };
+    const DIMENSAO_AXES = new Set(["larguraMm", "alturaMm", "profundidadeMm"]);
     const confirmed: string[] = Array.isArray(briefing.confirmedFields) ? briefing.confirmedFields : [];
     for (const campo of confirmed) {
-      if (campo === "larguraMm" || campo === "alturaMm" || campo === "profundidadeMm") {
-        const valor = briefing.dimensions?.[campo];
+      if (DIMENSAO_AXES.has(campo)) {
+        const valor = briefing[campo];
         if (valor != null) camposQuePrecisamPermanecerIntactos.push({ campo: `dimensions.${campo}`, valorEsperado: valor });
-      } else if (briefing[campo] != null) {
-        camposQuePrecisamPermanecerIntactos.push({ campo, valorEsperado: briefing[campo] });
+        continue;
+      }
+      const campoNoPainel = PAINEL_FIELD_NAME[campo] ?? campo;
+      if (briefing[campoNoPainel] != null) {
+        camposQuePrecisamPermanecerIntactos.push({ campo, valorEsperado: briefing[campoNoPainel] });
       }
     }
   }

@@ -21,6 +21,19 @@ functions-valeria/lib/
 # piloto (run_real_pilot_cli.ts) — nunca versionado, mesmo sendo dado sintético.
 functions-valeria/reports/
 
+# Fase 3.7L — achado real: functions-valeria/functions.yaml era um cache
+# de manifesto de triggers mantido à mão (último commit real 2026-09-20,
+# só 17 das ~26 funções hoje exportadas). firebase-tools (lib/deploy/
+# functions/runtimes/node/index.js::discoverBuild) usa esse arquivo como
+# atalho — se ele existir E tiver parse válido, pula a descoberta
+# dinâmica real por completo, tanto no emulador quanto em `firebase
+# deploy`. Nunca deve ser versionado: a descoberta dinâmica (spawna o
+# `lib/index.js` compilado e introspecciona de verdade) já roda
+# automaticamente sempre que o arquivo está ausente — reintroduzi-lo
+# reintroduziria o mesmo risco (deploy silencioso de um subconjunto
+# antigo de funções).
+functions-valeria/functions.yaml
+
 # ── Cache do Firebase CLI ─────────────────────────────────────────────────────
 # Gerado automaticamente pelo firebase CLI (não precisa versionar)
 .firebase/

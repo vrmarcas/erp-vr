@@ -3,7 +3,7 @@
     {
       "source": "functions-valeria",
       "codebase": "valeria",
-      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/guard_deploy_branch.js"],
+      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/guard_deploy_branch.js", "node scripts/guard_no_stale_functions_yaml.js"],
       "postdeploy": ["bash scripts/rebind_chatvolt_api_key.sh"],
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
     }

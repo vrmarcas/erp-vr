@@ -65,6 +65,14 @@ const firestoreFn = Object.assign(
   { FieldValue: { delete: () => FieldValueDelete } }
 );
 
+// Fase 3.7L — ver mesmo comentário em technical_briefing_store.test.ts:
+// `technical_briefing_store.ts::clearLastEligibleSimulation` agora importa
+// `FieldValue` de `"firebase-admin/firestore"` (achado real do Functions
+// Emulator não preservar `admin.firestore.FieldValue`) — o mock precisa
+// cobrir os dois caminhos com o MESMO sentinel.
+jest.mock("firebase-admin/firestore", () => ({
+  FieldValue: { delete: () => FieldValueDelete },
+}));
 jest.mock("firebase-admin", () => ({
   apps: [true],
   initializeApp: jest.fn(),

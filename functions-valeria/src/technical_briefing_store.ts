@@ -9,6 +9,19 @@
  * um serve um propósito diferente, coexistem.
  */
 import * as admin from "firebase-admin";
+// Fase 3.7L — achado real: o Functions Emulator envolve/substitui
+// `admin.firestore` (a função namespace) para redirecionar chamadas ao
+// Firestore Emulator, mas essa substituição não preserva as propriedades
+// estáticas originais (`admin.firestore.FieldValue` fica `undefined` em
+// runtime do emulador, mesmo com `admin.firestore()` funcionando
+// normalmente) — reproduzido de forma determinística via chamada HTTP
+// real a `ciaSimularMensagemValeria` (nunca via `require()` direto nem
+// via `.run()` do Jest, que nunca passam pelo wrapper do emulador).
+// `FieldValue` importado do módulo modular (`firebase-admin/firestore`)
+// é um binding separado, não afetado por essa substituição — nunca mais
+// usar `admin.firestore.FieldValue`/`admin.firestore.Timestamp`/etc.
+// neste arquivo.
+import { FieldValue } from "firebase-admin/firestore";
 import type { TechnicalBriefing } from "./technical_briefing";
 import { emptyTechnicalBriefing, computeTechnicalReadiness, computeQualificationGaps } from "./technical_briefing";
 import { isTrofeuGoJovemAlias, TROFEU_GOJOVEM_PRODUCT_ID, TROFEU_GOJOVEM_ENVELOPE } from "./trofeu_gojovem";
@@ -50,7 +63,7 @@ export async function loadLastEligibleSimulation(conversationId: string): Promis
 /** Consumida (orçamento criado) — nunca reutilizável de novo, mesmo que o fingerprint ainda bata. */
 export async function clearLastEligibleSimulation(conversationId: string): Promise<void> {
   await admin.firestore().collection(COL).doc(conversationId).set(
-    { lastEligibleSimulation: admin.firestore.FieldValue.delete(), updatedAt: Date.now() },
+    { lastEligibleSimulation: FieldValue.delete(), updatedAt: Date.now() },
     { merge: true }
   );
 }
@@ -319,6 +332,16 @@ export async function projectTechnicalBriefingToAtendimentoPainel(
       categoriaComercial: b.categoriaComercial ?? null,
       origemFluxo: extra.origemFluxo,
       camposFaltando: gaps.missingQualificationFields,
+      // Fase 3.7L — achado real: `ciaGerarCasoRegressao`
+      // (functions/src/central_inteligencia.ts) lê `confirmedFields` DESTE
+      // documento (`valeria_briefings`, o painel que a Central já exibe),
+      // nunca de `valeria_technical_briefings` (coleção separada, codebase
+      // `functions/` não a acessa) — sem este campo aqui, todo caso de
+      // regressão gerado pela Central nascia com
+      // `camposQuePrecisamPermanecerIntactos:[]` (nunca testável de
+      // verdade), mascarado porque os testes anteriores semeavam esse
+      // campo manualmente em vez de passar pela projeção real.
+      confirmedFields: b.confirmedFields,
       prontoParaCalculo: readiness.ready,
       revisaoHumanaNecessaria,
       observacoes: observacoesPartes.length ? observacoesPartes.join(" · ") : null,
@@ -329,7 +352,7 @@ export async function projectTechnicalBriefingToAtendimentoPainel(
       // (o painel está, de novo, em dia). Nunca um campo novo de preço —
       // só o status da PROJEÇÃO em si.
       syncStatus: "ok",
-      syncErro: admin.firestore.FieldValue.delete(),
+      syncErro: FieldValue.delete(),
     },
     { merge: true }
   );

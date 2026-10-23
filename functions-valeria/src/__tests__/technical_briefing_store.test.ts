@@ -4,9 +4,21 @@ import { emptyTechnicalBriefing } from "../technical_briefing";
 // ── Mock Firestore (só para os testes de saveLastEligibleSimulation/etc,
 // que dependem de admin.firestore() — mergeTechnicalBriefing acima é
 // puro e não precisa disso, mas o import precisa vir antes do jest.mock). ──
+// Fase 3.7L — achado real: o Functions Emulator não preserva propriedades
+// estáticas (`admin.firestore.FieldValue`) no wrapper que injeta para
+// redirecionar ao Firestore Emulator (reproduzido via chamada HTTP real,
+// nunca via `.run()`/require direto) — `technical_briefing_store.ts`
+// passou a importar `FieldValue` do módulo modular
+// `"firebase-admin/firestore"` (binding separado, não afetado). O mock
+// abaixo precisa cobrir OS DOIS caminhos de import com o MESMO sentinel
+// de "delete", senão este teste vê um objeto `{}` em vez de `null` (o
+// sentinel do módulo real, não mockado, nunca bate na comparação).
+const FieldValueDelete = Symbol("FieldValue.delete");
+jest.mock("firebase-admin/firestore", () => ({
+  FieldValue: { delete: () => FieldValueDelete },
+}));
 jest.mock("firebase-admin", () => {
   const _data: Record<string, Record<string, unknown>> = {};
-  const FieldValueDelete = Symbol("FieldValue.delete");
   return {
     apps: [true],
     initializeApp: jest.fn(),

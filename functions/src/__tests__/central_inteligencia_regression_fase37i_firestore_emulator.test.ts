@@ -64,11 +64,20 @@ d("Central de Inteligência — classificação + caso de regressão (Fase 3.7I)
     const valeriaMsg = admin.firestore().collection("atendimentos").doc(atendimentoId).collection("mensagens").doc();
     await valeriaMsg.set({ id: valeriaMsg.id, atendimentoId, actorType: "valeria", text: "Anotado! Vou ajustar aqui: 15x30x40cm.", createdAt: t0 + 3000, promptVersion: "v1.7.0-fase3.7f" });
 
+    // Fase 3.7L — achado real: a projeção REAL do painel
+    // (technical_briefing_store.ts) nunca aninha dimensões sob
+    // `dimensions` (são larguraMm/alturaMm/profundidadeMm de primeiro
+    // nível) e usa `espessuraMm`, não `thicknessMm` — este fixture
+    // precisa espelhar exatamente o formato real, senão mascara bugs de
+    // leitura em `ciaGerarCasoRegressao` (foi exatamente o que aconteceu
+    // até esta fase corrigir os dois lados).
     await admin.firestore().collection("valeria_briefings").doc(atendimentoId).set({
       categoriaComercial: "caixa",
-      dimensions: { larguraMm: 400, alturaMm: 300, profundidadeMm: 150 },
+      larguraMm: 400,
+      alturaMm: 300,
+      profundidadeMm: 150,
       confirmedFields: ["larguraMm", "alturaMm", "profundidadeMm"],
-      thicknessMm: 3,
+      espessuraMm: 3,
     });
     return { atendimentoId, valeriaMsgId: valeriaMsg.id };
   }

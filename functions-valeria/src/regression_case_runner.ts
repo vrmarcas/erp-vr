@@ -142,7 +142,22 @@ function executarConfirmedFieldGuard(caso: RegressionCase, v: Extract<Verificaca
   const { divergencias } = aplicarProtecaoDeCamposConfirmados(atual, v.tentativaPatch, {
     currentMessageText: caso.mensagemQueMotivouResposta,
   });
-  const camposTocados = caso.camposQuePrecisamPermanecerIntactos.map((c) => c.campo);
+  // Fase 3.7L — achado real: "campos tocados" precisa vir do que
+  // `tentativaPatch` DE FATO propõe mudar, nunca da lista inteira de
+  // `camposQuePrecisamPermanecerIntactos` do caso — um caso pode listar
+  // campos confirmados que esta verificação específica nunca tentou
+  // alterar (ex.: `productId`, que `confirmed_field_guard.ts` nem
+  // protege), e exigir rejeição deles seria um falso "falhou".
+  const campoTocadoNoPatch = new Set<string>();
+  if (v.tentativaPatch.dimensions) {
+    for (const eixo of ["larguraMm", "alturaMm", "profundidadeMm"] as const) {
+      if (v.tentativaPatch.dimensions[eixo] !== undefined) campoTocadoNoPatch.add(`dimensions.${eixo}`);
+    }
+  }
+  for (const chave of Object.keys(v.tentativaPatch)) {
+    if (chave !== "dimensions") campoTocadoNoPatch.add(chave);
+  }
+  const camposTocados = caso.camposQuePrecisamPermanecerIntactos.map((c) => c.campo).filter((c) => campoTocadoNoPatch.has(c));
   const camposRejeitadosDeFato = divergencias.map((d) => d.campo);
   const esperaRejeicao = v.esperaRejeicao ?? true;
 
@@ -233,8 +248,19 @@ export function derivarVerificacaoDeterministicaPadrao(
   mensagemQueMotivouResposta: string | null
 ): VerificacaoDeterministica | null {
   if (categoria === "alterou_dado_confirmado" && camposQuePrecisamPermanecerIntactos.length > 0) {
+    // Fase 3.7L — achado real: `confirmed_field_guard.ts` nunca protege
+    // TODO campo do briefing — só os listados abaixo (dimensões,
+    // espessura, quantidade, material, tampa, modelo/SKU, adesivo). Um
+    // caso derivado de `productId` (nome da categoria/receita, nunca
+    // mutado por esse mecanismo) sempre "falhava" por definição — não
+    // porque o guard tem um buraco de verdade, mas porque o caso testava
+    // um campo que o guard nunca teve a intenção de cobrir. Derivar só
+    // para campos genuinamente guardáveis evita um falso "falhou".
+    const CAMPOS_GUARDAVEIS = new Set(["dimensions.larguraMm", "dimensions.alturaMm", "dimensions.profundidadeMm", "thicknessMm", "quantity", "materialId", "temTampa", "tampaModelo", "modeloReferencia", "baseProductSku", "adesivo", "adesivoBranco"]);
+    const camposGuardaveis = camposQuePrecisamPermanecerIntactos.filter((c) => CAMPOS_GUARDAVEIS.has(c.campo));
+    if (camposGuardaveis.length === 0) return null; // nenhum campo testável por este mecanismo — nunca finge uma verificação.
     const tentativaPatch: Partial<TechnicalBriefing> = {};
-    for (const { campo, valorEsperado } of camposQuePrecisamPermanecerIntactos) {
+    for (const { campo, valorEsperado } of camposGuardaveis) {
       const valorAlterado = typeof valorEsperado === "number" ? valorEsperado + 1 : valorEsperado;
       if (campo.startsWith("dimensions.")) {
         tentativaPatch.dimensions = { ...(tentativaPatch.dimensions ?? { larguraMm: null, alturaMm: null, profundidadeMm: null }), [campo.slice("dimensions.".length)]: valorAlterado };

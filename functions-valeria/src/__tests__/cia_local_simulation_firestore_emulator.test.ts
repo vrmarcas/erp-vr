@@ -245,15 +245,32 @@ d("Central de Inteligência — simulação local (Fase 3.7K)", () => {
     expect(doc.data()?.status).toBe("passou");
   });
 
-  test("13. Regressão executada pela Central — resultado 'falhou' (guard NÃO protegeu o campo esperado)", async () => {
+  test("13. Regressão executada pela Central — resultado 'falhou' (a mudança esperada NÃO foi rejeitada)", async () => {
     const uid = uniq("uid_master");
     await seedUsuario(uid, "master");
-    // `camposQuePrecisamPermanecerIntactos` pede proteção de alturaMm, mas
-    // a tentativa nem toca o campo — logo "nenhum campo rejeitado" não
-    // cobre o esperado, falha de propósito (prova que o executor detecta).
-    const caseId = await seedCasoRegressao("nao_testado", { tipo: "confirmed_field_guard", tentativaPatch: {} });
-    const r = (await ciaExecutarCasoRegressaoLocal.run({ requestId: uniq("req"), caseId }, callerFor(uid, "master"))) as { resultado: { statusGeral: string } };
+    // Fase 3.7L — achado real corrigido: "campos tocados" agora vem do
+    // que `tentativaPatch` DE FATO propõe (nunca mais a lista inteira de
+    // `camposQuePrecisamPermanecerIntactos`, que pode listar campos
+    // irrelevantes a esta verificação específica — ex.: `productId`,
+    // que `confirmed_field_guard.ts` nem protege). Este caso toca
+    // `alturaMm` de propósito E a mensagem tem evidência de "altura" —
+    // o guard ACEITA a mudança corretamente (correção legítima), o que
+    // prova que a hipótese do caso ("deveria permanecer intacto") não se
+    // sustentou para esta mensagem — resultado "falhou" é o
+    // comportamento correto do EXECUTOR relatando isso, não um bug do
+    // guard.
+    const ref = admin.firestore().collection("valeria_regression_case").doc();
+    await ref.set({
+      id: ref.id, feedbackId: uniq("fb"), origemAvaliacao: { autorUid: "x", autorNome: "x", dataAvaliacao: Date.now(), resultado: "precisa_melhorar" },
+      classificacao: { categoria: "alterou_dado_confirmado", prioridade: "alta", observacoes: null },
+      contextoAnterior: null, mensagemQueMotivouResposta: "Na verdade a altura é 350cm.", estadoComercialAtendimento: null, respostaOriginal: null, respostaEsperadaOuCriteriosAceitacao: null,
+      camposQuePrecisamPermanecerIntactos: [{ campo: "dimensions.alturaMm", valorEsperado: 300, classeEvidencia: "altura" }],
+      acoesQueNaoDevemAcontecer: [], verificacaoDeterministica: { tipo: "confirmed_field_guard", tentativaPatch: { dimensions: { larguraMm: null, alturaMm: 350, profundidadeMm: null } } },
+      status: "nao_testado", ultimoResultado: null, motivoFalha: null, historicoExecucoes: [], createdAt: Date.now(), createdByUid: "x",
+    });
+    const r = (await ciaExecutarCasoRegressaoLocal.run({ requestId: uniq("req"), caseId: ref.id }, callerFor(uid, "master"))) as { resultado: { statusGeral: string; camadas: Array<{ detalhe: string }> } };
     expect(r.resultado.statusGeral).toBe("falhou");
+    expect(r.resultado.camadas[0].detalhe).toMatch(/NÃO rejeitou/);
   });
 
   test("14. Categoria sem verificação determinística — status permanece 'nao_testado', nunca um falso 'passou'", async () => {
