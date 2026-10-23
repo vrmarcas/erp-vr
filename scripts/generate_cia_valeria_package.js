@@ -137,6 +137,25 @@ function main() {
     fs.copyFileSync(path.join(SRC_DIR, f), destino);
   }
 
+  // ── Artefatos de TESTE (separados dos de publicação) ─────────────────────
+  // Copiados automaticamente — Etapa 5W: nunca mais exigir cópia manual
+  // depois de rodar o gerador. Vivem em src/__tests__/, que
+  // tsconfig.json EXCLUI do build (`exclude: ["src/__tests__"]`) — nunca
+  // fazem parte do pacote publicado, só existem para rodar a suíte
+  // localmente.
+  const TEST_FILES = ['cia_local_simulation_firestore_emulator.test.ts', 'meta_webhook_local_integration_firestore_emulator.test.ts'];
+  const outTests = path.join(OUT_SRC, '__tests__');
+  fs.mkdirSync(outTests, { recursive: true });
+  for (const tf of TEST_FILES) {
+    const origem = path.join(SRC_DIR, '__tests__', tf);
+    if (!fs.existsSync(origem)) {
+      console.error('⛔ Arquivo de teste esperado não existe: ' + tf);
+      process.exit(1);
+    }
+    fs.copyFileSync(origem, path.join(outTests, tf));
+  }
+  console.log('\n✅ ' + TEST_FILES.length + ' arquivo(s) de teste copiado(s) automaticamente para src/__tests__/ (excluídos do build).');
+
   // ── Dependências npm reais usadas pelo conjunto copiado ──────────────────
   const todoConteudo = arquivos.map((f) => readFile(f)).join('\n');
   const pacotesNpm = new Set();
@@ -172,12 +191,16 @@ export { ciaSimularMensagemValeria, ciaExecutarCasoRegressaoLocal } from "./cia_
     engines: { node: '22' },
     main: 'lib/index.js',
     scripts: { build: 'tsc', watch: 'tsc --watch', test: 'jest', lint: 'true' },
-    dependencies: { 'firebase-admin': '^12.1.0', 'firebase-functions': '^5.0.0' },
+    // Versões EXATAS (sem ^) — Etapa 5W: reprodutibilidade real exige que
+    // duas gerações, em momentos diferentes, resolvam para o MESMO
+    // conjunto de dependências. Valores travados nas versões já
+    // verificadas/testadas (mesmas do pacote cia_interna, Etapa 5F/5K).
+    dependencies: { 'firebase-admin': '12.7.0', 'firebase-functions': '5.1.1' },
     devDependencies: {
-      '@types/jest': '^29.5.14',
-      jest: '^29.7.0',
-      'ts-jest': '^29.4.15',
-      typescript: '^5.4.5',
+      '@types/jest': '29.5.14',
+      jest: '29.7.0',
+      'ts-jest': '29.4.15',
+      typescript: '5.9.3',
     },
     private: true,
   };
