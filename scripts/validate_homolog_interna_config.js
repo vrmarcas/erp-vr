@@ -49,6 +49,7 @@ if (fs.existsSync(configPath)) {
   check('tem bloco "hosting"', !!cfg.hosting);
   check('tem bloco "firestore"', !!cfg.firestore);
   check('tem bloco "functions" com codebase "valeria"', Array.isArray(cfg.functions) && cfg.functions.some((f) => f.codebase === 'valeria'));
+  check('tem bloco "functions" com codebase "default" (achado real do pré-deploy — sem isso, deploy seletivo de ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao falharia)', Array.isArray(cfg.functions) && cfg.functions.some((f) => f.codebase === 'default'));
   check('NUNCA menciona o projectId de produção ("erp-vrmarcas") em nenhum campo', !raw.includes('"erp-vrmarcas"') && !new RegExp('\\b' + PRODUCAO_PROJECT_ID + '\\.firebaseapp').test(raw));
   check('NUNCA menciona o projectId de homologação do ERP já existente ("erp-vrmarcas-homolog")', !raw.includes(HOMOLOG_ERP_PROJECT_ID));
   check('predeploy de hosting inclui guard_homolog_interna_project.js', JSON.stringify(cfg.hosting && cfg.hosting.predeploy).includes('guard_homolog_interna_project.js'));

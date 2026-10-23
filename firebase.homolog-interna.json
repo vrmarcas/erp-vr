@@ -1,5 +1,5 @@
 {
-  "_comentario": "Fase 3.7M (2026-10-23) — configuração EXPLÍCITA do futuro projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção e de qualquer outro projeto de homologação já existente neste repositório. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente (ver scripts/deploy_homolog_interna.sh, NUNCA executado nesta fase). Para testar este caminho localmente, via emulador, com um projectId demo- gêmeo, use firebase.homolog-interna.local-test.json.",
+  "_comentario": "Fase 3.7M/pré-deploy final (2026-10-23) — configuração EXPLÍCITA do futuro projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção e de qualquer outro projeto de homologação já existente neste repositório. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente (ver scripts/deploy_homolog_interna.sh, NUNCA executado nesta fase). Para testar este caminho localmente, via emulador, com um projectId demo- gêmeo, use firebase.homolog-interna.local-test.json. ACHADO REAL do pré-deploy: este arquivo precisa declarar OS DOIS codebases (default=functions/, valeria=functions-valeria/) — só a Central publica funções dos dois (ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao vivem em functions/, codebase default; ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal vivem em functions-valeria/, codebase valeria). Uma versão anterior deste arquivo só declarava 'valeria' — um deploy seletivo das 3 funções de functions/ teria falhado ('codebase default não existe' para este --config), nunca silenciosamente publicado algo indevido, mas bloqueado o deploy inteiro.",
   "hosting": {
     "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
     "public": ".",
@@ -36,6 +36,12 @@
     "indexes": "firestore.indexes.json"
   },
   "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "predeploy": ["npm --prefix functions run build", "node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    },
     {
       "source": "functions-valeria",
       "codebase": "valeria",

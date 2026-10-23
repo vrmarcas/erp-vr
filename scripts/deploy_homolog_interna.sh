@@ -49,7 +49,10 @@ firebase deploy --only functions:valeria:ciaSimularMensagemValeria,functions:val
   --project "$PROJECT_ID" --config "$CONFIG"
 
 echo "── 6. Publicar as Cloud Functions de avaliação/classificação/caso (codebase default) ─"
-firebase deploy --only functions:ciaRegistrarFeedback,functions:ciaClassificarFeedback,functions:ciaGerarCasoRegressao \
+echo "   Prefixo de codebase (functions:default:X) obrigatório aqui — o config declara"
+echo "   DOIS codebases (default + valeria); sem o prefixo o CLI não sabe qual deploy"
+echo "   procurar a função (achado real do pré-deploy, ver firebase.homolog-interna.json)."
+firebase deploy --only functions:default:ciaRegistrarFeedback,functions:default:ciaClassificarFeedback,functions:default:ciaGerarCasoRegressao \
   --project "$PROJECT_ID" --config "$CONFIG"
 
 echo "── 7. Publicar Hosting ──────────────────────────────────────────────"
