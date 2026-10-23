@@ -31,7 +31,7 @@
     ]
   },
   "firestore": {
-    "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
+    "predeploy": ["node scripts/guard_deploy_homolog_interna.js"],
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
