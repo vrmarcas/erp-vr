@@ -12,7 +12,7 @@
  * exatamente como `extractScriptedSignals`/`resumoDeTexto` já são
  * exportados e testados isoladamente.
  */
-import { buildScriptedLlmToolCallingClient } from "../meta_webhook_local_integration";
+import { buildScriptedLlmToolCallingClient, extractScriptedSignals } from "../meta_webhook_local_integration";
 import type { LlmChatRequest, LlmMessage } from "../llm_tool_calling_client";
 
 function baseRequest(messages: LlmMessage[]): LlmChatRequest {
@@ -63,5 +63,32 @@ describe("buildScriptedLlmToolCallingClient — prioridade de handoff humano", (
     const result = await client.chat(baseRequest([{ role: "user", text: "oi" }]));
     expect(result.toolCalls ?? []).toHaveLength(0);
     expect(result.text).toMatch(/Pode me contar/i);
+  });
+});
+
+describe("extractScriptedSignals — dimensões em linguagem natural (Etapa 5AC)", () => {
+  test('"Quero uma placa de 80 cm de largura por 50 cm de altura." reconhece largura e altura, sem profundidade', () => {
+    const s = extractScriptedSignals("Quero uma placa de 80 cm de largura por 50 cm de altura.");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 80, alturaCm: 50, profundidadeCm: null });
+  });
+
+  test("ordem invertida (altura antes de largura) continua reconhecendo os dois eixos", () => {
+    const s = extractScriptedSignals("50 cm de altura por 80 cm de largura");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 80, alturaCm: 50, profundidadeCm: null });
+  });
+
+  test("profundidade/comprimento em linguagem natural, quando presente, também é reconhecida", () => {
+    const s = extractScriptedSignals("80 cm de largura, 50 cm de altura e 10 cm de profundidade");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 80, alturaCm: 50, profundidadeCm: 10 });
+  });
+
+  test("só largura OU só altura (nunca as duas) não forma customDimensions — nunca inventa o eixo ausente", () => {
+    expect(extractScriptedSignals("80 cm de largura").dimensoesCm).toBeNull();
+    expect(extractScriptedSignals("50 cm de altura").dimensoesCm).toBeNull();
+  });
+
+  test("o formato literal NxNxN cm continua tendo prioridade — nunca uma regressão do caminho existente", () => {
+    const s = extractScriptedSignals("30x40x10 cm");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 30, alturaCm: 40, profundidadeCm: 10 });
   });
 });

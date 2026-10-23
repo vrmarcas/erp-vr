@@ -200,4 +200,33 @@ describe("Ambiente indeterminado durante requestQuoteReview — nunca lança par
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(Object.keys(_store).some((k) => k.startsWith("valeria_meta_homolog_simulated_effects/"))).toBe(false);
   });
+
+  /**
+   * Achado da Etapa 5AC (auditoria de segurança da exceção adicionada em
+   * commercial_tools_classification.ts na Etapa 5AB): esta camada
+   * (`getQuoteReviewGateway`/`assertEnvironmentForExternalEffect`,
+   * ambas em environment_guard.ts/commercial_effects_gateway.ts) NUNCA
+   * foi tocada por aquela correção — continua resolvendo
+   * "erp-vrmarcas-cia-interna" como "indeterminado" (só
+   * `isHomologInternaAutorizado()`, usado exclusivamente dentro de
+   * `commercial_tools_classification.ts::assertToolAllowedNow`, conhece
+   * esse projeto). Resultado: mesmo com a exceção da Etapa 5AB, nenhuma
+   * ferramenta deste projeto consegue produzir um efeito HTTP externo
+   * real (Meta Graph API, Chatvolt, ou o endpoint de produção
+   * atdSolicitarHumanoValeria) — o pedido real de handoff
+   * (`transferir_para_humano`/`requestQuoteReview`) hoje falha aqui com
+   * `ENVIRONMENT_INDETERMINATE` quando rodado contra o projeto REAL
+   * (nunca contra o Emulador, onde `demo-*` já resolve a
+   * "homologacao" independentemente). Isto é uma lacuna FUNCIONAL
+   * (reportada no relatório da Etapa 5AC), mas também uma confirmação de
+   * segurança: a exceção adicionada nunca alcançou esta camada.
+   */
+  test("'erp-vrmarcas-cia-interna' (projeto real, fora do Emulator) continua indeterminado aqui — a exceção da Etapa 5AB nunca alcançou esta camada, nenhum efeito HTTP externo é possível", async () => {
+    setProjectId("erp-vrmarcas-cia-interna");
+    const fetchSpy = (global as unknown as { fetch: jest.Mock }).fetch;
+    const result = await requestQuoteReview(INPUT);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, jaSolicitado: false, error: "ENVIRONMENT_INDETERMINATE" });
+    expect(Object.keys(_store).some((k) => k.startsWith("valeria_meta_homolog_simulated_effects/"))).toBe(false);
+  });
 });

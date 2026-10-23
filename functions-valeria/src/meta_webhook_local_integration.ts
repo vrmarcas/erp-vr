@@ -135,6 +135,20 @@ export function assertLocalIntegrationAuthorizedEnvironment(operation: string): 
 // sempre `executeTool` (meta_brain_tools.ts), nunca este módulo.
 
 const RE_DIMENSOES = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i;
+/**
+ * Achado real da Etapa 5AC (2026-10-23) — "80 cm de largura por 50 cm de
+ * altura" (linguagem natural, sem o literal "NxNxN cm") nunca batia com
+ * `RE_DIMENSOES`, deixando largura/altura sempre não reconhecidas mesmo
+ * quando o cliente as informava claramente. Três padrões independentes
+ * (cada eixo detectado separadamente, em QUALQUER ordem na frase) — só
+ * um complemento a `RE_DIMENSOES` (que continua tentada primeiro e tem
+ * prioridade, nunca removida/alterada), nunca o motor de produção
+ * (`technical_briefing.ts`/NLU real) — exclusivo deste mock roteirizado,
+ * só para permitir homologar o cenário com texto livre.
+ */
+const RE_LARGURA_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*largura/i;
+const RE_ALTURA_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*altura/i;
+const RE_PROFUNDIDADE_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*(?:profundidade|comprimento)/i;
 // Mock determinístico — NUNCA o NLU real: reconhece dígitos E os
 // numerais por extenso mais comuns em pedidos (1-10), já que mensagens
 // reais de cliente dizem "três caixas", nunca só "3 caixas".
@@ -153,7 +167,7 @@ const RE_ADESIVO = /adesivo/i;
 
 interface ExtractedSignals {
   categoriaComercial: "caixa" | "trofeu" | "placa" | null;
-  dimensoesCm: { larguraCm: number; alturaCm: number; profundidadeCm: number } | null;
+  dimensoesCm: { larguraCm: number; alturaCm: number; profundidadeCm: number | null } | null;
   quantity: number | null;
   thicknessMm: number | null;
   temTampa: boolean | null;
@@ -177,6 +191,22 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
       alturaCm: parseFloat(dims[2].replace(",", ".")),
       profundidadeCm: parseFloat(dims[3].replace(",", ".")),
     };
+  } else {
+    // Linguagem natural ("80 cm de largura por 50 cm de altura") — só
+    // tentada quando o literal "NxNxN cm" não bateu (prioridade
+    // inalterada). Largura+altura são exigidas JUNTAS (mesmo critério de
+    // `customDimensions` em meta_brain_tools.ts: as duas são obrigatórias
+    // quando o objeto é informado) — profundidade é sempre opcional.
+    const largura = text.match(RE_LARGURA_NATURAL);
+    const altura = text.match(RE_ALTURA_NATURAL);
+    if (largura && altura) {
+      const profundidade = text.match(RE_PROFUNDIDADE_NATURAL);
+      out.dimensoesCm = {
+        larguraCm: parseFloat(largura[1].replace(",", ".")),
+        alturaCm: parseFloat(altura[1].replace(",", ".")),
+        profundidadeCm: profundidade ? parseFloat(profundidade[1].replace(",", ".")) : null,
+      };
+    }
   }
   const qtd = text.match(RE_QUANTIDADE);
   if (qtd) {
@@ -237,7 +267,13 @@ function resumoDeTexto(s: ExtractedSignals): string {
   }
   const partes: string[] = [];
   if (s.quantity) partes.push(`${s.quantity}x`);
-  if (s.dimensoesCm) partes.push(`${s.dimensoesCm.larguraCm}x${s.dimensoesCm.alturaCm}x${s.dimensoesCm.profundidadeCm}cm`);
+  if (s.dimensoesCm) {
+    partes.push(
+      s.dimensoesCm.profundidadeCm !== null
+        ? `${s.dimensoesCm.larguraCm}x${s.dimensoesCm.alturaCm}x${s.dimensoesCm.profundidadeCm}cm`
+        : `${s.dimensoesCm.larguraCm}x${s.dimensoesCm.alturaCm}cm`
+    );
+  }
   if (s.thicknessMm) partes.push(`${s.thicknessMm}mm`);
   if (s.temTampa === false) partes.push("sem tampa");
   else if (s.temTampa === true) partes.push("com tampa");
