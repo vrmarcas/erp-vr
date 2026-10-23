@@ -1,6 +1,7 @@
 {
   "_comentario": "Fase 3.7M (2026-10-23) — SÓ para testar localmente, via emulador, o caminho de código 'homolog_interna' (o projeto erp-vrmarcas-cia-interna ainda NÃO existe). Usa o projectId gêmeo demo-erp-vrmarcas-cia-interna (nunca um projeto GCP real) e as DUAS Cloud Functions da Central (functions-valeria, codebase valeria) + os endpoints de avaliação/classificação/geração de caso (functions, codebase default) que a Central também usa — mesma composição de dois codebases já usada para testar a Fase 3.7K/L. Rodar com: firebase emulators:start --config firebase.homolog-interna.local-test.json --only auth,firestore,functions,hosting --project demo-erp-vrmarcas-cia-interna",
   "hosting": {
+    "predeploy": ["node scripts/guard_deploy_forbidden_local_test.js"],
     "public": ".",
     "ignore": [
       "firebase.json",
@@ -30,6 +31,7 @@
     ]
   },
   "firestore": {
+    "predeploy": ["node scripts/guard_deploy_forbidden_local_test.js"],
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
@@ -37,11 +39,13 @@
     {
       "source": "functions",
       "codebase": "default",
+      "predeploy": ["node scripts/guard_deploy_forbidden_local_test.js"],
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
     },
     {
       "source": "functions-valeria",
       "codebase": "valeria",
+      "predeploy": ["node scripts/guard_deploy_forbidden_local_test.js"],
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
     }
   ],
