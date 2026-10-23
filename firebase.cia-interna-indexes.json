@@ -1,0 +1,7 @@
+{
+  "_comentario": "Implantação Controlada, Etapa 5AA (2026-10-23) — manifesto EXCLUSIVO para publicar SÓ o índice composto que a Central de Inteligência precisa (collectionGroup 'mensagens', achado real da Etapa 5Z: ciaSimularMensagemValeria falhou em produção com FAILED_PRECONDITION por essa consulta nunca ter um índice declarado — nunca reproduzível no Firestore Emulator, que não exige índice composto por desenho). NUNCA referencia firestore.indexes.json (que tem índices de marketing_connections/marketing_daily_metrics, de outro domínio) — só firestore.indexes.cia-interna.json, criado exclusivamente para este achado. Nunca declara hosting, functions ou firestore.rules — só o bloco firestore com indexes (nunca 'rules', para garantir que um `--only firestore:indexes` nunca tenha nem a opção de tocar Rules).",
+  "firestore": {
+    "predeploy": ["node scripts/guard_deploy_cia_interna_indexes.js"],
+    "indexes": "firestore.indexes.cia-interna.json"
+  }
+}
