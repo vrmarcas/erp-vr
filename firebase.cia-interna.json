@@ -1,0 +1,11 @@
+{
+  "_comentario": "Implantação Controlada, Etapa 5H (2026-10-23) — manifesto EXCLUSIVO para o codebase `cia_interna` (functions-cia-interna/, as 3 Functions administrativas da Central: ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao). NUNCA declara `valeria`, `hosting` ou `firestore` — foi exatamente a coexistência do codebase `cia_interna` com `valeria` em firebase.homolog-interna.json que expôs um achado real na Etapa 5G: o Firebase CLI (lib/deploy/lifecycleHooks.js::getReleventConfigs, firebase-tools 15.24.0) roda o predeploy de TODOS os codebases `functions` declarados quando `--only` lista múltiplas funções do MESMO codebase (o algoritmo de 'matched' indexa por string de --only, não por codebase, e nunca marca todas como encontradas nesse caso — cai no fallback 'tratar todos os codebases como relevantes'). Um manifesto com um único codebase nunca aciona esse fallback, porque não há nenhum OUTRO codebase para o fallback incluir. NUNCA usado com o alias 'default' do Firebase CLI — todo comando passa --project explicitamente.",
+  "functions": [
+    {
+      "source": "functions-cia-interna",
+      "codebase": "cia_interna",
+      "predeploy": ["npm --prefix functions-cia-interna run build", "node scripts/guard_deploy_homolog_interna_cia_functions.js"],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local", "lib-test"]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_comentario": "Fase 3.7M/pré-deploy final (2026-10-23) — configuração EXPLÍCITA do projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente. ACHADO REAL da Etapa 5E (2026-10-23): o codebase 'default' (functions/) tem OUTRAS funções (ex. metaAds.ts) que declaram defineSecret() — o Firebase CLI analisa TODO functions/src/index.ts mesmo com --only restrito a 3 funções, e a tentativa de publicar ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao por esse caminho falhou pedindo Secret Manager, que não existe (nem deveria) no projeto novo. Corrigido na Etapa 5F: essas 3 funções agora vivem em um codebase EXCLUSIVO, 'cia_interna' (functions-cia-interna/, cópias auditadas e side-effect-free de central_inteligencia.ts/auth_helper.ts, sem o barrel de produção). O codebase 'default' foi removido deste manifesto (nunca era usado para mais nada aqui). O codebase 'valeria' (ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal) permanece como estava — sua árvore de dependências transitivas (~50 arquivos, o motor completo de conversação da Valéria) não pôde ser isolada sem duplicação extensa; continua bloqueado por guard_deploy_branch.js (exige master) até uma decisão futura.",
+  "_comentario": "Fase 3.7M/pré-deploy final (2026-10-23) — configuração EXPLÍCITA do projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente. O codebase 'default' (functions/) foi removido deste manifesto na Etapa 5F (achado real da Etapa 5E: outras funções desse codebase, ex. metaAds.ts, declaram defineSecret() e o Firebase CLI analisa TODO functions/src/index.ts mesmo com --only restrito). As 3 funções administrativas da Central (ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao) migraram para um codebase isolado, 'cia_interna' — e, na Etapa 5H, GANHARAM SEU PRÓPRIO MANIFESTO EXCLUSIVO (firebase.cia-interna.json), porque deixá-las aqui JUNTO do codebase 'valeria' expôs um segundo achado real: o Firebase CLI (lifecycleHooks.js::getReleventConfigs) roda o predeploy de TODOS os codebases 'functions' declarados no manifesto quando um --only lista MÚLTIPLAS funções do MESMO codebase (o algoritmo de 'matched' por string de --only, não por codebase, nunca marca todas como encontradas nesse caso, caindo no fallback 'rodar tudo'). Um manifesto com um único codebase 'functions' nunca aciona esse fallback. Este arquivo agora cuida só de Hosting/Firestore/codebase 'valeria' — nunca mais do codebase 'cia_interna'. O codebase 'valeria' (ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal) permanece como estava — sua árvore de dependências transitivas (~50 arquivos, o motor completo de conversação da Valéria) não pôde ser isolada sem duplicação extensa; continua sem autorização de deploy até uma decisão futura.",
   "hosting": {
     "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
     "public": ".",
@@ -37,12 +37,6 @@
     "indexes": "firestore.indexes.json"
   },
   "functions": [
-    {
-      "source": "functions-cia-interna",
-      "codebase": "cia_interna",
-      "predeploy": ["npm --prefix functions-cia-interna run build", "node scripts/guard_deploy_homolog_interna_cia_functions.js"],
-      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local", "lib-test"]
-    },
     {
       "source": "functions-valeria",
       "codebase": "valeria",

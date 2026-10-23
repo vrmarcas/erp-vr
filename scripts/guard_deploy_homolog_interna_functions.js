@@ -4,18 +4,29 @@
  * Etapa 5B (2026-10-23).
  *
  * Mesma política já aplicada a `guard_deploy_homolog_interna.js` (Rules),
- * adaptada para as 5 Cloud Functions autorizadas da Central — usado
- * APENAS nos 2 blocos "functions" de `firebase.homolog-interna.json`
- * (nunca em `firebase.json`/produção, nunca no bloco "hosting", que
- * continua exigindo master via `guard_deploy_branch.js`, intocado).
+ * adaptada para Cloud Functions — usado só no bloco `functions[valeria]`
+ * de `firebase.homolog-interna.json` (nunca em `firebase.json`/
+ * produção, nunca no bloco "hosting", que continua exigindo master via
+ * `guard_deploy_branch.js`, intocado).
+ *
+ * ATUALIZAÇÃO (Etapa 5F/5H, 2026-10-23): o codebase `default`
+ * (functions/) foi retirado deste guard e deste manifesto — as 3
+ * funções administrativas da Central (`ciaRegistrarFeedback`/
+ * `ciaClassificarFeedback`/`ciaGerarCasoRegressao`) migraram para um
+ * codebase isolado, `cia_interna` (functions-cia-interna/), protegido
+ * por `scripts/guard_deploy_homolog_interna_cia_functions.js` num
+ * manifesto PRÓPRIO (`firebase.cia-interna.json`) — nunca mais neste
+ * arquivo, nunca mais neste guard. Este arquivo agora cuida SÓ do
+ * codebase `valeria` (`ciaSimularMensagemValeria`/
+ * `ciaExecutarCasoRegressaoLocal`) — que continua sem autorização de
+ * deploy.
  *
  * Diferença chave em relação ao guard de Rules: em vez de travar o
  * `--only` num único valor fixo, exige que TODO token do `--only`
- * corresponda a `functions:<codebase>:<nomeDeFunção>` com o nome
- * pertencendo exatamente à lista autorizada DAQUELE codebase — nunca
- * `functions` nem `functions:default`/`functions:valeria` sozinhos (que
- * publicariam TODAS as funções do codebase, incluindo as que não fazem
- * parte desta autorização).
+ * corresponda a `functions:valeria:<nomeDeFunção>` com o nome
+ * pertencendo exatamente à lista autorizada — nunca `functions` nem
+ * `functions:valeria` sozinho (que publicaria TODAS as funções do
+ * codebase, incluindo as que não fazem parte desta autorização).
  *
  * Exige SIMULTANEAMENTE (fail-closed se qualquer uma não puder ser
  * comprovada):
@@ -24,11 +35,11 @@
  *      nunca "erp-vrmarcas".
  *   3. Linha de comando REAL do `firebase deploy` ancestral (via `ps`,
  *      nunca uma env var isolada): `--project`/`--config` corretos, e
- *      TODO token de `--only` é uma das 5 funções autorizadas, prefixado
- *      pelo codebase certo.
+ *      TODO token de `--only` é uma das 2 funções autorizadas do
+ *      codebase `valeria`.
  *   4. branch git atual é a branch autorizada.
- *   5. firebase.homolog-interna.json referencia os 2 codebases esperados
- *      (default=functions, valeria=functions-valeria) nos sources certos.
+ *   5. firebase.homolog-interna.json referencia o codebase `valeria`
+ *      (source functions-valeria).
  *
  * Nunca valida hash de código-fonte (são muitos arquivos, não um único
  * firestore.rules) — a garantia de "só o código revisado" vem do
@@ -47,7 +58,6 @@ const CONFIG_ESPERADO = 'firebase.homolog-interna.json';
 const BRANCH_AUTORIZADA = 'feat/meta-whatsapp-cloud-api-fase2';
 
 const FUNCOES_AUTORIZADAS = {
-  default: ['ciaRegistrarFeedback', 'ciaClassificarFeedback', 'ciaGerarCasoRegressao'],
   valeria: ['ciaSimularMensagemValeria', 'ciaExecutarCasoRegressaoLocal'],
 };
 
@@ -118,7 +128,7 @@ if (!cmdLine) {
   } else {
     let todasValidas = true;
     for (const token of onlyLista) {
-      const m = token.match(/^functions:(default|valeria):([A-Za-z0-9_]+)$/);
+      const m = token.match(/^functions:(valeria):([A-Za-z0-9_]+)$/);
       if (!m) { fail('token "' + token + '" em --only não tem o formato "functions:<codebase>:<nome>" — rejeitado.'); todasValidas = false; continue; }
       const [, codebase, nome] = m;
       if (!FUNCOES_AUTORIZADAS[codebase].includes(nome)) {
@@ -139,10 +149,9 @@ else fail('branch git atual = "' + branchReal + '", esperado "' + BRANCH_AUTORIZ
 try {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, CONFIG_ESPERADO), 'utf8'));
   const codebases = (cfg.functions || []).map((f) => [f.codebase, f.source]);
-  const temDefault = codebases.some(([cb, src]) => cb === 'default' && src === 'functions');
   const temValeria = codebases.some(([cb, src]) => cb === 'valeria' && src === 'functions-valeria');
-  if (temDefault && temValeria) ok(CONFIG_ESPERADO + ' declara os 2 codebases esperados (default=functions/, valeria=functions-valeria/)');
-  else fail(CONFIG_ESPERADO + ' não declara os 2 codebases esperados corretamente (encontrado: ' + JSON.stringify(codebases) + ')');
+  if (temValeria) ok(CONFIG_ESPERADO + ' declara o codebase "valeria" (source functions-valeria/)');
+  else fail(CONFIG_ESPERADO + ' não declara o codebase "valeria" corretamente (encontrado: ' + JSON.stringify(codebases) + ')');
 } catch (e) {
   fail('não foi possível ler/validar ' + CONFIG_ESPERADO + ' — ' + e.message);
 }
@@ -153,5 +162,5 @@ if (falhas > 0) {
   console.error('   A política de produção (scripts/guard_deploy_branch.js, firebase.json) não foi alterada.\n');
   process.exit(1);
 }
-console.log('\n✅ Todas as condições comprovadas — deploy das 5 Functions da Central autorizado para este processo.\n');
+console.log('\n✅ Todas as condições comprovadas — deploy das Functions do codebase "valeria" autorizado para este processo.\n');
 process.exit(0);

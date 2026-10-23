@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * guard_deploy_homolog_interna_cia_functions.js — Implantação Controlada,
- * Etapa 5F (2026-10-23).
+ * Etapa 5F (2026-10-23), ATUALIZADO na Etapa 5H (2026-10-23).
  *
- * Substitui guard_deploy_homolog_interna_functions.js APENAS para o novo
+ * Substitui guard_deploy_homolog_interna_functions.js APENAS para o
  * codebase `cia_interna` (functions-cia-interna/) — criado porque
  * publicar qualquer função do codebase `default` (functions/) força o
  * Firebase CLI a analisar functions/src/index.ts inteiro, inclusive
@@ -11,10 +11,25 @@
  * Secret Manager habilitada. O codebase `cia_interna` nunca importa esse
  * barrel — só as 3 funções administrativas da Central.
  *
- * Mesma política multi-fonte das Rules/Functions anteriores. Única
- * mudança de conteúdo: a lista de funções autorizadas é só as 3 do
- * codebase `cia_interna` — nunca `default` nem `valeria` (essas 2
- * continuam sob guard_deploy_branch.js, exigindo master, intocadas).
+ * SEGUNDO ACHADO REAL (Etapa 5G, 2026-10-23): mesmo isolado em seu
+ * próprio codebase, publicar `cia_interna` enquanto `firebase.homolog-interna.json`
+ * também declarava o codebase `valeria` fazia o Firebase CLI rodar o
+ * predeploy de `valeria` TAMBÉM — não por acaso, é um comportamento real
+ * de `lifecycleHooks.js::getReleventConfigs` (lib/deploy/lifecycleHooks.js,
+ * firebase-tools 15.24.0): quando `--only` lista MÚLTIPLAS funções do
+ * MESMO codebase, o algoritmo de "matched" (indexado pela string de
+ * --only, não pelo codebase) nunca marca todas como encontradas, e cai
+ * no fallback "tratar todos os codebases como relevantes". Corrigido na
+ * Etapa 5H dando ao codebase `cia_interna` um manifesto PRÓPRIO,
+ * `firebase.cia-interna.json`, que nunca declara `valeria`/hosting/
+ * firestore — sem outro codebase para o fallback "vazar" para, o bug do
+ * CLI nunca é acionado.
+ *
+ * Mesma política multi-fonte das Rules/Functions anteriores. A lista de
+ * funções autorizadas é só as 3 do codebase `cia_interna` — nunca
+ * `default` (retirado, Etapa 5F) nem `valeria` (continua sob
+ * guard_deploy_homolog_interna_functions.js, em firebase.homolog-interna.json,
+ * sem autorização de deploy).
  */
 'use strict';
 const { execSync } = require('child_process');
@@ -24,7 +39,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const PROJECT_ID_HOMOLOG_INTERNA = 'erp-vrmarcas-cia-interna';
 const PROJECT_ID_PRODUCAO = 'erp-vrmarcas';
-const CONFIG_ESPERADO = 'firebase.homolog-interna.json';
+const CONFIG_ESPERADO = 'firebase.cia-interna.json';
 const BRANCH_AUTORIZADA = 'feat/meta-whatsapp-cloud-api-fase2';
 const CODEBASE_ESPERADO = 'cia_interna';
 const FUNCOES_AUTORIZADAS = ['ciaRegistrarFeedback', 'ciaClassificarFeedback', 'ciaGerarCasoRegressao'];
@@ -117,6 +132,16 @@ try {
   const entry = (cfg.functions || []).find((f) => f.codebase === CODEBASE_ESPERADO);
   if (entry && entry.source === 'functions-cia-interna') ok(CONFIG_ESPERADO + ' declara o codebase "' + CODEBASE_ESPERADO + '" com source "functions-cia-interna"');
   else fail(CONFIG_ESPERADO + ' não declara o codebase "' + CODEBASE_ESPERADO + '" corretamente (encontrado: ' + JSON.stringify(entry) + ')');
+
+  // Defesa em profundidade contra o achado da Etapa 5G: este manifesto
+  // nunca pode misturar outro codebase/target — é exatamente essa
+  // ausência que impede o fallback "rodar predeploy de tudo" do
+  // Firebase CLI (lifecycleHooks.js::getReleventConfigs) de vazar para
+  // `valeria`/hosting/firestore.
+  const outrosCodebases = (cfg.functions || []).filter((f) => f.codebase !== CODEBASE_ESPERADO);
+  const temOutrosTargets = !!(cfg.hosting || cfg.firestore);
+  if (outrosCodebases.length === 0 && !temOutrosTargets) ok(CONFIG_ESPERADO + ' não mistura nenhum outro codebase/target — manifesto exclusivo confirmado');
+  else fail(CONFIG_ESPERADO + ' mistura outro codebase/target (codebases extras: ' + JSON.stringify(outrosCodebases.map((f) => f.codebase)) + ', hosting/firestore presentes: ' + temOutrosTargets + ') — isso reabriria o achado da Etapa 5G.');
 } catch (e) {
   fail('não foi possível ler/validar ' + CONFIG_ESPERADO + ' — ' + e.message);
 }
