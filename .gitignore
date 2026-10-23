@@ -17,6 +17,13 @@ functions-valeria/lib/
 functions-cia-interna/lib/
 functions-cia-interna/lib-test/
 
+# functions-cia-valeria-gerado/ — diretório de BUILD inteiro, nunca
+# versionado (Etapa 5V, 2026-10-23): gerado deterministicamente por
+# scripts/generate_cia_valeria_package.js a partir de
+# functions-valeria/src (única fonte de verdade) — regenere com
+# `node scripts/generate_cia_valeria_package.js && cd functions-cia-valeria-gerado && npm install`.
+functions-cia-valeria-gerado/
+
 # ── Relatórios de conversa (Fase 3.6G) ───────────────────────────────────────
 # Reproduzíveis via: npm run report:conversations (gera JSON + HTML a partir
 # dos cenários em meta_brain_real_test_scenarios.ts/meta_brain_pilot_scenarios.ts).

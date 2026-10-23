@@ -1,0 +1,16 @@
+{
+  "_comentario": "Implantação Controlada, Etapa 5V (2026-10-23) — manifesto EXCLUSIVO para o codebase `cia_valeria` (functions-cia-valeria-gerado/, as 2 Functions de simulação/regressão da Valéria: ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal). NUNCA declara outro codebase, `hosting` ou `firestore` — mesmo racional já comprovado em firebase.cia-interna.json (Etapa 5H): um manifesto com um único codebase nunca aciona o fallback do Firebase CLI que roda predeploy de codebases não solicitados. O source `functions-cia-valeria-gerado/` é um diretório de BUILD, nunca versionado, regenerado deterministicamente por scripts/generate_cia_valeria_package.js a partir de functions-valeria/src (única fonte de verdade) — o predeploy SEMPRE regenera o pacote antes de publicar, nunca confia num diretório manualmente editado ou desatualizado.",
+  "functions": [
+    {
+      "source": "functions-cia-valeria-gerado",
+      "codebase": "cia_valeria",
+      "predeploy": [
+        "node scripts/generate_cia_valeria_package.js",
+        "npm --prefix functions-cia-valeria-gerado install",
+        "npm --prefix functions-cia-valeria-gerado run build",
+        "node scripts/guard_deploy_cia_valeria.js"
+      ],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local", "lib-test"]
+    }
+  ]
+}
