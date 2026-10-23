@@ -59,6 +59,18 @@ import {
   type ClassificacaoCategoria,
 } from "./regression_case_runner";
 
+/**
+ * Implantação Controlada, Etapa 5B (2026-10-23) — mesmo racional de
+ * `functions/src/central_inteligencia.ts::CENTRAL_RUN_OPTS`: só Master
+ * usa a Central, manualmente, em homologação — `maxInstances` baixo
+ * limita custo/escala de verdade. `ciaSimularMensagemValeria` roda o
+ * pipeline completo (identidade → briefing → LLM roteirizado), por isso
+ * um timeout maior que o default; `ciaExecutarCasoRegressaoLocal` é
+ * puramente determinístico em memória, mantém o default de 60s.
+ */
+const CENTRAL_SIMULACAO_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 120, memory: "256MB" });
+const CENTRAL_REGRESSAO_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 60, memory: "256MB" });
+
 /** Nunca numérico — um `phone_number_id` real da Meta é SEMPRE uma sequência de dígitos; esta constante nunca pode colidir com uma identidade de cliente real, mesmo que `from` coincida por acaso. */
 const LOCAL_SIM_PHONE_NUMBER_ID = "cia_simulacao_local_3_7k";
 
@@ -102,7 +114,7 @@ function buildFakeExpressReqRes(payload: Record<string, unknown>): { req: Parame
  * fica hardcoded no backend — manter o backend genérico evita um
  * segundo lugar com regras de negócio.
  */
-export const ciaSimularMensagemValeria = functions.https.onCall(async (data, context) => {
+export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await requireMasterCaller(context);
   assertSimulacaoCentralAutorizada("ciaSimularMensagemValeria");
 
@@ -226,7 +238,7 @@ function toRegressionCaseLocal(id: string, doc: Record<string, unknown>): Regres
  * linguagem), mesmo formato de persistência. Nunca altera o prompt da
  * Valéria (seção 6 do pedido).
  */
-export const ciaExecutarCasoRegressaoLocal = functions.https.onCall(async (data, context) => {
+export const ciaExecutarCasoRegressaoLocal = CENTRAL_REGRESSAO_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await requireMasterCaller(context);
   assertSimulacaoCentralAutorizada("ciaExecutarCasoRegressaoLocal");
 

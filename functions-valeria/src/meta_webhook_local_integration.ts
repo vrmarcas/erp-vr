@@ -34,8 +34,26 @@
  * publicado nunca as define, comportamento idêntico ao de antes desta
  * fase) que este módulo preenche com as implementações REAIS.
  *
- * FAIL-CLOSED FORA DO EMULATOR: `assertLocalIntegrationEmulatorOnly()`
- * no topo do único ponto de entrada HTTP.
+ * FAIL-CLOSED: `assertLocalIntegrationAuthorizedEnvironment()` no topo
+ * do único ponto de entrada HTTP (Implantação Controlada, Etapa 5B,
+ * 2026-10-23) — ACHADO REAL da Etapa 5A: `assertLocalIntegrationEmulatorOnly()`
+ * (mantida abaixo, intacta, com seu teste próprio) exigia SEMPRE
+ * `FIRESTORE_EMULATOR_HOST`, mesmo quando o CHAMADOR (`ciaSimularMensagemValeria`,
+ * em `cia_local_simulation.ts`) já tinha passado por
+ * `assertSimulacaoCentralAutorizada` (que autoriza tanto o emulador local
+ * QUANTO o projeto de homologação interna real, `erp-vrmarcas-cia-interna`)
+ * — ou seja, esta função interna era MAIS restritiva que a guarda externa
+ * que já a protege, e bloquearia a simulação publicada no projeto real
+ * mesmo com Master autenticado e ambiente corretamente autorizado.
+ * `assertLocalIntegrationAuthorizedEnvironment()` delega para a MESMA
+ * `assertSimulacaoCentralAutorizada` (`environment_guard.ts`) — nunca uma
+ * terceira guarda nova, nunca mais permissiva que a já auditada/testada
+ * (71+ cenários no Emulator) — só alinha as duas camadas. Continua
+ * bloqueando: qualquer projeto GCP que não seja o emulador `demo-*` nem
+ * exatamente `erp-vrmarcas-cia-interna`; nunca autoriza OpenAI real
+ * (checagem separada em `cia_local_simulation.ts`), nunca a Graph API
+ * (este arquivo nunca a chama, ver "ENVIO EXTERNO" abaixo), nunca
+ * `meta_webhook.ts` (arquivo totalmente separado, intocado).
  *
  * CLIENTE LLM ROTEIRIZADO (seção 3 do pedido): `ScriptedLlmToolCallingClient`
  * implementa `LlmToolCallingClient` (a MESMA interface que um provedor
@@ -53,6 +71,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 type FnRequest = functions.https.Request;
 
+import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { verifyMetaSignature } from "./meta_signature";
 import { parseMetaWebhookPayload } from "./meta_event_parser";
 import { reserveInboundEvent, releaseInboundEventReservation } from "./meta_idempotency";
@@ -77,10 +96,14 @@ import { OpenAiToolCallingClient } from "./llm_provider_openai";
 import { CostGuardedLlmClient, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 
 /**
- * Nunca remove/contorna — este é o ÚNICO guard de segurança deste
- * arquivo e precisa rodar ANTES de qualquer leitura/escrita. Mesma
- * checagem (`FIRESTORE_EMULATOR_HOST`) já usada por
- * `local_real_test_harness_tools.ts`.
+ * Guard HISTÓRICO (Fase 3.7C) — mantido INTACTO, nunca removido, porque
+ * `meta_webhook_local_integration_firestore_emulator.test.ts` prova
+ * explicitamente este comportamento EXATO (lança sem
+ * FIRESTORE_EMULATOR_HOST, independente de qualquer projectId). Não é
+ * mais o guard usado no ponto de entrada HTTP (ver
+ * `assertLocalIntegrationAuthorizedEnvironment` abaixo) — continua
+ * exportado só para esse teste e para qualquer script local que queira
+ * uma checagem estritamente emulador-only.
  */
 export function assertLocalIntegrationEmulatorOnly(): void {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
@@ -88,6 +111,20 @@ export function assertLocalIntegrationEmulatorOnly(): void {
       "[meta_webhook_local_integration] RECUSADO — este adaptador só roda contra o Firestore Emulator (FIRESTORE_EMULATOR_HOST ausente). Nunca em produção real."
     );
   }
+}
+
+/**
+ * Guard REAL do ponto de entrada HTTP (Etapa 5B, 2026-10-23) — substitui
+ * `assertLocalIntegrationEmulatorOnly()` nesse único call site. Delega
+ * para `assertSimulacaoCentralAutorizada` (`environment_guard.ts`), a
+ * MESMA guarda que `ciaSimularMensagemValeria`/`ciaExecutarCasoRegressaoLocal`
+ * já exigem antes de chegar aqui — autoriza só o Firestore Emulator
+ * (`demo-*` + `FIRESTORE_EMULATOR_HOST`) OU o projeto de homologação
+ * interna exato (`erp-vrmarcas-cia-interna`/seu gêmeo `demo-`). Nunca uma
+ * terceira guarda nova, nunca produção, nunca "qualquer projeto não-prod".
+ */
+export function assertLocalIntegrationAuthorizedEnvironment(operation: string): void {
+  assertSimulacaoCentralAutorizada(operation);
 }
 
 // ── Cliente LLM roteirizado (seção 3 do pedido) ─────────────────────────────
@@ -482,7 +519,7 @@ async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhoo
 }
 
 export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse): Promise<void> {
-  assertLocalIntegrationEmulatorOnly();
+  assertLocalIntegrationAuthorizedEnvironment("handleMetaWebhookLocalIntegrationPost");
 
   const appSecret = process.env.META_APP_SECRET || process.env.META_LOCAL_INTEGRATION_TEST_SECRET || "";
   const signatureOk = verifyMetaSignature(req.rawBody, req.headers["x-hub-signature-256"], appSecret);

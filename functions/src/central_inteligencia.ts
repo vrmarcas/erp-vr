@@ -41,6 +41,18 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { getCallerVerificado, requireRole, writeAudit } from "./auth_helper";
 
+/**
+ * Implantação Controlada, Etapa 5B (2026-10-23) — limite conservador de
+ * instâncias para as 3 Functions deste arquivo que fazem parte da
+ * publicação autorizada da Central (ciaRegistrarFeedback/
+ * ciaClassificarFeedback/ciaGerarCasoRegressao). Só Master usa a
+ * Central, manualmente, em homologação — nunca precisa de escala real;
+ * `maxInstances` baixo é um limite de CUSTO/escala de verdade (ao
+ * contrário de alertas de orçamento, que são só notificação), nunca
+ * aplicado a nenhuma outra função deste codebase (produção).
+ */
+const CENTRAL_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 60, memory: "256MB" });
+
 const COL_FEEDBACK = "valeria_feedback";
 const COL_ATD = "atendimentos";
 const SUB_MSG = "mensagens";
@@ -78,7 +90,7 @@ async function nomeStaff(uid: string): Promise<string> {
  * disciplina de `atdAssumirAtendimento` (carrega o doc real, nunca confia
  * cegamente no payload).
  */
-export const ciaRegistrarFeedback = functions.https.onCall(async (data, context) => {
+export const ciaRegistrarFeedback = CENTRAL_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, [], "avaliar respostas da Valéria na Central de Inteligência");
 
@@ -152,7 +164,7 @@ export const ciaRegistrarFeedback = functions.https.onCall(async (data, context)
  * ("classificação simples, EDITÁVEL pelo avaliador autorizado"). Nunca
  * marca nada como "resolvido" — esse conceito não existe neste contrato.
  */
-export const ciaClassificarFeedback = functions.https.onCall(async (data, context) => {
+export const ciaClassificarFeedback = CENTRAL_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, [], "classificar avaliações da Central de Inteligência");
 
@@ -210,7 +222,7 @@ export const ciaClassificarFeedback = functions.https.onCall(async (data, contex
  * separadas). Esta função só monta e PERSISTE o caso; o status fica
  * "nao_testado" até o executor local rodar.
  */
-export const ciaGerarCasoRegressao = functions.https.onCall(async (data, context) => {
+export const ciaGerarCasoRegressao = CENTRAL_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, [], "gerar casos de regressão na Central de Inteligência");
 

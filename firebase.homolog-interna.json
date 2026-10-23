@@ -39,13 +39,13 @@
     {
       "source": "functions",
       "codebase": "default",
-      "predeploy": ["npm --prefix functions run build", "node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
+      "predeploy": ["npm --prefix functions run build", "node scripts/guard_deploy_homolog_interna_functions.js"],
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
     },
     {
       "source": "functions-valeria",
       "codebase": "valeria",
-      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/guard_deploy_branch.js", "node scripts/guard_no_stale_functions_yaml.js", "node scripts/guard_homolog_interna_project.js"],
+      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/guard_no_stale_functions_yaml.js", "node scripts/guard_deploy_homolog_interna_functions.js"],
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
     }
   ]

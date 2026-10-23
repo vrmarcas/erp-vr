@@ -13,6 +13,13 @@ jest.mock("firebase-admin", () => ({
 }));
 jest.mock("../environment_guard", () => ({
   resolveRuntimeEnvironment: jest.fn(),
+  // Etapa 5B (2026-10-23): resolveOrCreateIdentity agora também consulta
+  // isHomologInternaAutorizado() quando o ambiente é "indeterminado" —
+  // default false preserva EXATAMENTE o comportamento fail-closed que
+  // esta suíte já cobria (nenhum teste aqui exercita o projeto de
+  // homologação interna; isso é coberto por
+  // scripts/test_homolog_interna_simulacao_sem_dependencia_emulador.js).
+  isHomologInternaAutorizado: jest.fn(() => false),
 }));
 jest.mock("../kv_store", () => ({
   fsRead: jest.fn(),

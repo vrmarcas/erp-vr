@@ -70,7 +70,7 @@
  */
 import * as admin from "firebase-admin";
 import type { TrustedExecutionContext } from "./meta_brain_execution_context";
-import { resolveRuntimeEnvironment } from "./environment_guard";
+import { resolveRuntimeEnvironment, isHomologInternaAutorizado } from "./environment_guard";
 import { somenteDigitos, chaveCanonicaBR, paraE164BR } from "./telefone";
 import { fsRead } from "./kv_store";
 import type { Cliente } from "./types";
@@ -237,8 +237,16 @@ export type IdentityResolution =
  * conversa.
  */
 export async function resolveOrCreateIdentity(context: TrustedExecutionContext, opts: { isInboundCustomerMessage?: boolean } = {}): Promise<IdentityResolution> {
+  // Achado real da Etapa 5B (2026-10-23): "indeterminado" bloqueia por
+  // padrão (nunca cria/resolve identidade "na dúvida"), SALVO quando o
+  // projeto é especificamente o de homologação interna autorizado
+  // (erp-vrmarcas-cia-interna/seu gêmeo demo-) — esse projeto é, por
+  // desenho, "indeterminado" para `resolveRuntimeEnvironment` (que só
+  // conhece produção/erp-vrmarcas-homolog/demo-*), nunca "homologacao".
+  // Nunca uma aceitação genérica: qualquer OUTRO projeto indeterminado
+  // continua bloqueado exatamente como antes.
   const env = resolveRuntimeEnvironment();
-  if (env === "indeterminado") {
+  if (env === "indeterminado" && !isHomologInternaAutorizado()) {
     return { ok: false, reason: "ENVIRONMENT_INDETERMINATE" };
   }
   if (!context.conversationId || !context.organizationId || !context.phoneNumberId || !context.from) {

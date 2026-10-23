@@ -187,16 +187,36 @@ export function assertStrictEmulatorEnvironment(operation: string): void {
 export const HOMOLOG_INTERNA_PROJECT_ID = "erp-vrmarcas-cia-interna";
 export const HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL = "demo-erp-vrmarcas-cia-interna";
 
-export function assertHomologInternaAutorizada(operation: string): void {
+/** Variante não-lançadora, reaproveitada por `assertHomologInternaAutorizada` e por `isHomologInternaAutorizado` — nunca duplicar a condição. */
+function homologInternaAutorizadaBool(): boolean {
   const projectId = resolveConsistentProjectId();
   const ehRealAutorizado = projectId === HOMOLOG_INTERNA_PROJECT_ID;
   const ehTesteLocalAutorizado = projectId === HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL && !!process.env.FIRESTORE_EMULATOR_HOST;
-  if (!ehRealAutorizado && !ehTesteLocalAutorizado) {
+  return ehRealAutorizado || ehTesteLocalAutorizado;
+}
+
+export function assertHomologInternaAutorizada(operation: string): void {
+  if (!homologInternaAutorizadaBool()) {
     logBlockedAttempt(operation, "NAO_E_PROJETO_HOMOLOG_INTERNA_AUTORIZADO");
     throw new Error(
       `BLOQUEADO: operação "${operation}" exige rodar no projeto de homologação interna autorizado ("${HOMOLOG_INTERNA_PROJECT_ID}") ou seu gêmeo de teste local ("${HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL}" sob o Firestore Emulator) — projectId atual não corresponde a nenhum dos dois.`
     );
   }
+}
+
+/**
+ * Achado real da Etapa 5B (2026-10-23): `meta_identity_bridge.ts::resolveOrCreateIdentity`
+ * trata `resolveRuntimeEnvironment()==="indeterminado"` como bloqueio
+ * TOTAL (nunca cria/resolve identidade) — mas `erp-vrmarcas-cia-interna`
+ * é, por desenho, "indeterminado" para aquele classificador mais antigo
+ * (que só conhece produção/`erp-vrmarcas-homolog`/`demo-*`), nunca "homologacao".
+ * Esta variante booleana (não-lançadora) deixa o chamador decidir: trate
+ * "indeterminado" como bloqueio, SALVO quando o projeto é especificamente
+ * o de homologação interna autorizado — nunca uma aceitação genérica de
+ * "qualquer indeterminado".
+ */
+export function isHomologInternaAutorizado(): boolean {
+  return homologInternaAutorizadaBool();
 }
 
 /**
