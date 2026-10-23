@@ -52,6 +52,9 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { handleMetaWebhookLocalIntegrationPost } from "./meta_webhook_local_integration";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
+import { detectHumanHandoff } from "./handoff_detector";
+import { assumirAtendimentoHumano } from "./meta_human_control";
+import type { MasterCaller } from "./cia_local_auth";
 import {
   executarCasoDeRegressao,
   derivarVerificacaoDeterministicaPadrao,
@@ -105,6 +108,71 @@ function buildFakeExpressReqRes(payload: Record<string, unknown>): { req: Parame
     json(body: unknown) { result.body = body; return res; },
   } as unknown as Parameters<typeof handleMetaWebhookLocalIntegrationPost>[1];
   return { req, res, result };
+}
+
+/**
+ * Implantação Controlada, Etapa 5AD (2026-10-23) — handoff humano
+ * SIMULADO, EXCLUSIVO desta função (nunca `meta_brain_tools.ts`/
+ * `executeTransferirParaHumano`, nunca `commercial_effects_gateway.ts`).
+ *
+ * Decisão explícita do pedido: "não quero liberar genericamente o
+ * gateway de efeitos externos" — por isso esta função NUNCA toca
+ * `assertEnvironmentForExternalEffect`/`getQuoteReviewGateway` (que
+ * continuam bloqueando "erp-vrmarcas-cia-interna" como "indeterminado",
+ * ver auditoria da Etapa 5AC). Em vez disso, reutiliza o MESMO contrato
+ * real já usado por um funcionário humano de verdade
+ * (`meta_human_control.ts::assumirAtendimentoHumano` — mesmos campos:
+ * `modoAtendimento`, `responsavelUid`/`responsavelNome`,
+ * `assumedBy`/`assumedAt`, transação real, idempotente) — nunca um
+ * modelo paralelo/incompatível. O "funcionário" aqui é o próprio Master
+ * autenticado que disparou a simulação — nunca uma identidade sintética
+ * inventada, nunca aceito do cliente.
+ *
+ * Como o resto do pipeline (processEventLocally::computeEffectiveControlMode,
+ * ValeriaLlmBrain::authorizeAutomaticSend, authorizeAndFinalizeAutomaticSend)
+ * JÁ verifica `modoAtendimento` a cada turno — ver auditoria da Etapa
+ * 5AC — gravar esse campo aqui já é suficiente para bloquear a
+ * retomada automática em QUALQUER turno seguinte; nenhum gate novo
+ * precisou ser criado.
+ *
+ * Defesa em profundidade própria (nunca confia só na guarda do
+ * chamador): reconfirma projeto exato/gêmeo de emulador, `isTeste:true`
+ * e que o `atendimentoId` pertence ao namespace exclusivo desta
+ * simulação (`LOCAL_SIM_PHONE_NUMBER_ID`, nunca numérico — estrutural,
+ * nunca pode ser um destino real de WhatsApp) antes de qualquer escrita
+ * de estado.
+ */
+async function aplicarHandoffHumanoSimuladoSeNecessario(
+  atendimentoId: string,
+  textoBruto: string,
+  caller: MasterCaller
+): Promise<{ aplicado: boolean; motivoHandoff: string | null }> {
+  const handoff = detectHumanHandoff({ texto: textoBruto });
+  if (!handoff.requiresHuman) return { aplicado: false, motivoHandoff: null };
+
+  assertSimulacaoCentralAutorizada("cia_simular_handoff_humano_simulado"); // 1. projeto exato ou gêmeo de emulador — nunca produção.
+
+  if (!atendimentoId.includes(`__${LOCAL_SIM_PHONE_NUMBER_ID}__`)) {
+    // Nunca alcançável na prática (este atendimentoId é sempre derivado
+    // por esta própria função com o phoneNumberId fixo da simulação),
+    // mas fail-closed explícito: nunca aplica o estado de controle
+    // humano a um atendimentoId fora do namespace exclusivo da simulação.
+    throw new functions.https.HttpsError("failed-precondition", "Handoff humano simulado recusado: atendimentoId fora do namespace exclusivo da simulação local.");
+  }
+
+  const atdSnap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  if (!atdSnap.exists || atdSnap.data()?.isTeste !== true) {
+    throw new functions.https.HttpsError("failed-precondition", "Handoff humano simulado recusado: atendimento não está marcado isTeste:true.");
+  }
+
+  const resultado = await assumirAtendimentoHumano(atendimentoId, caller);
+  if (!resultado.ok) {
+    console.error(`[cia_local_simulation] handoff humano simulado falhou (${resultado.reason}) para atendimentoId=${atendimentoId}.`);
+    return { aplicado: false, motivoHandoff: handoff.humanReason };
+  }
+
+  await writeLocalAudit("cia_simular_handoff_humano_simulado", caller.uid, { atendimentoId, motivoHandoff: handoff.humanReason, simulado: true });
+  return { aplicado: true, motivoHandoff: handoff.humanReason };
 }
 
 /**
@@ -193,6 +261,12 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
 
   const briefingSnap = await admin.firestore().collection("valeria_briefings").doc(atendimentoId).get();
 
+  // Etapa 5AD — handoff humano SIMULADO, depois da resposta normal deste
+  // turno já ter sido lida acima (a cliente ainda recebe a resposta da
+  // Valéria para ESTA mensagem; só o PRÓXIMO turno fica bloqueado).
+  const handoffSimulado = await aplicarHandoffHumanoSimuladoSeNecessario(atendimentoId, textoBruto, caller);
+  const modoAtendimentoFinal = handoffSimulado.aplicado ? "humano" : ((await atdSnap.ref.get()).data()?.modoAtendimento ?? null);
+
   await writeLocalAudit("cia_simular_mensagem_valeria", caller.uid, { atendimentoId, sessionId, outcome: primeiro?.outcome ?? null });
 
   return {
@@ -204,7 +278,8 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
       ? { text: respostaValeria.text ?? null, model: respostaValeria.model ?? null, promptVersion: respostaValeria.promptVersion ?? null, entregaReal: respostaValeria.entregaReal ?? false }
       : null,
     briefing: briefingSnap.exists ? briefingSnap.data() : null,
-    modoAtendimento: atdSnap.data()?.modoAtendimento ?? null,
+    modoAtendimento: modoAtendimentoFinal,
+    handoffHumanoSimulado: { aplicado: handoffSimulado.aplicado, motivo: handoffSimulado.motivoHandoff },
   };
 });
 
