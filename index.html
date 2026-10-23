@@ -1363,7 +1363,76 @@ function _homologFatal(reason) {
   throw new Error('[HOMOLOG] ' + reason);
 }
 
-var _HOMOLOG_MODE = _homologComputeMode(location.hostname, new URLSearchParams(location.search).get('emulator'));
+// ── Fase 3.7M — terceiro ambiente explícito: HOMOLOGAÇÃO INTERNA ───────────
+// Projeto Firebase SEPARADO de produção, dedicado só à Central de
+// Inteligência (`erp-vrmarcas-cia-interna`, ainda não criado nesta fase).
+// Detectado PELO HOSTNAME real do Hosting desse projeto — nunca por um
+// parâmetro de URL sozinho (um parâmetro pode ser copiado/colado por
+// engano para qualquer domínio; o hostname de um Hosting real, não).
+// Para TESTAR este caminho localmente antes do projeto existir de
+// verdade, usa-se um parâmetro deliberadamente longo e específico
+// (`?homolog_interna_local_test=1`) — nunca o mesmo `?emulator=1` do
+// modo `emulador_local` (que continua existindo, inalterado, abaixo) —
+// impossível confundir um com o outro por acidente ou por engano de
+// copiar uma URL. Mesma disciplina de `_homologComputeMode`/
+// `_homologValidateProjectId`: funções puras, espelhadas em
+// scripts/test_homolog_guard.js.
+var HOMOLOG_INTERNA_PROJECT_ID_REAL = 'erp-vrmarcas-cia-interna';
+var HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL = 'demo-erp-vrmarcas-cia-interna';
+var HOMOLOG_INTERNA_HOSTNAMES_REAIS = ['erp-vrmarcas-cia-interna.web.app', 'erp-vrmarcas-cia-interna.firebaseapp.com'];
+function _homologInternaComputeMode(hostname, searchParams) {
+  if (HOMOLOG_INTERNA_HOSTNAMES_REAIS.indexOf(hostname) >= 0) return 'real';
+  if ((hostname === 'localhost' || hostname === '127.0.0.1') && searchParams.get('homolog_interna_local_test') === '1') return 'teste_local';
+  return null;
+}
+// Resolve os TRÊS ambientes explicitamente — nunca dois sinais verdadeiros
+// ao mesmo tempo (isso seria "mistura de recursos de projetos
+// diferentes", exatamente o que a seção 3 do pedido exige recusar).
+function _resolveAppEnvironment(hostname, searchParams) {
+  var emuladorLocal = _homologComputeMode(hostname, searchParams.get('emulator'));
+  var homologInternaKind = _homologInternaComputeMode(hostname, searchParams);
+  if (emuladorLocal && homologInternaKind) {
+    return { env: 'conflito', homologInternaKind: null, reason: 'parâmetros de emulador_local (?emulator=1) e homolog_interna (?homolog_interna_local_test=1 ou hostname de homolog_interna) presentes ao mesmo tempo — nunca os dois.' };
+  }
+  if (homologInternaKind) return { env: 'homolog_interna', homologInternaKind: homologInternaKind, reason: null };
+  if (emuladorLocal) return { env: 'emulador_local', homologInternaKind: null, reason: null };
+  return { env: 'producao', homologInternaKind: null, reason: null };
+}
+// Fail-closed unificado dos três ambientes: produção sempre ok (config
+// real, intocada); emulador_local exige projectId demo-* (igual a
+// sempre); homolog_interna "teste_local" exige o projectId GÊMEO demo-*
+// específico (nunca o demo-erp-homolog do emulador_local — mistura
+// proibida); homolog_interna "real" exige o projectId REAL exato, nunca
+// um demo-* (senão alguém testando localmente poderia, por engano,
+// achar que está no projeto publicado).
+function _appEnvValidateProjectId(resolution, projectId) {
+  if (resolution.env === 'conflito') return { ok: false, reason: resolution.reason };
+  if (resolution.env === 'producao') return { ok: true, mode: 'production' };
+  if (resolution.env === 'emulador_local') return _homologValidateProjectId(true, projectId);
+  if (resolution.env === 'homolog_interna') {
+    if (resolution.homologInternaKind === 'teste_local') {
+      if (projectId !== HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL) {
+        return { ok: false, reason: 'homolog_interna (teste_local) ativo, mas projectId "' + projectId + '" não é o gêmeo demo- esperado ("' + HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL + '")' };
+      }
+      return { ok: true, mode: 'homolog_interna_teste_local' };
+    }
+    if (projectId !== HOMOLOG_INTERNA_PROJECT_ID_REAL) {
+      return { ok: false, reason: 'homolog_interna (real) ativo, mas projectId "' + projectId + '" não é exatamente "' + HOMOLOG_INTERNA_PROJECT_ID_REAL + '"' };
+    }
+    return { ok: true, mode: 'homolog_interna_real' };
+  }
+  return { ok: false, reason: 'ambiente desconhecido: ' + resolution.env };
+}
+
+var _APP_ENV_RESOLUTION = _resolveAppEnvironment(location.hostname, new URLSearchParams(location.search));
+if (_APP_ENV_RESOLUTION.env === 'conflito') { _homologFatal(_APP_ENV_RESOLUTION.reason); }
+var _APP_ENV = _APP_ENV_RESOLUTION.env;
+// Mantido por compatibilidade com TODO o código existente que já checa
+// `_HOMOLOG_MODE` (adaptador de diálogo E2E, _homologGuardOrThrow, etc.)
+// — true nos DOIS ambientes não-produção, nunca em produção. Nenhum call
+// site precisou mudar: os dois ambientes recebem a mesma disciplina de
+// "nunca é produção" que `_HOMOLOG_MODE` sempre garantiu.
+var _HOMOLOG_MODE = (_APP_ENV !== 'producao');
 
 // Arquitetura oficial de Compras (RODADA FINAL, 2026-08-06) — independente
 // de _HOMOLOG_MODE (que só decide A QUAL projeto Firebase conectar,
@@ -1414,14 +1483,40 @@ function _e2eDlgConfirm(msg) {
 // diálogo de E2E — inofensivo em runtime (`var` só reatribui o mesmo
 // valor), mas confuso para quem lê o arquivo. Removido aqui; a declaração
 // real (com o comentário completo) continua acima, intocada.
-var firebaseConfig = _HOMOLOG_MODE ? {
+var firebaseConfig = _APP_ENV === 'emulador_local' ? {
   apiKey: "demo-homolog-key",
   authDomain: "demo-erp-homolog.firebaseapp.com",
   projectId: "demo-erp-homolog",
   storageBucket: "demo-erp-homolog.appspot.com",
   messagingSenderId: "000000000000",
   appId: "1:000000000000:web:0000000000000000000000"
-} : {
+} : _APP_ENV === 'homolog_interna' ? (
+  _APP_ENV_RESOLUTION.homologInternaKind === 'teste_local' ? {
+    // Gêmeo demo- do futuro projeto "erp-vrmarcas-cia-interna" — só para
+    // provar, hoje, que o caminho de código `homolog_interna` funciona
+    // sob o Firestore/Auth/Functions Emulator, antes do projeto real
+    // existir. Nunca aponta para nada fora do emulador local.
+    apiKey: "demo-homolog-interna-key",
+    authDomain: HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL + ".firebaseapp.com",
+    projectId: HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL,
+    storageBucket: HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL + ".appspot.com",
+    messagingSenderId: "000000000000",
+    appId: "1:000000000000:web:0000000000000000000000"
+  } : {
+    // Projeto REAL de homologação interna — ainda NÃO criado nesta fase
+    // (Fase 3.7M é só preparação). Estes valores de apiKey/messagingSenderId/
+    // appId são PLACEHOLDERS deliberados — preencher só depois que o
+    // projeto "erp-vrmarcas-cia-interna" existir de verdade no console
+    // Firebase (nunca inventados/adivinhados; um placeholder óbvio é mais
+    // seguro que um valor plausível errado).
+    apiKey: "PREENCHER_APOS_CRIACAO_DO_PROJETO_HOMOLOG_INTERNA",
+    authDomain: HOMOLOG_INTERNA_PROJECT_ID_REAL + ".firebaseapp.com",
+    projectId: HOMOLOG_INTERNA_PROJECT_ID_REAL,
+    storageBucket: HOMOLOG_INTERNA_PROJECT_ID_REAL + ".appspot.com",
+    messagingSenderId: "PREENCHER_APOS_CRIACAO_DO_PROJETO_HOMOLOG_INTERNA",
+    appId: "PREENCHER_APOS_CRIACAO_DO_PROJETO_HOMOLOG_INTERNA"
+  }
+) : {
   apiKey: "AIzaSyASz1dnDw39NpIpU07cbcyR4kl2dOXCsVA",
   authDomain: "erp-vrmarcas.firebaseapp.com",
   projectId: "erp-vrmarcas",
@@ -1430,17 +1525,24 @@ var firebaseConfig = _HOMOLOG_MODE ? {
   appId: "1:273506088255:web:a9d06d52253161d2cf8f8a"
 };
 
-var _homologCheck = _homologValidateProjectId(_HOMOLOG_MODE, firebaseConfig.projectId);
+var _homologCheck = _appEnvValidateProjectId(_APP_ENV_RESOLUTION, firebaseConfig.projectId);
 if (!_homologCheck.ok) { _homologFatal(_homologCheck.reason); }
 
 if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
 var _db = firebase.firestore();
 
+// Emuladores são usados nos DOIS cenários que rodam localmente:
+// emulador_local (de sempre) E homolog_interna no modo "teste_local"
+// (seção 8 do pedido — simula o projeto separado antes dele existir).
+// homolog_interna "real" (hostname do Hosting publicado) NUNCA usa
+// emulador — conecta ao Firebase de verdade desse projeto, exatamente
+// como produção conecta ao dela.
+var _USE_EMULATORS = (_APP_ENV === 'emulador_local') || (_APP_ENV === 'homolog_interna' && _APP_ENV_RESOLUTION.homologInternaKind === 'teste_local');
 // Só true depois que AMBOS os emuladores (Firestore e Auth) confirmarem
 // conexão — nenhuma leitura/gravação/login é permitida antes disso quando
 // _HOMOLOG_MODE está ativo (ver _homologGuardOrThrow).
 var _HOMOLOG_EMULATORS_CONNECTED = false;
-if (_HOMOLOG_MODE) {
+if (_USE_EMULATORS) {
   try {
     _db.useEmulator('localhost', 8080);
     firebase.auth().useEmulator('http://localhost:9099', {disableWarnings:true});
@@ -1448,10 +1550,15 @@ if (_HOMOLOG_MODE) {
       firebase.functions().useEmulator('127.0.0.1', 5001);
     }
     _HOMOLOG_EMULATORS_CONNECTED = true;
-    console.warn('[HOMOLOG] Firebase Emulator Suite ativo — projectId=' + firebaseConfig.projectId + '. NÃO é o backend de produção.');
+    console.warn('[HOMOLOG] Firebase Emulator Suite ativo — ambiente=' + _APP_ENV + ' projectId=' + firebaseConfig.projectId + '. NÃO é o backend de produção.');
   } catch (e) {
     _homologFatal('Falha ao conectar aos emuladores Auth/Firestore: ' + e.message);
   }
+} else if (_APP_ENV === 'homolog_interna') {
+  // homolog_interna "real" — nunca emulador, mas ainda assim NUNCA
+  // produção: mesma disciplina de log explícito que o modo emulador já
+  // tinha, para nunca deixar dúvida sobre qual ambiente está ativo.
+  console.warn('[HOMOLOG_INTERNA] Ambiente de homologação interna REAL ativo — projectId=' + firebaseConfig.projectId + '. NÃO é o backend de produção, mas usa Firebase real (não emulador).');
 }
 // Chamado no topo de authLogin() e de _cloudSave/_cloudLoad/_cloudWatch —
 // trava fail-closed contra qualquer operação de auth/Firestore que rode em

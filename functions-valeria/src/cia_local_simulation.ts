@@ -19,8 +19,13 @@
  *
  * Segurança (seção 4 do pedido, um a um):
  *  - Firebase Auth + perfil Master — `requireMasterCaller`.
- *  - Ambiente de emuladores verificado — `assertStrictEmulatorEnvironment`
- *    (nunca nenhum projeto GCP real, nem o de homologação de verdade).
+ *  - Ambiente verificado — `assertSimulacaoCentralAutorizada` (Fase 3.7M):
+ *    autoriza em QUALQUER UMA de duas guardas específicas e restritas —
+ *    `assertStrictEmulatorEnvironment` (emulador de desenvolvimento local
+ *    de sempre, qualquer projectId `demo-*`) OU `assertHomologInternaAutorizada`
+ *    (só o projeto de homologação interna exato, `erp-vrmarcas-cia-interna`,
+ *    ou seu gêmeo `demo-` de teste local) — nunca uma exceção genérica
+ *    que aceitaria qualquer projeto GCP não-produção.
  *  - Atendimento marcado como teste — `resolveOrCreateIdentity` já grava
  *    `isTeste` a partir do ambiente (nunca aceito do cliente); reconferido
  *    aqui depois de criado.
@@ -43,7 +48,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { requireMasterCaller, acquireLocalIdem, enforceRateLimit, writeLocalAudit } from "./cia_local_auth";
-import { assertStrictEmulatorEnvironment } from "./environment_guard";
+import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { handleMetaWebhookLocalIntegrationPost } from "./meta_webhook_local_integration";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
@@ -99,7 +104,7 @@ function buildFakeExpressReqRes(payload: Record<string, unknown>): { req: Parame
  */
 export const ciaSimularMensagemValeria = functions.https.onCall(async (data, context) => {
   const caller = await requireMasterCaller(context);
-  assertStrictEmulatorEnvironment("ciaSimularMensagemValeria");
+  assertSimulacaoCentralAutorizada("ciaSimularMensagemValeria");
 
   const requestId = String(data?.requestId || "").trim();
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");
@@ -223,7 +228,7 @@ function toRegressionCaseLocal(id: string, doc: Record<string, unknown>): Regres
  */
 export const ciaExecutarCasoRegressaoLocal = functions.https.onCall(async (data, context) => {
   const caller = await requireMasterCaller(context);
-  assertStrictEmulatorEnvironment("ciaExecutarCasoRegressaoLocal");
+  assertSimulacaoCentralAutorizada("ciaExecutarCasoRegressaoLocal");
 
   const requestId = String(data?.requestId || "").trim();
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");

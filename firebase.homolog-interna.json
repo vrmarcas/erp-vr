@@ -1,0 +1,46 @@
+{
+  "_comentario": "Fase 3.7M (2026-10-23) — configuração EXPLÍCITA do futuro projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção e de qualquer outro projeto de homologação já existente neste repositório. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente (ver scripts/deploy_homolog_interna.sh, NUNCA executado nesta fase). Para testar este caminho localmente, via emulador, com um projectId demo- gêmeo, use firebase.homolog-interna.local-test.json.",
+  "hosting": {
+    "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "firebase-valeria.json",
+      "firebase.homolog-interna.json",
+      "firebase.homolog-interna.local-test.json",
+      "**/.*",
+      "**/node_modules/**",
+      "functions/**",
+      "functions-valeria/**",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "**/*.ts",
+      "**/*.md",
+      "**/*.bat",
+      "git_push_valeria.js",
+      "git_commit_push.js",
+      "valeria_leads",
+      "marketing-integracoes.html",
+      "**/*.log",
+      "**/*.pdf",
+      "Id visual - VR e Vitre/**",
+      "scripts/**"
+    ],
+    "rewrites": [
+      { "source": "**", "destination": "/index.html" }
+    ]
+  },
+  "firestore": {
+    "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions-valeria",
+      "codebase": "valeria",
+      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/guard_deploy_branch.js", "node scripts/guard_no_stale_functions_yaml.js", "node scripts/guard_homolog_interna_project.js"],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ]
+}

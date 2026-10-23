@@ -153,16 +153,75 @@ export function assertEnvironmentForExternalEffect(operation: string): RuntimeEn
  * local da Central de Inteligência (`cia_local_simulation.ts`), que o
  * pedido exige rodar "exclusivamente em ambiente de emuladores".
  */
-export function assertStrictEmulatorEnvironment(operation: string): void {
+/** Resolve o `projectId` efetivo só quando TODOS os sinais presentes concordam — nunca "na dúvida". Reaproveitado por `assertStrictEmulatorEnvironment`/`assertHomologInternaAutorizada`, nunca duplicado. */
+function resolveConsistentProjectId(): string | null {
   const signals = resolveRawProjectIdSignals();
   const presentes = [signals.fromAdminApp, signals.fromGcloudProjectEnv, signals.fromGoogleCloudProjectEnv, signals.fromFirebaseConfigEnv].filter(
     (v): v is string => !!v
   );
   const distintos = new Set(presentes);
-  const projectId = distintos.size === 1 ? presentes[0] : null;
+  return distintos.size === 1 ? presentes[0] : null;
+}
+
+export function assertStrictEmulatorEnvironment(operation: string): void {
+  const projectId = resolveConsistentProjectId();
   const ok = !!projectId && isDemoEmulatorProject(projectId);
   if (!ok) {
     logBlockedAttempt(operation, "NAO_E_AMBIENTE_DE_EMULADOR_ESTRITO");
     throw new Error(`BLOQUEADO: operação "${operation}" exige rodar exclusivamente sob o Firestore Emulator (projectId demo-* + FIRESTORE_EMULATOR_HOST) — nunca em nenhum projeto GCP real, mesmo de homologação.`);
+  }
+}
+
+/**
+ * Fase 3.7M, seção 4 — autorização ESPECÍFICA E RESTRITA para o futuro
+ * projeto Firebase de homologação interna, dedicado só à Central de
+ * Inteligência (`erp-vrmarcas-cia-interna`, ainda não criado). NUNCA uma
+ * exceção genérica ("qualquer projeto que não seja produção") — só este
+ * `projectId` EXATO (ou seu gêmeo `demo-` para testar este caminho antes
+ * do projeto existir de verdade, mesma convenção de
+ * `assertStrictEmulatorEnvironment`). `erp-vrmarcas-homolog` (o projeto
+ * de homologação do ERP já existente, outro propósito) e qualquer outro
+ * projeto GCP NUNCA passam aqui — essa é a diferença entre "autorização
+ * restrita" e "aceitar qualquer homologação".
+ */
+export const HOMOLOG_INTERNA_PROJECT_ID = "erp-vrmarcas-cia-interna";
+export const HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL = "demo-erp-vrmarcas-cia-interna";
+
+export function assertHomologInternaAutorizada(operation: string): void {
+  const projectId = resolveConsistentProjectId();
+  const ehRealAutorizado = projectId === HOMOLOG_INTERNA_PROJECT_ID;
+  const ehTesteLocalAutorizado = projectId === HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL && !!process.env.FIRESTORE_EMULATOR_HOST;
+  if (!ehRealAutorizado && !ehTesteLocalAutorizado) {
+    logBlockedAttempt(operation, "NAO_E_PROJETO_HOMOLOG_INTERNA_AUTORIZADO");
+    throw new Error(
+      `BLOQUEADO: operação "${operation}" exige rodar no projeto de homologação interna autorizado ("${HOMOLOG_INTERNA_PROJECT_ID}") ou seu gêmeo de teste local ("${HOMOLOG_INTERNA_PROJECT_ID_TESTE_LOCAL}" sob o Firestore Emulator) — projectId atual não corresponde a nenhum dos dois.`
+    );
+  }
+}
+
+/**
+ * Fase 3.7M — porta de entrada única da simulação da Central
+ * (`cia_local_simulation.ts`): autoriza se QUALQUER UMA das duas guardas
+ * específicas passar (emulador de desenvolvimento local de sempre, OU o
+ * projeto de homologação interna autorizado) — nunca um "ou" genérico
+ * que aceitaria qualquer coisa não-produção. Preserva
+ * `assertStrictEmulatorEnvironment` 100% intacta (nunca removida, nunca
+ * enfraquecida) — só adiciona um segundo caminho explícito e igualmente
+ * restrito.
+ */
+export function assertSimulacaoCentralAutorizada(operation: string): void {
+  try {
+    assertStrictEmulatorEnvironment(operation);
+    return;
+  } catch (eEmulador) {
+    try {
+      assertHomologInternaAutorizada(operation);
+      return;
+    } catch (eHomologInterna) {
+      logBlockedAttempt(operation, "NENHUMA_GUARDA_DE_SIMULACAO_AUTORIZOU");
+      throw new Error(
+        `BLOQUEADO: operação "${operation}" recusada pelas duas guardas de simulação. Emulador local: ${(eEmulador as Error).message}. Homologação interna: ${(eHomologInterna as Error).message}.`
+      );
+    }
   }
 }

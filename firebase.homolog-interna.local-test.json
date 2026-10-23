@@ -1,0 +1,56 @@
+{
+  "_comentario": "Fase 3.7M (2026-10-23) — SÓ para testar localmente, via emulador, o caminho de código 'homolog_interna' (o projeto erp-vrmarcas-cia-interna ainda NÃO existe). Usa o projectId gêmeo demo-erp-vrmarcas-cia-interna (nunca um projeto GCP real) e as DUAS Cloud Functions da Central (functions-valeria, codebase valeria) + os endpoints de avaliação/classificação/geração de caso (functions, codebase default) que a Central também usa — mesma composição de dois codebases já usada para testar a Fase 3.7K/L. Rodar com: firebase emulators:start --config firebase.homolog-interna.local-test.json --only auth,firestore,functions,hosting --project demo-erp-vrmarcas-cia-interna",
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "firebase-valeria.json",
+      "firebase.homolog-interna.json",
+      "firebase.homolog-interna.local-test.json",
+      "**/.*",
+      "**/node_modules/**",
+      "functions/**",
+      "functions-valeria/**",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "**/*.ts",
+      "**/*.md",
+      "**/*.bat",
+      "git_push_valeria.js",
+      "git_commit_push.js",
+      "valeria_leads",
+      "marketing-integracoes.html",
+      "**/*.log",
+      "**/*.pdf",
+      "Id visual - VR e Vitre/**",
+      "scripts/**"
+    ],
+    "rewrites": [
+      { "source": "**", "destination": "/index.html" }
+    ]
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    },
+    {
+      "source": "functions-valeria",
+      "codebase": "valeria",
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ],
+  "emulators": {
+    "auth": { "port": 9099 },
+    "firestore": { "port": 8080 },
+    "functions": { "port": 5001 },
+    "hosting": { "port": 5050 },
+    "ui": { "enabled": true, "port": 4000 },
+    "singleProjectMode": true
+  }
+}

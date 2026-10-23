@@ -1,6 +1,7 @@
 {
   "projects": {
     "default": "erp-vrmarcas",
-    "homolog": "erp-vrmarcas-homolog"
+    "homolog": "erp-vrmarcas-homolog",
+    "homolog_interna": "erp-vrmarcas-cia-interna"
   }
 }
