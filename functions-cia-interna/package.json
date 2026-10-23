@@ -1,0 +1,26 @@
+{
+  "name": "erp-vr-cia-interna-functions",
+  "version": "1.0.0",
+  "description": "Codebase EXCLUSIVO das 3 Cloud Functions administrativas da Central de Inteligência (ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao) — Implantação Controlada, Etapa 5F (2026-10-23). Nunca importa functions/src/index.ts nem qualquer outro arquivo de produção — isso é o que causou a falha de descoberta de Secret Manager na Etapa 5E (o CLI analisa o barrel inteiro, inclusive metaAds.ts::defineSecret, mesmo com --only restrito a 3 funções). Este package só tem os 2 arquivos estritamente necessários (central_inteligencia.ts/auth_helper.ts, cópias auditadas e side-effect-free dos originais em functions/src — mesma disciplina já usada por functions-valeria/src/cia_local_auth.ts, que espelha deliberadamente functions/src/auth_helper.ts pelo mesmo motivo: codebases de deploy separadas nunca podem importar um do outro).",
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "test": "jest",
+    "lint": "true"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.1.0",
+    "firebase-functions": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.4.5"
+  },
+  "private": true
+}

@@ -1,5 +1,5 @@
 {
-  "_comentario": "Fase 3.7M/pré-deploy final (2026-10-23) — configuração EXPLÍCITA do futuro projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção e de qualquer outro projeto de homologação já existente neste repositório. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente (ver scripts/deploy_homolog_interna.sh, NUNCA executado nesta fase). Para testar este caminho localmente, via emulador, com um projectId demo- gêmeo, use firebase.homolog-interna.local-test.json. ACHADO REAL do pré-deploy: este arquivo precisa declarar OS DOIS codebases (default=functions/, valeria=functions-valeria/) — só a Central publica funções dos dois (ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao vivem em functions/, codebase default; ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal vivem em functions-valeria/, codebase valeria). Uma versão anterior deste arquivo só declarava 'valeria' — um deploy seletivo das 3 funções de functions/ teria falhado ('codebase default não existe' para este --config), nunca silenciosamente publicado algo indevido, mas bloqueado o deploy inteiro.",
+  "_comentario": "Fase 3.7M/pré-deploy final (2026-10-23) — configuração EXPLÍCITA do projeto de homologação interna (erp-vrmarcas-cia-interna), um projeto Firebase inteiramente separado de produção. NUNCA usado com o alias 'default' do Firebase CLI (que aponta para produção) — todo comando que usa este arquivo passa --project explicitamente. ACHADO REAL da Etapa 5E (2026-10-23): o codebase 'default' (functions/) tem OUTRAS funções (ex. metaAds.ts) que declaram defineSecret() — o Firebase CLI analisa TODO functions/src/index.ts mesmo com --only restrito a 3 funções, e a tentativa de publicar ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao por esse caminho falhou pedindo Secret Manager, que não existe (nem deveria) no projeto novo. Corrigido na Etapa 5F: essas 3 funções agora vivem em um codebase EXCLUSIVO, 'cia_interna' (functions-cia-interna/, cópias auditadas e side-effect-free de central_inteligencia.ts/auth_helper.ts, sem o barrel de produção). O codebase 'default' foi removido deste manifesto (nunca era usado para mais nada aqui). O codebase 'valeria' (ciaSimularMensagemValeria/ciaExecutarCasoRegressaoLocal) permanece como estava — sua árvore de dependências transitivas (~50 arquivos, o motor completo de conversação da Valéria) não pôde ser isolada sem duplicação extensa; continua bloqueado por guard_deploy_branch.js (exige master) até uma decisão futura.",
   "hosting": {
     "predeploy": ["node scripts/guard_deploy_branch.js", "node scripts/guard_homolog_interna_project.js"],
     "public": ".",
@@ -12,6 +12,7 @@
       "**/node_modules/**",
       "functions/**",
       "functions-valeria/**",
+      "functions-cia-interna/**",
       "firestore.rules",
       "firestore.indexes.json",
       "**/*.ts",
@@ -37,10 +38,10 @@
   },
   "functions": [
     {
-      "source": "functions",
-      "codebase": "default",
-      "predeploy": ["npm --prefix functions run build", "node scripts/guard_deploy_homolog_interna_functions.js"],
-      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+      "source": "functions-cia-interna",
+      "codebase": "cia_interna",
+      "predeploy": ["npm --prefix functions-cia-interna run build", "node scripts/guard_deploy_homolog_interna_cia_functions.js"],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local", "lib-test"]
     },
     {
       "source": "functions-valeria",

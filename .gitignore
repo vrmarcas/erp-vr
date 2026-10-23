@@ -11,8 +11,11 @@ node_modules/
 # Reproduzíveis via: npm run build (tsc) em cada codebase
 # functions/lib/     → cd functions && npm run build
 # functions-valeria/ → cd functions-valeria && npm run build
+# functions-cia-interna/ → cd functions-cia-interna && npm run build (Etapa 5F, 2026-10-23)
 functions/lib/
 functions-valeria/lib/
+functions-cia-interna/lib/
+functions-cia-interna/lib-test/
 
 # ── Relatórios de conversa (Fase 3.6G) ───────────────────────────────────────
 # Reproduzíveis via: npm run report:conversations (gera JSON + HTML a partir
