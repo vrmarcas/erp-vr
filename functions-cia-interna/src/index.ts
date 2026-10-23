@@ -15,5 +15,19 @@
  * completo de conversação da Valéria, ~50 arquivos) não pôde ser isolada
  * sem duplicação extensa ou um refactor de workspace mais arriscado; ver
  * relatório da Etapa 5F para o bloqueador detalhado.
+ *
+ * ACHADO REAL da Etapa 5Q (2026-10-23): as 3 funções falharam em
+ * produção com `FirebaseAppError: The default Firebase app does not
+ * exist` — `functions/src/index.ts` (produção) chama `admin.initializeApp()`
+ * no topo, e todo o resto daquele codebase (inclusive central_inteligencia.ts/
+ * auth_helper.ts) depende silenciosamente disso já ter acontecido. Este
+ * entrypoint isolado nunca importa aquele arquivo (por desenho, ver
+ * acima) — e por isso também nunca herdava essa inicialização. Meus
+ * testes locais nunca pegaram isso porque cada teste chama
+ * `admin.initializeApp()` no próprio `beforeAll`, mascarando a ausência
+ * no entrypoint real.
  */
+import * as admin from "firebase-admin";
+admin.initializeApp();
+
 export { ciaRegistrarFeedback, ciaClassificarFeedback, ciaGerarCasoRegressao } from "./central_inteligencia";
