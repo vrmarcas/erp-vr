@@ -183,6 +183,97 @@ describe("mergeSignalsIntoDraft — preservação do fluxo personalizado (Fase 3
   });
 });
 
+// Etapa 7I (2026-10-26) — achado real: a Etapa 7H só carimbava
+// `quantityConfirmedForCategory`, cobrindo troca de CATEGORIA. Uma troca
+// de PRODUTO ESPECÍFICO dentro da MESMA categoria (ex.: "quero outra
+// placa, de outro modelo") nunca divergia nesse carimbo sozinho. Estes
+// testes provam, na ORIGEM (mergeSignalsIntoDraft), que:
+// (a) `quantityConfirmedForProductId` é gravado junto com
+//     `quantityConfirmedForCategory` sempre que `quantity` é aceito;
+// (b) `identityEverChanged` só vira `true` numa transição REAL
+//     (não-nulo → outro não-nulo diferente), nunca no primeiro seed
+//     (nulo → algo) — é esse booleano que decide, no ponto de consumo
+//     (commercial_quote_orchestrator.ts), se um carimbo AUSENTE pode ser
+//     confiado (legado legítimo) ou não (legado perigoso).
+// A simulação "mesma categoria, produto diferente" (teste 6 do pedido)
+// não é exercitável pelo mock cenarizado (sem matching real de produto
+// Vitre) — por isso é provada aqui, na função pura que de fato grava os
+// carimbos, e já coberta do lado do CONSUMO (carimbo divergente) em
+// commercial_quote_orchestrator.test.ts.
+describe("mergeSignalsIntoDraft — carimbo de quantidade e identityEverChanged (Etapa 7I)", () => {
+  test("primeiro seed (null → produto/categoria) NUNCA marca identityEverChanged", () => {
+    const draft = emptyCatalogDraft("conv1");
+    expect(draft.identityEverChanged).toBe(false);
+    const next = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4TC3M" }),
+      {},
+      "CUSTOMER"
+    );
+    expect(next.matchedProductId).toBe("C4TC3M");
+    expect(next.identityEverChanged).toBe(false);
+  });
+
+  test("quantity aceita grava AMBOS os carimbos (categoria e produto) com os valores vigentes no momento", () => {
+    let draft = emptyCatalogDraft("conv1");
+    draft = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4TC3M" }),
+      {},
+      "CUSTOMER"
+    );
+    draft = { ...draft, category: "caixa" };
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4TC3M" }), { quantity: 20 }, "CUSTOMER");
+    expect(next.fields.quantity).toBe(20);
+    expect(next.fields.quantityConfirmedForCategory).toBe("caixa");
+    expect(next.fields.quantityConfirmedForProductId).toBe("C4TC3M");
+  });
+
+  test("troca de matchedProductId para outro valor não-nulo DIFERENTE marca identityEverChanged=true", () => {
+    let draft = emptyCatalogDraft("conv1");
+    draft = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4TC3M" }),
+      { quantity: 20 },
+      "CUSTOMER"
+    );
+    expect(draft.identityEverChanged).toBe(false);
+    const next = mergeSignalsIntoDraft(
+      draft,
+      resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4OUTRO" }),
+      {},
+      "CUSTOMER"
+    );
+    expect(next.matchedProductId).toBe("C4OUTRO");
+    expect(next.identityEverChanged).toBe(true);
+    // carimbo antigo (do produto anterior) continua presente até o próximo turno de quantity —
+    // é exatamente esse descompasso que o ponto de consumo precisa detectar (carimbo != atual).
+    expect(next.fields.quantityConfirmedForProductId).toBe("C4TC3M");
+  });
+
+  test("troca de category para outro valor não-nulo DIFERENTE também marca identityEverChanged=true", () => {
+    let draft = emptyCatalogDraft("conv1");
+    draft = mergeSignalsIntoDraft(draft, null, {}, "CUSTOMER");
+    draft = { ...draft, category: "caixa" };
+    draft = mergeSignalsIntoDraft(draft, null, { quantity: 5 }, "CUSTOMER");
+    expect(draft.identityEverChanged).toBe(false);
+    const next = mergeSignalsIntoDraft(draft, null, { category: "placa" } as any, "CUSTOMER");
+    expect(next.category).toBe("placa");
+    expect(next.identityEverChanged).toBe(true);
+  });
+
+  test("reconfirmar quantity DEPOIS da troca atualiza o carimbo de produto para o valor vigente (idempotente, nunca duplica a marca)", () => {
+    let draft = emptyCatalogDraft("conv1");
+    draft = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4TC3M" }), { quantity: 20 }, "CUSTOMER");
+    draft = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4OUTRO" }), {}, "CUSTOMER");
+    expect(draft.identityEverChanged).toBe(true);
+    const next = mergeSignalsIntoDraft(draft, resolution({ resolutionType: "EXACT_CATALOG_MATCH", matchedProductId: "C4OUTRO" }), { quantity: 7 }, "CUSTOMER");
+    expect(next.fields.quantity).toBe(7);
+    expect(next.fields.quantityConfirmedForProductId).toBe("C4OUTRO");
+    expect(next.identityEverChanged).toBe(true); // nunca revertido para false
+  });
+});
+
 describe("computeQualificationState", () => {
   function draftWith(overrides: Partial<CatalogDraft>): CatalogDraft {
     return { ...emptyCatalogDraft("conv1"), ...overrides };

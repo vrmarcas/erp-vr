@@ -903,6 +903,7 @@ export async function executeAtualizarQualificacao(
       draftAtualizado.fields.customDimensions = null;
       draftAtualizado.fields.quantity = null;
       draftAtualizado.fields.quantityConfirmedForCategory = null;
+      draftAtualizado.fields.quantityConfirmedForProductId = null; // Etapa 7I — mesma disciplina do carimbo de categoria.
       try {
         await deps.saveCatalogDraft(draftAtualizado);
       } catch (e) {

@@ -296,3 +296,136 @@ describe("executeReadyCatalogDraftSideEffects — Etapa 7H: carimbo de categoria
     expect(mockMarkPromoted).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * Etapa 7I (2026-10-26) — auditoria mais fina pedida pelo usuário depois
+ * da 7H: (1) carimbo AUSENTE era sempre confiado, mesmo num draft cuja
+ * identidade (categoria OU produto específico) JÁ mudou em algum
+ * momento sem nunca ter sido regravado — buraco real para drafts que
+ * atravessam uma troca sem nunca mais tocar `quantity`; (2) o carimbo da
+ * 7H só cobria CATEGORIA — uma troca de PRODUTO ESPECÍFICO dentro da
+ * MESMA categoria (ex.: "quero outra placa, de outro modelo") nunca
+ * divergia. `quantityConfirmedForProductId` (chaveado em
+ * `matchedProductId`, o identificador MAIS GRANULAR já existente no
+ * modelo — nunca um conceito novo) + `identityEverChanged` (flag mínima,
+ * `catalog_draft.ts`) fecham os dois buracos juntos.
+ */
+describe("executeReadyCatalogDraftSideEffects — Etapa 7I: carimbo de PRODUTO + política para draft legado", () => {
+  // 1. Carimbo correto e pedido inalterado (caso feliz).
+  test("1. Carimbo de categoria E de produto batendo com o estado atual → aceito normalmente", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "caixa", quantityConfirmedForProductId: "C4TC3M" } }),
+    });
+    expect(r.executed).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalled();
+  });
+
+  // 3. Carimbo AUSENTE (nulo) — legado, mas identidade nunca mudou.
+  test("3. Carimbo de categoria e de produto AUSENTES (null), identityEverChanged=false → confiado (legado legítimo)", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", identityEverChanged: false, fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: null, quantityConfirmedForProductId: null } }),
+    });
+    expect(r.executed).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalled();
+  });
+
+  // 4. Carimbo INVÁLIDO (valor inesperado/corrompido) — tratado como qualquer divergência: nunca confiado.
+  test("4. Carimbo com valor corrompido/inesperado (nem bate com a categoria atual nem é um valor nulo) → tratado como divergência, recusado", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "???corrompido???", quantityConfirmedForProductId: "C4TC3M" } }),
+    });
+    expect(r.executed).toBe(false);
+    expect(r.errorCode).toBe("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+    expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+  });
+
+  // 6/8. Troca de PRODUTO dentro da MESMA categoria — o cenário central desta etapa.
+  test("6/8. Mesma categoria ('caixa' nos dois lados), mas carimbo de PRODUTO pertence a um modelo ABANDONADO → SEMPRE recusado, mesmo com quantity>0 e produto/preço válidos", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({
+        category: "caixa",
+        matchedProductId: "C4TC3M", // produto ATUAL (o novo modelo escolhido).
+        identityEverChanged: true,
+        fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "caixa", quantityConfirmedForProductId: "OUTRO_SKU_ABANDONADO" }, // carimbado para o modelo ANTERIOR.
+      }),
+    });
+    expect(r.executed).toBe(false);
+    expect(r.errorCode).toBe("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+    expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+    expect(mockRequestQuoteReview).not.toHaveBeenCalled();
+    expect(mockMarkPromoted).not.toHaveBeenCalled();
+  });
+
+  // 7. Quantidade EXPLICITAMENTE confirmada no novo pedido (mesmo após uma troca real) → aceita.
+  test("7. Após uma troca de produto real (identityEverChanged=true), quantidade REAFIRMADA e carimbada para o produto ATUAL → aceita normalmente", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({
+        category: "caixa",
+        matchedProductId: "C4TC3M",
+        identityEverChanged: true,
+        fields: { ...readyDraft().fields, quantity: 15, quantityConfirmedForCategory: "caixa", quantityConfirmedForProductId: "C4TC3M" }, // carimbo ATUALIZADO depois da troca.
+      }),
+    });
+    expect(r.executed).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalledWith(expect.objectContaining({ quantity: 15 }));
+  });
+
+  // 11. Atendimento LEGADO legítimo — nunca trocou de produto, carimbo ausente por nunca ter passado pela feature.
+  test("11. Draft sem NENHUM dos dois carimbos (campo nunca existiu no documento — legado anterior à Etapa 7H/7I) e identityEverChanged nunca setado (undefined, documento pré-7I) → ainda assim confiado, nunca bloqueado indiscriminadamente", async () => {
+    const base = readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20 } }) as any;
+    // Simula um documento Firestore REAL anterior a esta correção: os
+    // campos novos simplesmente não existem no objeto (nunca foram
+    // gravados) — nunca `null` explícito, `undefined` de verdade.
+    delete base.fields.quantityConfirmedForCategory;
+    delete base.fields.quantityConfirmedForProductId;
+    delete base.identityEverChanged;
+    const r = await executeReadyCatalogDraftSideEffects({ conversationId: CONV, organizationId: ORG, channelPhone: null, catalogGroups: [VALID_GROUP], draft: base });
+    expect(r.executed).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalled();
+  });
+
+  // 12. Prova negativa geral — nenhum efeito comercial com quantidade não comprovada, em NENHUM dos cenários perigosos.
+  test("12. PROVA NEGATIVA GERAL: em todo cenário onde a proveniência da quantidade não pôde ser comprovada, NENHUMA função de efeito comercial real é chamada", async () => {
+    const cenariosPerigosos: Array<Partial<CatalogDraft>> = [
+      // Categoria divergente (7H).
+      { category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "placa", quantityConfirmedForProductId: null } },
+      // Produto divergente dentro da mesma categoria (7I, cenário central).
+      { category: "caixa", matchedProductId: "C4TC3M", identityEverChanged: true, fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "caixa", quantityConfirmedForProductId: "SKU_ANTIGO" } },
+      // Carimbo ausente DEPOIS de uma troca real conhecida (identityEverChanged=true) — o buraco central da 7I, item 1.
+      { category: "caixa", matchedProductId: "C4TC3M", identityEverChanged: true, fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: null, quantityConfirmedForProductId: null } },
+    ];
+    for (const overrides of cenariosPerigosos) {
+      jest.clearAllMocks();
+      mockFindGroupOf.mockReturnValue(VALID_GROUP);
+      mockLoadVitreProduct.mockResolvedValue(VALID_PRODUTO);
+      mockCreateVitreDraft.mockResolvedValue({ id: "valeria2_catalog_" + CONV, jaProcessado: false, total: 3300 });
+      mockRequestQuoteReview.mockResolvedValue({ ok: true, jaSolicitado: false });
+      const r = await executeReadyCatalogDraftSideEffects({ conversationId: CONV, organizationId: ORG, channelPhone: null, catalogGroups: [VALID_GROUP], draft: readyDraft(overrides) });
+      expect(r.executed).toBe(false);
+      expect(r.errorCode).toBe("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+      expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+      expect(mockRequestQuoteReview).not.toHaveBeenCalled();
+      expect(mockMarkPromoted).not.toHaveBeenCalled();
+    }
+  });
+});

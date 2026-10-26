@@ -74,21 +74,41 @@ export async function executeReadyCatalogDraftSideEffects(input: CommercialSideE
   // NUNCA é prova suficiente de que o número pertence ao PEDIDO ATUAL —
   // uma troca explícita de produto (Etapa 7E/7F) que falhe ao limpar o
   // draft (escrita Firestore, rara mas real) pode deixar `quantity`
-  // sobrevivendo de um produto JÁ ABANDONADO. Carimbo mínimo
-  // (`quantityConfirmedForCategory`, gravado em `mergeSignalsIntoDraft`
-  // sempre que `quantity` é aceito, com a `category` vigente naquele
-  // momento) comprova a QUE categoria essa quantidade pertence de fato.
+  // sobrevivendo de um produto JÁ ABANDONADO. Dois carimbos mínimos
+  // (`quantityConfirmedForCategory`/`quantityConfirmedForProductId`,
+  // gravados em `mergeSignalsIntoDraft` sempre que `quantity` é aceito,
+  // com a categoria/produto vigentes naquele momento) comprovam a que
+  // pedido essa quantidade pertence de fato.
   //
-  // `null` no carimbo (quantidade confirmada antes de qualquer categoria
-  // ser conhecida, ou draft anterior a esta correção) NUNCA é tratado
-  // como divergência — não há categoria anterior para comparar. Só uma
-  // DIVERGÊNCIA POSITIVA (carimbo não-nulo ≠ categoria atual) interrompe
-  // o efeito comercial — nunca um fallback silencioso para o dado
-  // antigo, nunca uma suposição de que está tudo bem.
-  const categoriaCarimbada = input.draft.fields.quantityConfirmedForCategory;
-  if (categoriaCarimbada != null && categoriaCarimbada !== input.draft.category) {
+  // Achado real da Etapa 7I (2026-10-26), auditoria mais fina: a
+  // Etapa 7H só cobria TROCA DE CATEGORIA — uma troca de PRODUTO
+  // ESPECÍFICO dentro da MESMA categoria (ex.: "quero outra placa, de
+  // outro modelo") nunca divergia no carimbo de categoria sozinho.
+  // `quantityConfirmedForProductId` (chaveado em `matchedProductId`, o
+  // MESMO identificador que este ponto de consumo já usa para carregar
+  // produto/preço reais — nunca um conceito novo de "revisão de
+  // pedido") cobre esse caso.
+  //
+  // Achado real adicional da Etapa 7I: um carimbo AUSENTE (`null`/
+  // nunca gravado — draft "legado", anterior a esta correção) não pode
+  // ser bloqueado incondicionalmente (quebraria atendimentos legítimos
+  // que nunca trocaram de produto), mas também não pode ser confiado
+  // incondicionalmente (um draft que JÁ trocou de categoria/produto em
+  // algum momento, sem nunca ter passado por um turno que regravasse o
+  // carimbo, é exatamente o caso perigoso). `identityEverChanged`
+  // (`catalog_draft.ts`, `true` só quando `mergeSignalsIntoDraft`
+  // detecta uma troca REAL de categoria OU produto, nunca o primeiro
+  // seed) decide isso: carimbo ausente só é confiável quando a
+  // identidade do draft NUNCA mudou.
+  const carimboConfiavel = (carimbo: string | null | undefined, atual: string | null): boolean => {
+    if (carimbo != null) return carimbo === atual; // presente: tem que bater, sempre — nunca um fallback silencioso.
+    return input.draft.identityEverChanged !== true; // ausente: só confiável se a identidade nunca mudou (legado legítimo).
+  };
+  const categoriaOk = carimboConfiavel(input.draft.fields.quantityConfirmedForCategory, input.draft.category);
+  const produtoOk = carimboConfiavel(input.draft.fields.quantityConfirmedForProductId, input.draft.matchedProductId);
+  if (!categoriaOk || !produtoOk) {
     console.error(
-      `[commercial_quote_orchestrator] quantidade recusada — carimbada para categoria "${categoriaCarimbada}", mas o draft agora é "${input.draft.category}" (conversationId=${input.conversationId}). Nunca reaproveitada sem reconfirmação explícita.`
+      `[commercial_quote_orchestrator] quantidade recusada (conversationId=${input.conversationId}) — carimbo categoria="${input.draft.fields.quantityConfirmedForCategory}" (atual="${input.draft.category}"), carimbo produto="${input.draft.fields.quantityConfirmedForProductId}" (atual="${input.draft.matchedProductId}"), identityEverChanged=${input.draft.identityEverChanged}. Nunca reaproveitada sem reconfirmação explícita.`
     );
     return fail("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
   }

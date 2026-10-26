@@ -68,19 +68,35 @@ export interface CatalogDraftFields {
    *
    * Carimbo mínimo, nunca uma reestruturação do documento: toda vez que
    * `quantity` é aceito (`mergeSignalsIntoDraft`), grava aqui a
-   * `category` vigente NAQUELE EXATO momento — nunca o produto/grupo
-   * específico (seria frágil demais: o cliente refina de "uma caixa" →
-   * "esta caixa específica" ao longo de vários turnos, sem re-informar
-   * quantidade, e isso é um fluxo normal, não uma troca de produto).
-   * `null` quando a categoria ainda não era conhecida nesse momento —
-   * tratado como "sem categoria anterior para divergir", nunca como
-   * inválido. Validado no PONTO DE CONSUMO
-   * (`commercial_quote_orchestrator.ts::executeReadyCatalogDraftSideEffects`)
+   * `category` vigente NAQUELE EXATO momento. `null` quando a categoria
+   * ainda não era conhecida nesse momento — tratado como "sem categoria
+   * anterior para divergir", nunca como inválido. Validado no PONTO DE
+   * CONSUMO (`commercial_quote_orchestrator.ts::executeReadyCatalogDraftSideEffects`)
    * contra a `category` ATUAL do draft antes de qualquer efeito
    * comercial real — nunca confiado às cegas, mesmo que a limpeza na
    * origem tenha falhado.
+   *
+   * Achado real da Etapa 7I (2026-10-26), auditoria mais fina: só o
+   * carimbo de CATEGORIA nunca cobre uma troca de PRODUTO ESPECÍFICO
+   * dentro da MESMA categoria (ex.: "quero outra placa, de outro
+   * modelo") — ver `quantityConfirmedForProductId` abaixo, que cobre
+   * exatamente esse caso usando `matchedProductId`, já existente e já
+   * usado pelo próprio ponto de consumo para carregar o produto.
    */
   quantityConfirmedForCategory: string | null;
+  /**
+   * Etapa 7I (2026-10-26) — ver nota em `quantityConfirmedForCategory`.
+   * Carimbo gêmeo, mesma disciplina: grava `matchedProductId` vigente no
+   * momento em que `quantity` é aceito — nunca um conceito novo de
+   * "revisão de pedido", só o identificador de produto MAIS GRANULAR que
+   * já existe no modelo (o mesmo que `executeReadyCatalogDraftSideEffects`
+   * já usa para carregar o produto e o preço reais). `null` quando o
+   * produto ainda não estava identificado nesse momento (fluxo normal de
+   * refinar "uma caixa" → "este modelo específico" NUNCA é tratado como
+   * divergência só por isso — ver `identityEverChanged` para como o
+   * ponto de consumo decide se confia num carimbo ausente).
+   */
+  quantityConfirmedForProductId: string | null;
   customDimensions: { larguraCm: number; alturaCm: number; profundidadeCm?: number | null } | null;
   personalization: string[]; // ex.: ["adesivo_logo_tampa"]
   desiredDeadline: string | null; // ISO-8601, sempre "desejado", nunca "confirmado"
@@ -126,6 +142,27 @@ export interface CatalogDraft {
   promovidoParaTipo?: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff" | null;
   promovidoParaId?: string | null;
 
+  /**
+   * Etapa 7I (2026-10-26) — achado real: um draft "legado" (criado antes
+   * desta correção existir, ou qualquer documento cujos carimbos de
+   * quantidade — `quantityConfirmedForCategory`/`quantityConfirmedForProductId`
+   * — nunca chegaram a ser gravados) não pode ser bloqueado
+   * incondicionalmente no ponto de consumo só por FALTA de carimbo —
+   * isso quebraria atendimentos legítimos que nunca trocaram de produto.
+   * Mas também não pode ser confiado incondicionalmente — um draft que
+   * JÁ trocou de categoria/produto em algum momento, sem nunca ter
+   * passado por um turno que regravasse o carimbo, é exatamente o caso
+   * perigoso.
+   *
+   * `true` SÓ quando `mergeSignalsIntoDraft` detecta uma mudança REAL de
+   * `category` OU `matchedProductId` (um valor não-nulo substituindo
+   * outro valor não-nulo DIFERENTE — nunca o primeiro seed, que é
+   * null→algo, sempre normal). Nunca revertido para `false`. Usado
+   * SOMENTE para decidir se um carimbo AUSENTE pode ser confiado no
+   * ponto de consumo — nunca para nenhuma outra decisão de negócio.
+   */
+  identityEverChanged: boolean;
+
   createdAt: number;
   updatedAt: number;
 }
@@ -147,13 +184,14 @@ export function emptyCatalogDraft(conversationId: string, atendimentoId: string 
     clientConfirmed: false,
     customizationRequired: false,
     customizationReason: null,
-    fields: { quantity: null, quantityConfirmedForCategory: null, customDimensions: null, personalization: [], desiredDeadline: null, deliveryData: null },
+    fields: { quantity: null, quantityConfirmedForCategory: null, quantityConfirmedForProductId: null, customDimensions: null, personalization: [], desiredDeadline: null, deliveryData: null },
     fieldSources: {},
     qualificationStatus: "QUALIFYING_CATALOG",
     missingFields: [],
     promovido: false,
     promovidoParaTipo: null,
     promovidoParaId: null,
+    identityEverChanged: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -267,6 +305,13 @@ export function mergeSignalsIntoDraft(
     // matchedProductId/matchedProductSku/baseCatalogGroupId/baseProductId/baseProductSku só são
     // sobrescritos quando a resolução deste turno realmente aponta algo — nunca apaga um valor
     // anterior por causa de um turno AMBIGUOUS subsequente.
+    //
+    // Etapa 7I — `identityEverChanged`: só marcado quando um `matchedProductId`
+    // JÁ CONFIRMADO (não-nulo) é substituído por outro DIFERENTE — nunca no
+    // primeiro match (null→algo, sempre normal).
+    if (resolution.matchedProductId && draft.matchedProductId != null && draft.matchedProductId !== resolution.matchedProductId) {
+      next.identityEverChanged = true;
+    }
     if (resolution.matchedProductId) next.matchedProductId = resolution.matchedProductId;
     if (resolution.matchedProductSku) next.matchedProductSku = resolution.matchedProductSku;
     if (resolution.baseCatalogGroupId) next.baseCatalogGroupId = resolution.baseCatalogGroupId;
@@ -276,18 +321,25 @@ export function mergeSignalsIntoDraft(
   }
 
   if (fieldUpdate.category !== undefined && fieldUpdate.category !== null) {
+    // Etapa 7I — mesma disciplina do matchedProductId acima: só marca
+    // `identityEverChanged` numa troca REAL (não-nulo → diferente
+    // não-nulo), nunca no primeiro seed.
+    if (draft.category != null && draft.category !== fieldUpdate.category) {
+      next.identityEverChanged = true;
+    }
     next.category = fieldUpdate.category;
     next.fieldSources.category = source;
   }
   if (fieldUpdate.quantity !== undefined && fieldUpdate.quantity !== null) {
     next.fields.quantity = fieldUpdate.quantity;
     next.fieldSources.quantity = source;
-    // Etapa 7H — ver CatalogDraftFields.quantityConfirmedForCategory.
-    // Sempre a `category` JÁ ATUALIZADA nesta mesma chamada (o bloco
-    // acima, que processa `fieldUpdate.category`, roda ANTES deste —
-    // nunca a categoria antiga, mesmo quando as duas mudam na mesma
-    // mensagem).
+    // Etapa 7H/7I — ver CatalogDraftFields.quantityConfirmedForCategory/
+    // quantityConfirmedForProductId. Sempre os valores JÁ ATUALIZADOS
+    // nesta mesma chamada (os blocos acima, que processam
+    // `resolution`/`fieldUpdate.category`, rodam ANTES deste — nunca o
+    // valor antigo, mesmo quando tudo muda na mesma mensagem).
     next.fields.quantityConfirmedForCategory = next.category;
+    next.fields.quantityConfirmedForProductId = next.matchedProductId;
   }
   if (fieldUpdate.customDimensions !== undefined && fieldUpdate.customDimensions !== null) {
     next.fields.customDimensions = fieldUpdate.customDimensions;
