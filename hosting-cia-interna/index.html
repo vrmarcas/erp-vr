@@ -6,151 +6,276 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Central de Inteligência — Homologação Interna</title>
 <!--
-  Implantação Controlada, Etapa 5AG (2026-10-23) — interface EXCLUSIVA
-  da Central de Inteligência da Valéria, publicada SÓ no Hosting de
-  "erp-vrmarcas-cia-interna" (homologação interna, nunca produção).
+  Implantação Controlada, Etapa 6B (2026-10-26) — Central de
+  Inteligência 2.0: mesma interface EXCLUSIVA da Etapa 5AG/5AI
+  (publicada SÓ no Hosting de "erp-vrmarcas-cia-interna", homologação
+  interna, nunca produção), agora reorganizada como aplicação de
+  avaliação contínua (navegação lateral, Dashboard, Histórico de
+  simulações) em vez de um formulário técnico único.
 
   NUNCA referencia: erp-vrmarcas (produção), o agente de atendimento
-  humano externo usado em produção, a Graph API da Meta, nenhum provedor
-  de linguagem pago real, nenhuma página administrativa do ERP, nenhum
-  dado comercial real. Chama exclusivamente as 5 Cloud Functions deste
-  projeto isolado (3 administrativas da Central + 2 de simulação da
-  Valéria) — todas já com seu próprio contrato de segurança no backend
-  (Master + isTeste + ambiente), auditado nas Etapas 5N-5AF.
+  humano externo usado em produção, a Graph API da Meta, nenhum
+  provedor de linguagem pago real, nenhuma página administrativa do
+  ERP, nenhum dado comercial real. Chama exclusivamente as 5 Cloud
+  Functions deste projeto isolado — nenhum endpoint novo nesta etapa.
 
-  O bloqueio visual abaixo (botões desabilitados até confirmar Master)
-  é só UX — a autorização REAL é sempre do backend
-  (requireMasterCaller/assertSimulacaoCentralAutorizada/isTeste), nunca
-  desta página. Mesmo que alguém edite o HTML/JS no navegador, nenhuma
-  chamada passa sem o Firebase Auth real + o perfil Master real.
+  Dashboard/Histórico são 100% LEITURA direta do Firestore, usando
+  SÓ coleções já autorizadas pelas Rules publicadas para isMaster()/
+  isComercial() (atendimentos+mensagens, valeria_briefings,
+  valeria_feedback, valeria_feedback_classificacao,
+  valeria_regression_case, atendimentos_audit_log) — NUNCA
+  valeria_catalog_drafts, que não tem nenhuma regra (negado por padrão
+  pelo catch-all fail-closed do firestore.rules). Nenhuma consulta
+  combina `where` de igualdade com `orderBy` em campo diferente (isso
+  exigiria um índice composto novo, não autorizado nesta rodada) —
+  listas são ordenadas no cliente, sobre um lote limitado já lido.
+
+  O bloqueio visual (sidebar/telas ocultas até confirmar Master) é só
+  UX — a autorização REAL é sempre do backend (Firestore Rules +
+  requireMasterCaller nas Cloud Functions), nunca desta página.
 
   firebaseConfig.apiKey é a chave Web PÚBLICA do projeto (nunca uma
-  credencial de servidor) — o mesmo valor já usado nas páginas de
-  diagnóstico local das Etapas 5P/5Y, aqui só formalizado para
-  publicação. Nenhum segredo, nenhum token, nenhuma credencial de
-  serviço aparece em nenhum lugar deste arquivo.
+  credencial de servidor).
 -->
 <style>
-  :root { color-scheme: light; }
-  body { font-family: -apple-system, system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px 64px; color: #1a1a1a; }
-  h1 { font-size: 1.35rem; margin-bottom: 4px; }
-  h2 { font-size: 1.05rem; }
-  h3 { font-size: 0.95rem; margin-bottom: 4px; }
-  .banner { background: #fff3cd; border: 1px solid #e0b400; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.88rem; }
-  .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-  label { display: block; font-size: 0.85rem; margin-top: 8px; color: #444; }
-  input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; margin-top: 2px; border: 1px solid #ccc; border-radius: 4px; font-family: inherit; }
-  button { margin-top: 10px; padding: 8px 14px; border-radius: 6px; border: 1px solid #999; background: #f3f3f3; cursor: pointer; }
-  button:disabled { opacity: 0.5; cursor: not-allowed; }
-  button.primary { background: #2563eb; color: white; border-color: #2563eb; }
-  button.secondary { background: #fff; }
-  .status-ok { color: #0a7a2a; font-weight: 600; }
-  .status-bad { color: #b00020; font-weight: 600; }
-  .status-empty { color: #666; font-style: italic; }
-  pre { background: #f7f7f7; border: 1px solid #eee; border-radius: 6px; padding: 10px; overflow-x: auto; font-size: 0.8rem; white-space: pre-wrap; word-break: break-word; min-height: 1.2em; }
-  .chat-log { max-height: 260px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; background: #fafafa; }
-  .msg { margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; max-width: 80%; }
+  :root {
+    color-scheme: light;
+    --bg: #f4f6f9; --card: #ffffff; --border: #e2e6ec; --text: #1a1f29; --muted: #6b7280;
+    --primary: #2563eb; --primary-dark: #1e3a8a; --ok: #0a7a2a; --bad: #b00020; --warn: #9a6700;
+    --sidebar-w: 220px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); }
+  h1, h2, h3 { margin: 0 0 4px; }
+  h1 { font-size: 1.1rem; } h2 { font-size: 1.15rem; } h3 { font-size: 0.95rem; }
+  p { margin: 4px 0; }
+  label { display: block; font-size: 0.85rem; margin-top: 10px; color: #444; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; margin-top: 3px; border: 1px solid #ccc; border-radius: 6px; font-family: inherit; font-size: 0.92rem; }
+  button { padding: 8px 14px; border-radius: 6px; border: 1px solid #c7ccd4; background: #fff; cursor: pointer; font-size: 0.88rem; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: var(--primary); color: white; border-color: var(--primary); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .status-ok { color: var(--ok); font-weight: 600; }
+  .status-bad { color: var(--bad); font-weight: 600; }
+  .status-empty { color: var(--muted); font-style: italic; }
+  .status-warn { color: var(--warn); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  .hidden { display: none !important; }
+  pre.diag { background: #f7f7f7; border: 1px solid #eee; border-radius: 6px; padding: 10px; overflow-x: auto; font-size: 0.78rem; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  details.diag-box { margin-top: 10px; }
+  details.diag-box summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); }
+
+  /* ── Login gate ── */
+  #loginGate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #loginGate .card { max-width: 380px; width: 100%; }
+  .banner { background: #fff3cd; border: 1px solid #e0b400; border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; font-size: 0.8rem; }
+  .projectTag { font-family: monospace; background: #eef; padding: 1px 5px; border-radius: 4px; }
+
+  /* ── App shell ── */
+  #appShell { display: flex; min-height: 100vh; }
+  #sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--primary-dark); color: #dbe4ff; padding: 16px 10px; position: fixed; top: 0; left: 0; height: 100vh; overflow-y: auto; transition: transform 0.2s; z-index: 20; }
+  #sidebar h1 { color: #fff; font-size: 1rem; padding: 0 8px 14px; border-bottom: 1px solid rgba(255,255,255,0.15); margin-bottom: 10px; }
+  #sidebar .envTag { display: block; font-size: 0.68rem; color: #a9c0ff; padding: 0 8px 10px; }
+  .nav-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; border: none; color: #c6d3f5; padding: 10px 10px; border-radius: 6px; font-size: 0.88rem; margin-bottom: 2px; }
+  .nav-btn:hover { background: rgba(255,255,255,0.08); }
+  .nav-btn.active { background: #fff; color: var(--primary-dark); font-weight: 600; }
+  #main { flex: 1; margin-left: var(--sidebar-w); padding: 18px 24px 60px; max-width: 980px; }
+  #topbar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 0.82rem; color: var(--muted); }
+  #sidebarToggle { display: none; }
+
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* ── Dashboard ── */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat-card .num { font-size: 1.7rem; font-weight: 700; }
+  .stat-card .lbl { font-size: 0.78rem; color: var(--muted); }
+  .activity-item { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+  .activity-item:last-child { border-bottom: none; }
+  .activity-item .when { color: var(--muted); font-size: 0.75rem; }
+
+  /* ── Histórico ── */
+  .atd-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; background: #fff; }
+  .atd-row:hover { border-color: var(--primary); }
+  .atd-row .meta { font-size: 0.78rem; color: var(--muted); }
+  .badge { display: inline-block; font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
+  .badge.humano { background: #fde2e2; color: var(--bad); }
+  .badge.valeria { background: #e3f3e6; color: var(--ok); }
+  .badge.briefing { background: #e8edff; color: var(--primary-dark); }
+
+  /* ── Conversa (detalhe) ── */
+  .chat-log { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fafafa; }
+  .msg { margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; max-width: 80%; font-size: 0.88rem; }
   .msg.customer { background: #e0ecff; margin-left: auto; text-align: right; }
   .msg.valeria { background: #e8f5e9; }
-  .msg.system { background: #fff3cd; font-size: 0.82rem; text-align: center; max-width: 100%; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-  .tabs button { margin-top: 0; }
-  .tabs button.active { background: #1e293b; color: white; border-color: #1e293b; }
-  .hidden { display: none; }
-  .projectTag { font-family: monospace; background: #eef; padding: 2px 6px; border-radius: 4px; }
-  footer { margin-top: 32px; font-size: 0.78rem; color: #888; text-align: center; }
+  .msg.system { background: #fff3cd; font-size: 0.78rem; text-align: center; max-width: 100%; }
+  .brief-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; font-size: 0.85rem; margin-top: 8px; }
+  .brief-field .k { color: var(--muted); font-size: 0.72rem; }
+  .brief-field .v { font-weight: 600; }
+
+  footer { margin-top: 32px; font-size: 0.75rem; color: var(--muted); text-align: center; }
+
+  @media (max-width: 760px) {
+    #sidebar { transform: translateX(-100%); }
+    #sidebar.open { transform: translateX(0); }
+    #main { margin-left: 0; padding: 14px; }
+    #sidebarToggle { display: inline-block; }
+  }
 </style>
 </head>
 <body>
 
-<h1>Central de Inteligência — Valéria</h1>
-<div class="banner">
-  Projeto: <span class="projectTag">erp-vrmarcas-cia-interna</span> (homologação interna, nunca produção).
-  Toda ação aqui cria apenas dados <b>sintéticos</b> (<code>isTeste:true</code>), nunca atendimentos reais.
-  Nunca aciona WhatsApp/Meta real, o agente externo de atendimento humano ou um provedor de linguagem pago real — provedor de linguagem sempre roteirizado.
-</div>
-
-<div class="card" id="loginCard">
-  <h2>1. Login (Firebase Authentication)</h2>
-  <label>E-mail</label>
-  <input type="email" id="email" autocomplete="username" />
-  <label>Senha</label>
-  <input type="password" id="password" autocomplete="current-password" />
-  <div>
-    <button class="primary" id="btnLogin">Entrar</button>
-    <button id="btnLogout" disabled>Sair</button>
+<!-- ───────────────────────── Login gate ───────────────────────── -->
+<div id="loginGate">
+  <div class="card">
+    <div class="banner">
+      Projeto: <span class="projectTag">erp-vrmarcas-cia-interna</span> (homologação interna, nunca produção).
+      Dados sempre sintéticos (<code>isTeste:true</code>) — nunca WhatsApp/Meta real, agente externo de atendimento humano ou provedor de linguagem pago real.
+    </div>
+    <h2>Central de Inteligência — Valéria</h2>
+    <label>E-mail</label>
+    <input type="email" id="email" autocomplete="username" />
+    <label>Senha</label>
+    <input type="password" id="password" autocomplete="current-password" />
+    <div style="margin-top:12px;">
+      <button class="primary" id="btnLogin">Entrar</button>
+    </div>
+    <p id="loginStatus" class="status-empty" style="margin-top:10px;">Não autenticado.</p>
+    <p id="masterStatus" class="status-empty"></p>
   </div>
-  <p id="loginStatus" class="status-empty">Não autenticado.</p>
 </div>
 
-<div class="card" id="masterCard">
-  <h2>2. Perfil Master</h2>
-  <p id="masterStatus" class="status-empty">Faça login para verificar.</p>
+<!-- ───────────────────────── App shell ───────────────────────── -->
+<div id="appShell" class="hidden">
+  <nav id="sidebar">
+    <h1>Central de Inteligência</h1>
+    <span class="envTag">erp-vrmarcas-cia-interna · homologação</span>
+    <button class="nav-btn active" data-view="dashboard">📊 Dashboard</button>
+    <button class="nav-btn" data-view="historico">🕘 Histórico de simulações</button>
+    <button class="nav-btn" data-view="simulador">💬 Simulador de conversas</button>
+    <button class="nav-btn" data-view="feedback">📝 Feedback &amp; classificação</button>
+    <button class="nav-btn" data-view="regressao">🧪 Regressões</button>
+  </nav>
+
+  <main id="main">
+    <div id="topbar">
+      <button id="sidebarToggle" class="ghost" onclick="document.getElementById('sidebar').classList.toggle('open')">☰ Menu</button>
+      <span id="userEmailTag"></span>
+      <button class="ghost" id="btnLogout">Sair</button>
+    </div>
+
+    <!-- ── Dashboard ── -->
+    <section class="view active" id="view-dashboard">
+      <h2>Dashboard</h2>
+      <p style="color:var(--muted);font-size:0.85rem;">Indicadores lidos diretamente do Firestore deste projeto — nunca uma métrica inventada; "—" sempre que o dado não puder ser obtido.</p>
+      <div class="stat-grid" id="statGrid">
+        <div class="stat-card"><div class="num status-empty">…</div><div class="lbl">Conversas simuladas</div></div>
+        <div class="stat-card"><div class="num status-empty">…</div><div class="lbl">Feedbacks registrados</div></div>
+        <div class="stat-card"><div class="num status-empty">…</div><div class="lbl">Casos de regressão</div></div>
+        <div class="stat-card"><div class="num status-empty">…</div><div class="lbl">Transferências humanas simuladas</div></div>
+      </div>
+      <div class="card">
+        <h3>Últimas atividades</h3>
+        <div id="activityList"><p class="status-empty">Carregando…</p></div>
+      </div>
+    </section>
+
+    <!-- ── Histórico ── -->
+    <section class="view" id="view-historico">
+      <h2>Histórico de simulações</h2>
+      <p style="color:var(--muted);font-size:0.85rem;">Atendimentos sintéticos (<code>isTeste:true</code>) criados pelo Simulador. Clique num registro para ver a conversa completa.</p>
+      <div id="historicoList"><p class="status-empty">Carregando…</p></div>
+      <button class="ghost" id="btnHistoricoMais" class="hidden">Carregar mais</button>
+
+      <div id="historicoDetalhe" class="card hidden" style="margin-top:14px;">
+        <button class="ghost" id="btnFecharDetalhe">← Voltar à lista</button>
+        <h3 id="detalheTitulo">Atendimento</h3>
+        <p id="detalheMeta" class="status-empty"></p>
+        <h3 style="margin-top:14px;">Conversa</h3>
+        <div class="chat-log" id="detalheChatLog"><p class="status-empty">Carregando…</p></div>
+        <h3 style="margin-top:14px;">Briefing técnico</h3>
+        <div id="detalheBriefing"><p class="status-empty">Carregando…</p></div>
+        <h3 style="margin-top:14px;">Eventos de handoff / auditoria</h3>
+        <div id="detalheAuditoria"><p class="status-empty">Carregando…</p></div>
+        <details class="diag-box">
+          <summary>Diagnóstico técnico (JSON bruto)</summary>
+          <pre class="diag" id="detalheJsonBruto"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- ── Simulador (funcionalidade existente, preservada) ── -->
+    <section class="view" id="view-simulador">
+      <h2>Simulador de conversas (ciaSimularMensagemValeria)</h2>
+      <div class="card">
+        <p style="font-size:0.85rem;color:var(--muted)">
+          Cada envio é um clique separado. A conversa continua pelo mesmo <code>sessionId</code> (gerado uma vez abaixo).
+          Peça um produto, informe dimensões/espessura/quantidade e, se quiser, peça para falar com um atendente humano.
+        </p>
+        <label>sessionId desta conversa</label>
+        <input id="sessionId" readonly />
+        <div class="chat-log" id="chatLog"><p class="status-empty">Nenhuma mensagem ainda.</p></div>
+        <label>Mensagem da cliente sintética</label>
+        <textarea id="textoCliente" rows="2">Oi, queria um orçamento de uma placa de acrílico</textarea>
+        <div style="margin-top:8px;">
+          <button class="primary" id="btnEnviarMensagem" disabled>Enviar mensagem</button>
+          <button id="btnNovaConversa">Reiniciar conversa (novo sessionId)</button>
+        </div>
+        <p id="estadoAtendimento" class="status-empty">—</p>
+        <details class="diag-box"><summary>Diagnóstico técnico (JSON bruto)</summary><pre class="diag" id="outMensagem"></pre></details>
+      </div>
+    </section>
+
+    <!-- ── Feedback & classificação (funcionalidade existente, preservada) ── -->
+    <section class="view" id="view-feedback">
+      <h2>Feedback e classificação</h2>
+      <div class="card">
+        <h3>Registrar feedback (ciaRegistrarFeedback)</h3>
+        <label>atendimentoId</label>
+        <input id="atendimentoId" placeholder="atendimentoId de uma mensagem já existente" />
+        <label>mensagemId (mensagem da Valéria, dentro desse atendimento)</label>
+        <input id="mensagemId" />
+        <label>resultado</label>
+        <input id="resultado" value="adequada" />
+        <div style="margin-top:8px;"><button class="primary" id="btnFeedback" disabled>Registrar feedback</button></div>
+        <details class="diag-box"><summary>Diagnóstico técnico</summary><pre class="diag" id="outFeedback"></pre></details>
+      </div>
+      <div class="card">
+        <h3>Classificar feedback (ciaClassificarFeedback)</h3>
+        <label>feedbackId (preenchido automaticamente acima, ou informe manualmente)</label>
+        <input id="feedbackId" />
+        <label>categoria</label>
+        <input id="categoria" value="outro" />
+        <label>prioridade</label>
+        <input id="prioridade" value="media" />
+        <div style="margin-top:8px;"><button class="primary" id="btnClassificar" disabled>Classificar feedback</button></div>
+        <details class="diag-box"><summary>Diagnóstico técnico</summary><pre class="diag" id="outClassificar"></pre></details>
+      </div>
+      <div class="card">
+        <h3>Gerar caso de regressão a partir do feedback (ciaGerarCasoRegressao)</h3>
+        <label>feedbackId (mesmo de cima)</label>
+        <input id="feedbackIdRegressao" />
+        <div style="margin-top:8px;"><button class="primary" id="btnGerarRegressao" disabled>Gerar caso de regressão</button></div>
+        <details class="diag-box"><summary>Diagnóstico técnico</summary><pre class="diag" id="outGerarRegressao"></pre></details>
+      </div>
+    </section>
+
+    <!-- ── Regressão (funcionalidade existente, preservada) ── -->
+    <section class="view" id="view-regressao">
+      <h2>Regressões</h2>
+      <div class="card">
+        <h3>Executar caso de regressão (ciaExecutarCasoRegressaoLocal)</h3>
+        <label>caseId</label>
+        <input id="caseId" placeholder="ID de um valeria_regression_case existente" />
+        <div style="margin-top:8px;"><button class="primary" id="btnRegressaoExec" disabled>Executar caso de regressão</button></div>
+        <details class="diag-box"><summary>Diagnóstico técnico</summary><pre class="diag" id="outRegressaoExec"></pre></details>
+      </div>
+    </section>
+
+    <footer>Central de Inteligência — uso exclusivo Master, dados sintéticos, projeto de homologação interna.</footer>
+  </main>
 </div>
-
-<div id="appArea" class="hidden">
-  <div class="tabs">
-    <button class="tab-btn active" data-tab="simulacao">Simular conversa</button>
-    <button class="tab-btn" data-tab="regressao">Regressão</button>
-    <button class="tab-btn" data-tab="feedback">Feedback &amp; classificação</button>
-  </div>
-
-  <section id="tab-simulacao" class="card">
-    <h2>3. Simulação sintética (ciaSimularMensagemValeria)</h2>
-    <p style="font-size:0.85rem;color:#666">
-      Cada envio é um clique separado. A conversa continua pelo mesmo <code>sessionId</code> (gerado uma vez abaixo).
-      Peça um produto, informe dimensões/espessura/quantidade e, se quiser, peça para falar com um atendente humano.
-    </p>
-    <label>sessionId desta conversa</label>
-    <input id="sessionId" readonly />
-    <div class="chat-log" id="chatLog"><p class="status-empty">Nenhuma mensagem ainda.</p></div>
-    <label>Mensagem da cliente sintética</label>
-    <textarea id="textoCliente" rows="2">Oi, queria um orçamento de uma placa de acrílico</textarea>
-    <button class="primary" id="btnEnviarMensagem" disabled>Enviar mensagem</button>
-    <button class="secondary" id="btnNovaConversa">Reiniciar conversa (novo sessionId)</button>
-    <p id="estadoAtendimento" class="status-empty">—</p>
-    <pre id="outMensagem"></pre>
-  </section>
-
-  <section id="tab-regressao" class="card hidden">
-    <h2>4. Regressão determinística (ciaExecutarCasoRegressaoLocal)</h2>
-    <label>caseId</label>
-    <input id="caseId" placeholder="ID de um valeria_regression_case existente" />
-    <button class="primary" id="btnRegressaoExec" disabled>Executar caso de regressão</button>
-    <pre id="outRegressaoExec"></pre>
-  </section>
-
-  <section id="tab-feedback" class="card hidden">
-    <h2>5. Feedback e classificação (ciaRegistrarFeedback / ciaClassificarFeedback / ciaGerarCasoRegressao)</h2>
-    <h3>5.1 — Registrar feedback</h3>
-    <label>atendimentoId</label>
-    <input id="atendimentoId" placeholder="atendimentoId de uma mensagem já existente" />
-    <label>mensagemId (mensagem da Valéria, dentro desse atendimento)</label>
-    <input id="mensagemId" />
-    <label>resultado</label>
-    <input id="resultado" value="adequada" />
-    <button class="primary" id="btnFeedback" disabled>Registrar feedback</button>
-    <pre id="outFeedback"></pre>
-
-    <h3>5.2 — Classificar feedback</h3>
-    <label>feedbackId (preenchido automaticamente após 5.1, ou informe manualmente)</label>
-    <input id="feedbackId" />
-    <label>categoria</label>
-    <input id="categoria" value="outro" />
-    <label>prioridade</label>
-    <input id="prioridade" value="media" />
-    <button class="primary" id="btnClassificar" disabled>Classificar feedback</button>
-    <pre id="outClassificar"></pre>
-
-    <h3>5.3 — Gerar caso de regressão a partir do feedback</h3>
-    <label>feedbackId (mesmo de cima)</label>
-    <input id="feedbackIdRegressao" />
-    <button class="primary" id="btnGerarRegressao" disabled>Gerar caso de regressão</button>
-    <pre id="outGerarRegressao"></pre>
-  </section>
-</div>
-
-<footer>Central de Inteligência — uso exclusivo Master, dados sintéticos, projeto de homologação interna.</footer>
 
 <!-- Firebase Web SDK — compat (CDN oficial gstatic), só Auth/Functions/Firestore. -->
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -175,19 +300,29 @@ const db = firebase.firestore();
 
 const el = (id) => document.getElementById(id);
 function setBusy(btn, busy) { btn.disabled = busy; }
+function fmtData(ms) {
+  if (!ms) return "—";
+  try { return new Date(ms).toLocaleString("pt-BR"); } catch (e) { return "—"; }
+}
 
 function novoSessionId() {
   return "sess_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
 }
 el("sessionId").value = novoSessionId();
 
-// ── Abas ─────────────────────────────────────────────────────────────────
-document.querySelectorAll(".tab-btn").forEach((btn) => {
+// ── Navegação lateral ────────────────────────────────────────────────────
+let dashboardCarregado = false;
+let historicoCarregado = false;
+
+document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll("#appArea section").forEach((s) => s.classList.add("hidden"));
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
     btn.classList.add("active");
-    el("tab-" + btn.dataset.tab).classList.remove("hidden");
+    el("view-" + btn.dataset.view).classList.add("active");
+    el("sidebar").classList.remove("open");
+    if (btn.dataset.view === "dashboard" && !dashboardCarregado) { dashboardCarregado = true; carregarDashboard(); }
+    if (btn.dataset.view === "historico" && !historicoCarregado) { historicoCarregado = true; carregarHistorico(); }
   });
 });
 
@@ -212,15 +347,15 @@ auth.onAuthStateChanged(async (user) => {
   if (!user) {
     el("loginStatus").textContent = "Não autenticado.";
     el("loginStatus").className = "status-empty";
-    el("btnLogout").disabled = true;
-    el("masterStatus").textContent = "Faça login para verificar.";
-    el("masterStatus").className = "status-empty";
-    el("appArea").classList.add("hidden");
+    el("masterStatus").textContent = "";
+    el("loginGate").classList.remove("hidden");
+    el("appShell").classList.add("hidden");
     botoesFn.forEach((b) => (b.disabled = true));
+    dashboardCarregado = false;
+    historicoCarregado = false;
     return;
   }
   el("loginStatus").innerHTML = '<span class="status-ok">Autenticado como ' + user.email + '</span>';
-  el("btnLogout").disabled = false;
 
   // Dupla verificação (claim do token + documento Firestore) — a MESMA
   // disciplina que o backend (requireMasterCaller) já aplica a cada
@@ -233,19 +368,249 @@ auth.onAuthStateChanged(async (user) => {
     const docFuncao = userDoc.exists ? userDoc.data().funcao : null;
     const docAtivo = userDoc.exists ? userDoc.data().ativo : null;
     const isMaster = claimRole === "master" && docFuncao === "master" && (docAtivo === 1 || docAtivo === true);
-    el("masterStatus").innerHTML = isMaster
-      ? '<span class="status-ok">Master confirmado — ' + user.email + '</span>'
-      : '<span class="status-bad">Não é Master — acesso às ferramentas abaixo permanece bloqueado.</span>';
-    el("masterStatus").className = "";
-    el("appArea").classList.toggle("hidden", !isMaster);
-    botoesFn.forEach((b) => (b.disabled = !isMaster));
+    if (isMaster) {
+      el("loginGate").classList.add("hidden");
+      el("appShell").classList.remove("hidden");
+      el("userEmailTag").textContent = user.email + " · Master";
+      botoesFn.forEach((b) => (b.disabled = false));
+      if (!dashboardCarregado) { dashboardCarregado = true; carregarDashboard(); }
+    } else {
+      el("masterStatus").innerHTML = '<span class="status-bad">Não é Master — acesso negado.</span>';
+      el("appShell").classList.add("hidden");
+      el("loginGate").classList.remove("hidden");
+    }
   } catch (e) {
     el("masterStatus").innerHTML = '<span class="status-bad">Erro ao verificar perfil: ' + e.message + '</span>';
-    el("appArea").classList.add("hidden");
+    el("appShell").classList.add("hidden");
+    el("loginGate").classList.remove("hidden");
   }
 });
 
-// ── 3. Simulação ─────────────────────────────────────────────────────────
+// ── Dashboard ────────────────────────────────────────────────────────────
+// Toda consulta aqui é equality-only (count() sobre um único `where`) ou
+// orderBy puro de um único campo — nenhuma combinação where+orderBy em
+// campos diferentes, que exigiria um índice composto novo (não
+// autorizado nesta rodada). Contagens usam a agregação nativa count()
+// (1 leitura agregada, nunca baixa os documentos); se o SDK não suportar
+// (versão antiga do navegador), cai para contagem aproximada limitada.
+async function contarComFallback(query, limiteFallback) {
+  try {
+    const snap = await query.count().get();
+    return { valor: snap.data().count, aproximado: false };
+  } catch (e) {
+    try {
+      const snap = await query.limit(limiteFallback).get();
+      return { valor: snap.size, aproximado: snap.size >= limiteFallback };
+    } catch (e2) {
+      return { valor: null, aproximado: false, erro: e2.message };
+    }
+  }
+}
+
+function renderStat(card, resultado, sufixoAprox) {
+  const numEl = card.querySelector(".num");
+  if (resultado.erro) {
+    numEl.textContent = "—";
+    numEl.className = "num status-bad";
+    numEl.title = resultado.erro;
+    return;
+  }
+  numEl.textContent = resultado.valor === null ? "—" : String(resultado.valor) + (resultado.aproximado ? sufixoAprox : "");
+  numEl.className = "num";
+}
+
+async function carregarDashboard() {
+  const cards = document.querySelectorAll("#statGrid .stat-card");
+  const [simulacoes, feedbacks, regressao, handoffs] = await Promise.all([
+    contarComFallback(db.collection("atendimentos").where("isTeste", "==", true), 500),
+    contarComFallback(db.collection("valeria_feedback"), 500),
+    contarComFallback(db.collection("valeria_regression_case"), 500),
+    contarComFallback(db.collection("atendimentos_audit_log").where("action", "==", "cia_simular_handoff_humano_simulado"), 500),
+  ]);
+  renderStat(cards[0], simulacoes, "+");
+  renderStat(cards[1], feedbacks, "+");
+  renderStat(cards[2], regressao, "+");
+  renderStat(cards[3], handoffs, "+");
+
+  // Últimas atividades — a coleção atendimentos_audit_log tem DUAS
+  // convenções de campo de data, conforme a Cloud Function que grava
+  // (achado real desta auditoria): cia_local_auth.ts::writeLocalAudit usa
+  // "createdAt" (ciaSimularMensagemValeria/handoff simulado);
+  // functions/src/auth_helper.ts::writeAudit usa "timestamp"
+  // (ciaRegistrarFeedback/ciaClassificarFeedback/ciaGerarCasoRegressao).
+  // Cada orderBy é puro (um único campo, sem where combinado) — nenhum
+  // índice composto necessário — os dois resultados são mesclados e
+  // ordenados no cliente.
+  try {
+    const [porCreatedAt, porTimestamp] = await Promise.all([
+      db.collection("atendimentos_audit_log").orderBy("createdAt", "desc").limit(10).get(),
+      db.collection("atendimentos_audit_log").orderBy("timestamp", "desc").limit(10).get(),
+    ]);
+    const todos = [];
+    porCreatedAt.forEach((d) => todos.push({ ...d.data(), _when: d.data().createdAt }));
+    porTimestamp.forEach((d) => todos.push({ ...d.data(), _when: d.data().timestamp }));
+    todos.sort((a, b) => (b._when || 0) - (a._when || 0));
+    const top = todos.slice(0, 10);
+    const list = el("activityList");
+    if (top.length === 0) {
+      list.innerHTML = '<p class="status-empty">Nenhuma atividade registrada ainda.</p>';
+    } else {
+      list.innerHTML = top
+        .map((a) => `<div class="activity-item"><div>${escapeHtml(a.action || "ação desconhecida")}</div><div class="when">${fmtData(a._when)}${a.callerUid ? " · " + escapeHtml(a.callerUid) : ""}</div></div>`)
+        .join("");
+    }
+  } catch (e) {
+    el("activityList").innerHTML = '<p class="status-bad">Erro ao carregar atividades: ' + escapeHtml(e.message) + '</p>';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// ── Histórico de simulações ──────────────────────────────────────────────
+// Leitura ÚNICA, equality-only (isTeste==true), limite conservador —
+// NUNCA where+orderBy combinados (evita exigir índice composto novo).
+// Ordenação/paginação são feitas no cliente sobre este lote já lido.
+let historicoTodos = [];
+let historicoExibidos = 0;
+const HISTORICO_LOTE = 20;
+const HISTORICO_LIMITE_LEITURA = 200;
+
+async function carregarHistorico() {
+  el("historicoList").innerHTML = '<p class="status-empty">Carregando…</p>';
+  try {
+    const snap = await db.collection("atendimentos").where("isTeste", "==", true).limit(HISTORICO_LIMITE_LEITURA).get();
+    historicoTodos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    historicoTodos.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    historicoExibidos = 0;
+    renderHistoricoPagina();
+  } catch (e) {
+    el("historicoList").innerHTML = '<p class="status-bad">Erro ao carregar histórico: ' + escapeHtml(e.message) + '</p>';
+  }
+}
+
+function renderHistoricoPagina() {
+  const lista = el("historicoList");
+  if (historicoTodos.length === 0) {
+    lista.innerHTML = '<p class="status-empty">Nenhum atendimento sintético encontrado ainda. Use o Simulador para criar o primeiro.</p>';
+    el("btnHistoricoMais").classList.add("hidden");
+    return;
+  }
+  const fatia = historicoTodos.slice(0, historicoExibidos + HISTORICO_LOTE);
+  historicoExibidos = fatia.length;
+  lista.innerHTML = fatia
+    .map((a) => {
+      const badges =
+        (a.modoAtendimento === "humano" ? '<span class="badge humano">humano</span>' : '<span class="badge valeria">valeria</span>');
+      return `<div class="atd-row" data-id="${escapeHtml(a.id)}">
+        <div>
+          <div><code style="font-size:0.78rem;">${escapeHtml(a.id.slice(-24))}</code>${badges}</div>
+          <div class="meta">${fmtData(a.createdAt)} · status: ${escapeHtml(a.status || "—")}</div>
+        </div>
+        <div class="meta">${fmtData(a.updatedAt)}</div>
+      </div>`;
+    })
+    .join("");
+  lista.querySelectorAll(".atd-row").forEach((row) => {
+    row.addEventListener("click", () => abrirDetalheAtendimento(row.dataset.id));
+  });
+  const btnMais = el("btnHistoricoMais");
+  if (historicoExibidos < historicoTodos.length) {
+    btnMais.classList.remove("hidden");
+  } else {
+    btnMais.classList.add("hidden");
+  }
+}
+el("btnHistoricoMais").addEventListener("click", renderHistoricoPagina);
+
+async function abrirDetalheAtendimento(atendimentoId) {
+  el("historicoDetalhe").classList.remove("hidden");
+  el("detalheTitulo").textContent = atendimentoId.slice(-32);
+  el("detalheMeta").textContent = "Carregando…";
+  el("detalheChatLog").innerHTML = '<p class="status-empty">Carregando…</p>';
+  el("detalheBriefing").innerHTML = '<p class="status-empty">Carregando…</p>';
+  el("detalheAuditoria").innerHTML = '<p class="status-empty">Carregando…</p>';
+  el("detalheJsonBruto").textContent = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  const atd = historicoTodos.find((a) => a.id === atendimentoId) || {};
+  el("detalheMeta").innerHTML =
+    `modoAtendimento: <b>${escapeHtml(atd.modoAtendimento || "—")}</b>` +
+    (atd.responsavelNome ? ` · responsável: ${escapeHtml(atd.responsavelNome)}` : "") +
+    ` · criado em ${fmtData(atd.createdAt)}`;
+
+  // Mensagens — orderBy puro de um único campo, limite conservador.
+  try {
+    const msgsSnap = await db
+      .collection("atendimentos").doc(atendimentoId).collection("mensagens")
+      .orderBy("createdAt", "asc").limit(50).get();
+    if (msgsSnap.empty) {
+      el("detalheChatLog").innerHTML = '<p class="status-empty">Nenhuma mensagem registrada.</p>';
+    } else {
+      el("detalheChatLog").innerHTML = msgsSnap.docs
+        .map((d) => {
+          const m = d.data();
+          const tipo = m.actorType === "customer" ? "customer" : m.actorType === "valeria" ? "valeria" : "system";
+          return `<div class="msg ${tipo}">${escapeHtml(m.text || "(sem texto)")}</div>`;
+        })
+        .join("") + (msgsSnap.size >= 50 ? '<p class="status-empty" style="text-align:center;">(mostrando as primeiras 50 mensagens)</p>' : "");
+    }
+  } catch (e) {
+    el("detalheChatLog").innerHTML = '<p class="status-bad">Erro ao carregar mensagens: ' + escapeHtml(e.message) + '</p>';
+  }
+
+  // Briefing — valeria_briefings/{atendimentoId}, já autorizado por
+  // isComercial() nas Rules. NUNCA valeria_catalog_drafts (sem regra).
+  let briefingData = null;
+  try {
+    const briefSnap = await db.collection("valeria_briefings").doc(atendimentoId).get();
+    if (!briefSnap.exists) {
+      el("detalheBriefing").innerHTML = '<p class="status-empty">Nenhum briefing técnico registrado para este atendimento.</p>';
+    } else {
+      briefingData = briefSnap.data();
+      const campos = [
+        ["Categoria", briefingData.categoriaComercial],
+        ["Largura (mm)", briefingData.larguraMm],
+        ["Altura (mm)", briefingData.alturaMm],
+        ["Profundidade (mm)", briefingData.profundidadeMm],
+        ["Espessura (mm)", briefingData.espessuraMm],
+        ["Quantidade", briefingData.quantidade],
+        ["Material", briefingData.material],
+        ["Pronto p/ cálculo", briefingData.prontoParaCalculo === true ? "Sim" : "Não"],
+      ];
+      el("detalheBriefing").innerHTML =
+        `<div class="brief-grid">${campos.map(([k, v]) => `<div class="brief-field"><div class="k">${escapeHtml(k)}</div><div class="v">${v === null || v === undefined ? "<span class=\"status-empty\">não informado</span>" : escapeHtml(v)}</div></div>`).join("")}</div>` +
+        (briefingData.camposFaltando && briefingData.camposFaltando.length
+          ? `<p class="status-empty" style="margin-top:8px;">Campos pendentes: ${briefingData.camposFaltando.map(escapeHtml).join(", ")}</p>`
+          : "");
+    }
+  } catch (e) {
+    el("detalheBriefing").innerHTML = '<p class="status-bad">Erro ao carregar briefing: ' + escapeHtml(e.message) + '</p>';
+  }
+
+  // Auditoria/handoff — equality-only por detail.atendimentoId, sem
+  // orderBy combinado (ordenação feita no cliente).
+  try {
+    const auditSnap = await db.collection("atendimentos_audit_log").where("detail.atendimentoId", "==", atendimentoId).limit(50).get();
+    const entradas = auditSnap.docs.map((d) => d.data()).sort((a, b) => (b.createdAt || b.timestamp || 0) - (a.createdAt || a.timestamp || 0));
+    if (entradas.length === 0) {
+      el("detalheAuditoria").innerHTML = '<p class="status-empty">Nenhum evento de auditoria para este atendimento.</p>';
+    } else {
+      el("detalheAuditoria").innerHTML = entradas
+        .map((a) => `<div class="activity-item"><div>${escapeHtml(a.action)}${a.detail && a.detail.motivoHandoff ? " · motivo: " + escapeHtml(a.detail.motivoHandoff) : ""}</div><div class="when">${fmtData(a.createdAt || a.timestamp)}</div></div>`)
+        .join("");
+    }
+  } catch (e) {
+    el("detalheAuditoria").innerHTML = '<p class="status-bad">Erro ao carregar auditoria: ' + escapeHtml(e.message) + '</p>';
+  }
+
+  el("detalheJsonBruto").textContent = JSON.stringify({ atendimento: atd, briefing: briefingData }, null, 2);
+}
+
+el("btnFecharDetalhe").addEventListener("click", () => el("historicoDetalhe").classList.add("hidden"));
+
+// ── Simulador (funcionalidade existente, preservada) ─────────────────────
 function logMsg(tipo, texto) {
   const log = el("chatLog");
   const vazio = log.querySelector(".status-empty");
@@ -290,6 +655,11 @@ el("btnEnviarMensagem").addEventListener("click", async () => {
     const modo = r.data ? r.data.modoAtendimento : null;
     el("estadoAtendimento").textContent = modo ? "modoAtendimento: " + modo : "—";
     el("estadoAtendimento").className = modo === "humano" ? "status-bad" : "status-ok";
+    // Nova mensagem simulada — a aba Histórico deve ser recarregada na
+    // próxima vez que o usuário a abrir (nunca reaproveita a lista
+    // antiga, que ficaria desatualizada).
+    historicoCarregado = false;
+    dashboardCarregado = false;
   } catch (e) {
     el("outMensagem").textContent = "ERRO: " + e.code + " — " + e.message;
   } finally {
@@ -297,7 +667,7 @@ el("btnEnviarMensagem").addEventListener("click", async () => {
   }
 });
 
-// ── 4. Regressão ─────────────────────────────────────────────────────────
+// ── Regressão (funcionalidade existente, preservada) ──────────────────────
 el("btnRegressaoExec").addEventListener("click", async () => {
   const btn = el("btnRegressaoExec");
   const caseId = el("caseId").value.trim();
@@ -316,7 +686,7 @@ el("btnRegressaoExec").addEventListener("click", async () => {
   }
 });
 
-// ── 5. Feedback & classificação ──────────────────────────────────────────
+// ── Feedback & classificação (funcionalidade existente, preservada) ───────
 el("btnFeedback").addEventListener("click", async () => {
   const btn = el("btnFeedback");
   const atendimentoId = el("atendimentoId").value.trim();
@@ -332,6 +702,7 @@ el("btnFeedback").addEventListener("click", async () => {
       el("feedbackId").value = r.data.feedbackId;
       el("feedbackIdRegressao").value = r.data.feedbackId;
     }
+    dashboardCarregado = false;
   } catch (e) {
     el("outFeedback").textContent = "ERRO: " + e.code + " — " + e.message;
   } finally {
@@ -366,6 +737,7 @@ el("btnGerarRegressao").addEventListener("click", async () => {
     const call = functions.httpsCallable("ciaGerarCasoRegressao");
     const r = await call({ feedbackId });
     el("outGerarRegressao").textContent = JSON.stringify(r.data, null, 2);
+    dashboardCarregado = false;
   } catch (e) {
     el("outGerarRegressao").textContent = "ERRO: " + e.code + " — " + e.message;
   } finally {
