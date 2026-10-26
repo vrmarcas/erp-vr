@@ -134,7 +134,14 @@ export function assertLocalIntegrationAuthorizedEnvironment(operation: string): 
 // `atualizar_qualificacao`. Quem VALIDA/EXECUTA esses argumentos é
 // sempre `executeTool` (meta_brain_tools.ts), nunca este módulo.
 
-const RE_DIMENSOES = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i;
+/**
+ * Etapa 7K (2026-10-26) — "caixa de 80 × 50 × 30 cm" (achado real, formato
+ * #10 da auditoria) usa o sinal Unicode de multiplicação "×", nunca
+ * reconhecido pelo "x" ASCII literal original. `[x×]` cobre as duas
+ * grafias, sem mudar nenhum outro comportamento (continua exigindo
+ * literalmente três números + "cm" ao final, prioridade inalterada).
+ */
+const RE_DIMENSOES = /(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*cm/i;
 /**
  * Achado real da Etapa 5AC (2026-10-23) — "80 cm de largura por 50 cm de
  * altura" (linguagem natural, sem o literal "NxNxN cm") nunca batia com
@@ -161,7 +168,35 @@ const RE_PROFUNDIDADE_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*(?:profundidade|c
  * números nem da linguagem natural, só cobre o formato "NxN cm"
  * (largura x altura, sem profundidade).
  */
-const RE_DIMENSOES_2D = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i;
+const RE_DIMENSOES_2D = /(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*cm/i;
+/**
+ * Etapa 7K (2026-10-26) — achado real (auditoria da Central, Achado 1):
+ * "80 cm por 50 cm" (achado 1, formato #2) e variações com unidade
+ * independente por eixo — "0,8 m por 0,5 m" (#7, metros, conversão
+ * m→cm), "800 mm por 500 mm" (#8, milímetros, conversão mm→cm, nunca
+ * convertendo de novo para mm depois — ver `converterParaCm`) e
+ * "80 cm por 50 cm, espessura 3 mm" (#9, dimensão e espessura na mesma
+ * frase) — NUNCA batiam com `RE_DIMENSOES_2D` (que exige literalmente
+ * "x"/"×" como separador, nunca a palavra "por"). Só tentado depois de
+ * `RE_DIMENSOES`, da linguagem natural ("cm de largura"/"cm de altura")
+ * E de `RE_DIMENSOES_2D` — nunca reduz a prioridade deles.
+ *
+ * Cada eixo exige sua PRÓPRIA unidade explícita (cm/mm/m) — "80 por 50
+ * cm" (formato #3, unidade só no segundo número) é DELIBERADAMENTE não
+ * reconhecido por este padrão: sem a unidade do primeiro número, não há
+ * como confirmar com segurança que os dois eixos usam a mesma escala
+ * (poderia ser erro de digitação, poderia ser outra unidade) — pedir
+ * esclarecimento é o comportamento correto aqui, nunca adivinhar (ver
+ * relatório da Etapa 7K, item 5, para a justificativa completa).
+ */
+const RE_DIMENSOES_2D_POR = /(\d+(?:[.,]\d+)?)\s*(cm|mm|m)\s*(?:por|[x×])\s*(\d+(?:[.,]\d+)?)\s*(cm|mm|m)\b/i;
+/** Etapa 7K — converte um valor+unidade (cm/mm/m) para CM, a unidade interna de `ExtractedSignals.dimensoesCm` (ver `RE_LARGURA_NATURAL` etc., todas já em cm). Nunca aplica fator de conversão duas vezes — sempre a partir do valor cru lido do texto, nunca de um valor já convertido. */
+function converterParaCm(valor: number, unidade: string): number {
+  const u = unidade.toLowerCase();
+  if (u === "mm") return valor / 10;
+  if (u === "m") return valor * 100;
+  return valor; // "cm" — já na unidade interna.
+}
 // Mock determinístico — NUNCA o NLU real: reconhece dígitos E os
 // numerais por extenso mais comuns em pedidos (1-10), já que mensagens
 // reais de cliente dizem "três caixas", nunca só "3 caixas".
@@ -229,6 +264,15 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
   };
   if (!text) return out;
 
+  // Etapa 7K — trecho da dimensão já reconhecida é removido do texto
+  // ANTES de rodar `RE_ESPESSURA`, só quando o padrão usado permite
+  // unidade "mm" por eixo (`RE_DIMENSOES_2D_POR`) — único caso em que um
+  // número de dimensão poderia colidir com a extração de espessura (ex.:
+  // "800 mm por 500 mm" sem nenhuma espessura mencionada não pode deixar
+  // "800" vazar como `thicknessMm`). Nos demais padrões a unidade é
+  // sempre "cm" literal, sem ambiguidade com espessura (que é sempre mm).
+  let textoParaEspessura = text;
+
   const dims = text.match(RE_DIMENSOES);
   if (dims) {
     out.dimensoesCm = {
@@ -263,6 +307,19 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
           alturaCm: parseFloat(dims2d[2].replace(",", ".")),
           profundidadeCm: null,
         };
+      } else {
+        // Etapa 7K — "80 cm por 50 cm"/"0,8 m por 0,5 m"/"800 mm por 500
+        // mm" (achado 1 + formatos #2/#7/#8/#9) — só tentado depois de
+        // todos os anteriores falharem, nunca reduz a prioridade deles.
+        const dims2dPor = text.match(RE_DIMENSOES_2D_POR);
+        if (dims2dPor) {
+          out.dimensoesCm = {
+            larguraCm: converterParaCm(parseFloat(dims2dPor[1].replace(",", ".")), dims2dPor[2]),
+            alturaCm: converterParaCm(parseFloat(dims2dPor[3].replace(",", ".")), dims2dPor[4]),
+            profundidadeCm: null,
+          };
+          textoParaEspessura = text.replace(dims2dPor[0], "");
+        }
       }
     }
   }
@@ -271,7 +328,7 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
     const bruto = qtd[1].toLowerCase();
     out.quantity = /^\d+$/.test(bruto) ? parseInt(bruto, 10) : NUMERO_POR_EXTENSO[bruto] ?? null;
   }
-  const esp = text.match(RE_ESPESSURA);
+  const esp = textoParaEspessura.match(RE_ESPESSURA);
   if (esp) out.thicknessMm = parseFloat(esp[1].replace(",", "."));
   if (RE_SEM_TAMPA.test(text)) out.temTampa = false;
   else if (RE_COM_TAMPA.test(text)) out.temTampa = true;
@@ -296,6 +353,29 @@ function hasAnySignal(s: ExtractedSignals): boolean {
     s.categoriaComercial !== null || s.dimensoesCm !== null || s.quantity !== null || s.thicknessMm !== null ||
     s.temTampa !== null || s.materialTexto !== null || s.clientStatedFirstName !== null || s.itensAdicionaisSolicitados !== null
   );
+}
+
+/**
+ * Etapa 7K (2026-10-26) — achado real (Achado 3 da auditoria da
+ * Central): `respostaFinalComProximaPergunta` usava `hasAnySignal` para
+ * decidir se concatenava o eco de `resumoDeTexto` antes da pergunta
+ * específica do próximo campo — mas `categoriaComercial` (e
+ * `explicitProductChangeRequested`) contam para `hasAnySignal`, embora
+ * `resumoDeTexto` nunca produza nenhum texto a partir deles (só
+ * quantity/dimensoesCm/thicknessMm/temTampa/itensAdicionaisSolicitados
+ * geram `partes`). Resultado: numa troca explícita de produto SEM
+ * nenhum dado técnico novo (ex.: "Troque por outra placa, de um modelo
+ * diferente. Ainda não sei as medidas nem a quantidade."), o eco caía
+ * no fallback genérico ("Certo, pode me dar mais detalhes?") e esse
+ * fallback era concatenado ANTES da pergunta específica do próximo
+ * campo — duas frases, a primeira redundante. Esta função espelha
+ * exatamente os mesmos campos que `resumoDeTexto` de fato usa para
+ * montar `partes` (nunca categoriaComercial/clientStatedFirstName
+ * sozinhos, que têm seus próprios tratamentos) — decide só se o eco
+ * tem conteúdo técnico real a mostrar, nunca reescreve `resumoDeTexto`.
+ */
+function temConteudoTecnicoNoEco(s: ExtractedSignals): boolean {
+  return s.quantity !== null || s.dimensoesCm !== null || s.thicknessMm !== null || s.temTampa !== null || !!s.itensAdicionaisSolicitados?.length;
 }
 
 function buildAtualizarQualificacaoArgs(s: ExtractedSignals): Record<string, unknown> {
@@ -475,15 +555,21 @@ function respostaFinalComProximaPergunta(signals: ExtractedSignals, messages: Ll
   const eco = resumoDeTexto(signals);
   const nextAction = ultimoResultado?.nextAction ?? null;
   if (!nextAction) return eco; // sem dado do motor real — mesmo comportamento de antes (fail-safe).
+  // Etapa 7K — `temConteudoTecnicoNoEco`, não `hasAnySignal`: um sinal de
+  // categoria/troca de produto sem nenhum dado técnico novo nunca produz
+  // texto em `resumoDeTexto` (cai no fallback genérico "Certo, pode me
+  // dar mais detalhes?") — concatenar esse fallback antes da pergunta
+  // específica só duplicaria a mesma intenção em duas frases (Achado 3).
   if (MOCK_NEXT_ACTION_SEM_PERGUNTA.has(nextAction)) {
-    return hasAnySignal(signals) ? `${eco} Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.` : "Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.";
+    return temConteudoTecnicoNoEco(signals) ? `${eco} Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.` : "Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.";
   }
   const pergunta = MOCK_NEXT_ACTION_QUESTIONS[nextAction];
   if (!pergunta) return eco; // nextAction sem pergunta mapeada (ex.: CONTINUE_CUSTOM_TECHNICAL_BRIEFING genérico) — nunca inventa texto, cai no eco de antes.
   // Nunca repete a mesma pergunta duas vezes seguidas por acaso: se o eco
-  // já é só o fallback genérico (nada foi entendido nesta mensagem), a
+  // já é só o fallback genérico (nada foi entendido nesta mensagem, ou só
+  // categoria/troca de produto sem dado técnico novo — Etapa 7K), a
   // pergunta específica substitui, nunca se soma a ela.
-  return hasAnySignal(signals) ? `${eco} ${pergunta}` : pergunta;
+  return temConteudoTecnicoNoEco(signals) ? `${eco} ${pergunta}` : pergunta;
 }
 
 function lastRole(messages: LlmMessage[]): LlmMessage["role"] | null {

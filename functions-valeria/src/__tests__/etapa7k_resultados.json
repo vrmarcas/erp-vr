@@ -1,0 +1,165 @@
+[
+  {
+    "nome": "Achado 1 (evidência)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a1_1793042801611_ofgy99",
+    "sessionId": "sess_7k_ev_a1_1793042801611_ofgy99",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero fazer uma placa de acrílico de 80 cm por 50 cm, com 3 mm de espessura.",
+        "valeriaRespondeu": "Anotado: 80x50cm, 3mm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": 3,
+          "quantidade": null,
+          "material": null,
+          "camposFaltando": [
+            "temArte",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        }
+      }
+    ]
+  },
+  {
+    "nome": "Achado 2 (evidência)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a2_1793042801684_omciyd",
+    "sessionId": "sess_7k_ev_a2_1793042801684_omciyd",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",
+        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        }
+      },
+      {
+        "clienteDisse": "Na verdade, mudei de ideia. Quero uma caixa de acrílico.",
+        "valeriaRespondeu": "Anotado: 1x. Pode me passar as medidas (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "caixa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": 1,
+          "material": null,
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm",
+            "thicknessMm",
+            "materialId",
+            "temTampa",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        }
+      }
+    ]
+  },
+  {
+    "nome": "Achado 3 (evidência)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a3_1793042801828_5qm0gm",
+    "sessionId": "sess_7k_ev_a3_1793042801828_5qm0gm",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",
+        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        }
+      },
+      {
+        "clienteDisse": "Troque por outra placa, de um modelo diferente. Ainda não sei as medidas nem a quantidade.",
+        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        }
+      }
+    ]
+  }
+]
