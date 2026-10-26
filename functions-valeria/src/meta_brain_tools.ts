@@ -377,6 +377,26 @@ export interface AtualizarQualificacaoInput {
    * específico.
    */
   customerExplicitlyRequestsCatalogInstead: boolean;
+  /**
+   * Etapa 7E (2026-10-26) — achado real: `categoriaComercial` era
+   * travada no primeiro valor (nunca mudava depois), mas `productId`/
+   * `dimensions`/demais campos técnicos desta MESMA chamada continuavam
+   * sendo aplicados mesmo quando pertenciam a uma categoria DIFERENTE da
+   * já confirmada — um cliente que mudava de ideia (ex.: "na verdade,
+   * prefiro uma caixa") produzia um briefing inconsistente
+   * (categoriaComercial antiga + productId/dimensões da categoria nova).
+   * Sinal EXTRAÍDO pelo LLM (nunca uma decisão): true SÓ quando o
+   * cliente pede EXPLICITAMENTE para substituir o produto/categoria já
+   * em qualificação (nunca para uma simples menção comparativa, desejo
+   * de um SEGUNDO produto, ou intenção ambígua — ver `handoff_detector.ts`/
+   * este mesmo padrão de "o LLM reporta, o backend decide" já usado por
+   * `customerExplicitlyRequestsCustom`/`customerExplicitlyRequestsCatalogInstead`
+   * acima). Quando `false`/ausente e a categoria desta chamada diverge
+   * da já confirmada, o backend NUNCA troca a categoria nem aplica os
+   * dados técnicos desta chamada — ver `productCategoryConflict` no
+   * output.
+   */
+  customerExplicitlyRequestsProductChange: boolean;
   categoryQualificationSignals: CategoryQualificationSignals | null;
   /**
    * Fase 3.6G.1 — primeiro nome que o CLIENTE informou explicitamente
@@ -393,6 +413,16 @@ export interface AtualizarQualificacaoOutput {
   qualificationStatus: string;
   nextAction: string;
   questionContext: Record<string, unknown>;
+  /**
+   * Etapa 7E (2026-10-26) — `null` no caminho normal (nenhum conflito).
+   * Presente só quando esta chamada mencionou uma categoria DIFERENTE da
+   * já confirmada SEM `customerExplicitlyRequestsProductChange:true` —
+   * nem a categoria nem nenhum dado técnico desta chamada foram
+   * aplicados (nunca decidido sozinho); quem chama (LLM real ou o
+   * cliente de teste roteirizado) deve pedir esclarecimento explícito ao
+   * cliente antes de tentar de novo.
+   */
+  productCategoryConflict: { categoriaAtual: CategoriaComercial; categoriaSolicitada: CategoriaComercial } | null;
   catalogDraftCreated: boolean;
   quoteReviewCreated: boolean;
   productMappingReviewRequested: boolean;
@@ -438,6 +468,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
       "customDimensions",
       "customerExplicitlyRequestsCustom",
       "customerExplicitlyRequestsCatalogInstead",
+      "customerExplicitlyRequestsProductChange",
       "categoryQualificationSignals",
       "clientStatedFirstName",
     ],
@@ -460,6 +491,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
     customDimensions,
     customerExplicitlyRequestsCustom: optBoolean(obj.customerExplicitlyRequestsCustom, "customerExplicitlyRequestsCustom") === true,
     customerExplicitlyRequestsCatalogInstead: optBoolean(obj.customerExplicitlyRequestsCatalogInstead, "customerExplicitlyRequestsCatalogInstead") === true,
+    customerExplicitlyRequestsProductChange: optBoolean(obj.customerExplicitlyRequestsProductChange, "customerExplicitlyRequestsProductChange") === true,
     categoryQualificationSignals: parseCategorySignals(obj.categoryQualificationSignals, "categoryQualificationSignals"),
     clientStatedFirstName: optString(obj.clientStatedFirstName, "clientStatedFirstName"),
   };
@@ -759,38 +791,133 @@ export async function executeAtualizarQualificacao(
   let technicalCategoryAtual: CategoriaComercial | null = null;
   let customBriefingReady = false;
   let fieldGuardReport: AtualizarQualificacaoOutput["fieldGuardReport"] = null;
+  let productCategoryConflict: AtualizarQualificacaoOutput["productCategoryConflict"] = null;
 
   if (qualification.qualificationStatus === "ROUTED_TO_CUSTOM") {
     const groupCustom = findGroupOf(groups, draftAtualizado.baseCatalogGroupId);
     const atual = await deps.loadTechnicalBriefing(context.conversationId);
-    const categoriaComercialParaPatch = atual.categoriaComercial == null ? categoriaComercialDe(categoria) : undefined;
+
+    // Etapa 7E (2026-10-26) — achado real: antes, `categoriaComercial`
+    // era travada no primeiro valor (nunca mudava depois, por desenho —
+    // ver mergeTechnicalBriefing), mas `receitaProductId`/`dimensions`/
+    // demais campos técnicos desta MESMA chamada continuavam sendo
+    // aplicados mesmo quando pertenciam a uma categoria DIFERENTE da já
+    // confirmada — produzindo um briefing tecnicamente inconsistente
+    // (categoriaComercial antiga + productId/dimensões da categoria
+    // nova). Três caminhos, nunca inferidos por regex/heurística própria
+    // deste arquivo — sempre a partir do sinal EXTRAÍDO pelo LLM
+    // (`customerExplicitlyRequestsProductChange`):
+    //  1. Sem categoria já confirmada (1º seed) — comportamento
+    //     inalterado.
+    //  2. Categoria desta chamada diverge da já confirmada E o sinal
+    //     explícito está presente — troca de verdade: categoriaComercial
+    //     é atualizada e os campos ESPECÍFICOS da categoria ANTERIOR são
+    //     invalidados (nunca reaproveitados sem justificativa técnica
+    //     real) — `quantity` é o único preservado por padrão (pedido
+    //     explícito desta etapa: "quantidade pode fazer sentido para os
+    //     dois produtos"). Histórico de mensagens nunca é tocado, só o
+    //     briefing técnico.
+    //  3. Categoria diverge SEM o sinal explícito (comparação, desejo de
+    //     um segundo produto, ou intenção ambígua) — a categoria NUNCA
+    //     muda e NENHUM dado técnico desta chamada é aplicado (poderia
+    //     pertencer ao produto errado) — `productCategoryConflict` no
+    //     output sinaliza isso para quem chamou pedir esclarecimento.
+    const categoriaJaConfirmada = atual.categoriaComercial ?? null;
+    const categoriaSolicitadaNestaChamada = categoria ? categoriaComercialDe(categoria) : null;
+    const trocaDeProdutoDivergente = categoriaJaConfirmada != null && categoriaSolicitadaNestaChamada != null && categoriaSolicitadaNestaChamada !== categoriaJaConfirmada;
+    const pedeTrocaExplicitaDeProduto = input.customerExplicitlyRequestsProductChange === true;
+
+    let categoriaComercialParaPatch: CategoriaComercial | undefined;
+    let resetPatchTrocaDeProduto: Partial<TechnicalBriefing> | null = null;
+    let aplicarDadosTecnicosDestaChamada = true;
+
+    if (categoriaJaConfirmada == null) {
+      categoriaComercialParaPatch = categoriaComercialDe(categoria);
+    } else if (trocaDeProdutoDivergente && pedeTrocaExplicitaDeProduto) {
+      categoriaComercialParaPatch = categoriaSolicitadaNestaChamada!;
+      resetPatchTrocaDeProduto = {
+        productId: null,
+        baseCatalogGroupId: null,
+        baseProductId: null,
+        baseProductSku: null,
+        dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null },
+        thicknessMm: null,
+        materialId: null,
+        finalidadeUso: null,
+        temTampa: null,
+        tampaModelo: null,
+        modeloReferencia: null,
+        arquivoRecebido: null,
+        arquivoEhProdutivo: null,
+        conteudoDesejado: null,
+        temArte: null,
+        catalogoReferenciaOferecido: null,
+        trofeuTamanhoDesejado: null,
+        trofeuPersonalizacaoTexto: null,
+        placaAmbiente: null,
+        placaNecessitaInstalacao: null,
+        adesivo: null,
+        adesivoBranco: null,
+        solicitacoesNaoSuportadas: null,
+        unsupportedComplexityReasonCodes: null,
+      };
+    } else if (trocaDeProdutoDivergente) {
+      categoriaComercialParaPatch = undefined;
+      productCategoryConflict = { categoriaAtual: categoriaJaConfirmada, categoriaSolicitada: categoriaSolicitadaNestaChamada! };
+      aplicarDadosTecnicosDestaChamada = false; // nunca aplica dado técnico que pode pertencer ao produto errado.
+    } else {
+      categoriaComercialParaPatch = undefined;
+    }
 
     // Fase 3.6D — resolve material (texto livre → matKey real) ANTES do
     // patch — só aqui (meta_brain_tools.ts) tem acesso a Firestore; nunca
     // inventa/aproxima (resolveMaterialId já é fail-closed: devolve null
     // em caso de ambiguidade ou material desconhecido).
     let materialIdResolvido: string | null = null;
-    if (input.categoryQualificationSignals?.materialTexto) {
+    if (aplicarDadosTecnicosDestaChamada && input.categoryQualificationSignals?.materialTexto) {
       const cfg = await loadErpConfig();
       const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
       materialIdResolvido = resolveMaterialId(input.categoryQualificationSignals.materialTexto, materiaisReais, atual.thicknessMm ?? null);
     }
 
-    const patch = buildCustomTechnicalBriefingPatch({
-      baseCatalogGroupId: draftAtualizado.baseCatalogGroupId,
-      baseProductId: draftAtualizado.baseProductId,
-      baseProductSku: draftAtualizado.baseProductSku,
-      receitaProductId: categoria ? CATEGORIA_PARA_RECEITA[categoria] ?? null : null,
-      quantity: draftAtualizado.fields.quantity,
-      customDimensions: draftAtualizado.fields.customDimensions,
+    // Etapa 7E, achado real (descoberto escrevendo os testes 7/8/9 desta
+    // etapa): `draftAtualizado.fields.customDimensions`/`.quantity` (o
+    // rascunho de catálogo Vitre) são ACUMULADOS progressivamente —
+    // continuam refletindo o valor de um turno ANTERIOR mesmo quando a
+    // mensagem ATUAL não menciona nada disso (comportamento correto para
+    // o caminho normal, sem troca de categoria). Numa troca EXPLÍCITA de
+    // produto, porém, usar esse estado acumulado reintroduziria
+    // silenciosamente a medida/quantidade da categoria ANTERIOR por cima
+    // do reset. Por isso, só na troca explícita, usamos `input.*` — o
+    // argumento BRUTO desta chamada específica (nunca acumulado) —, nunca
+    // o estado do draft. `baseCatalogGroupId`/`baseProductId`/`baseProductSku`
+    // não têm um sinal "só desta chamada" equivalente — forçados a `null`
+    // na troca explícita (mesmo valor que o reset já definiria; nunca
+    // reaproveita uma vinculação de catálogo de uma categoria diferente).
+    const customDimensionsParaPatch = !aplicarDadosTecnicosDestaChamada ? null : resetPatchTrocaDeProduto ? input.customDimensions : draftAtualizado.fields.customDimensions;
+    const quantityParaPatch = !aplicarDadosTecnicosDestaChamada ? null : resetPatchTrocaDeProduto ? input.quantity : draftAtualizado.fields.quantity;
+    const baseCatalogParaPatch = resetPatchTrocaDeProduto
+      ? { baseCatalogGroupId: null, baseProductId: null, baseProductSku: null }
+      : {
+          baseCatalogGroupId: aplicarDadosTecnicosDestaChamada ? draftAtualizado.baseCatalogGroupId : atual.baseCatalogGroupId ?? null,
+          baseProductId: aplicarDadosTecnicosDestaChamada ? draftAtualizado.baseProductId : atual.baseProductId ?? null,
+          baseProductSku: aplicarDadosTecnicosDestaChamada ? draftAtualizado.baseProductSku : atual.baseProductSku ?? null,
+        };
+
+    const patchSemReset = buildCustomTechnicalBriefingPatch({
+      ...baseCatalogParaPatch,
+      receitaProductId: aplicarDadosTecnicosDestaChamada && categoria ? CATEGORIA_PARA_RECEITA[categoria] ?? null : null,
+      quantity: quantityParaPatch,
+      customDimensions: customDimensionsParaPatch,
       espessuraPadraoMmDoGrupo: groupCustom?.espessuraPadraoMm ?? null,
       thicknessMmAtual: atual.thicknessMm,
       isTest: draftAtualizado.isTest,
       categoriaComercial: categoriaComercialParaPatch,
-      categorySignals: input.categoryQualificationSignals,
+      categorySignals: aplicarDadosTecnicosDestaChamada ? input.categoryQualificationSignals : null,
       solicitacoesNaoSuportadasAtuais: atual.solicitacoesNaoSuportadas,
       materialResolution: { materialIdResolvido },
     });
+    const patch = patchSemReset;
 
     // Fase 3.7F — ACHADO REAL do Piloto Integrado 01 (OpenAI real,
     // 2026-10-22): a cliente só disse "queria com adesivo personalizado
@@ -804,7 +931,18 @@ export async function executeAtualizarQualificacao(
     // abaixo. Nunca um bloqueio absoluto: campo ainda não confirmado, ou
     // com evidência na mensagem atual, segue aceito normalmente.
     const protecao = aplicarProtecaoDeCamposConfirmados(atual, patch, { currentMessageText: context.currentMessageText ?? null });
-    const patchProtegido = protecao.patchProtegido;
+    // O reset (quando há troca EXPLÍCITA de produto) nunca passa pelo
+    // confirmed_field_guard acima — é uma operação explicitamente
+    // autorizada por um sinal diferente (`customerExplicitlyRequestsProductChange`),
+    // distinta do que o guard protege (drift silencioso dentro da MESMA
+    // categoria, sem nenhum sinal explícito). Os valores REAIS desta
+    // chamada (já passados pelo guard) sempre têm prioridade sobre o
+    // reset — nunca descarta um dado novo que a própria mensagem de
+    // troca já trouxer (ex.: "na verdade quero uma caixa, 30x20cm" aplica
+    // 30x20, nunca os nulos do reset).
+    const patchProtegido: Partial<TechnicalBriefing> = resetPatchTrocaDeProduto
+      ? { ...resetPatchTrocaDeProduto, ...protecao.patchProtegido }
+      : protecao.patchProtegido;
     if (protecao.divergencias.length > 0) {
       for (const d of protecao.divergencias) {
         console.warn(
@@ -1043,6 +1181,7 @@ export async function executeAtualizarQualificacao(
     qualificationStatus: output.qualificationStatus,
     nextAction: output.nextAction,
     questionContext: output.questionContext as Record<string, unknown>,
+    productCategoryConflict,
     catalogDraftCreated: persistence.catalogDraftCreated,
     quoteReviewCreated: persistence.quoteReviewCreated,
     productMappingReviewRequested: persistence.productMappingReviewRequested,
@@ -1212,6 +1351,11 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
           type: "boolean",
           description:
             'true SÓ quando o cliente, já no meio de um pedido personalizado, diz explicitamente que mudou de ideia e prefere um produto pronto do catálogo agora (ex.: "prefiro escolher uma caixa pronta"). NUNCA marque true só porque esta mensagem não repete o pedido de personalização — ausência de sinal é diferente de mudança de intenção.',
+        },
+        customerExplicitlyRequestsProductChange: {
+          type: "boolean",
+          description:
+            'true SÓ quando o cliente pede EXPLICITAMENTE para trocar/substituir o produto que já estava sendo qualificado por outro de categoria diferente (ex.: "na verdade, prefiro uma caixa em vez da placa", "muda para troféu"). NUNCA marque true para uma simples comparação ("uma placa é mais barata que uma caixa?"), desejo de um SEGUNDO produto além do primeiro, ou qualquer menção ambígua — nesses casos, pergunte ao cliente antes de chamar esta ferramenta de novo com um sinal diferente.',
         },
         clientStatedFirstName: { type: ["string", "null"] },
         customDimensions: {

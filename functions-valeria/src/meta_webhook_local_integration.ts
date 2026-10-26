@@ -187,13 +187,35 @@ interface ExtractedSignals {
   materialTexto: string | null;
   clientStatedFirstName: string | null;
   itensAdicionaisSolicitados: string[] | null;
+  /**
+   * Etapa 7E (2026-10-26) — true SÓ quando o texto contém uma frase de
+   * substituição EXPLÍCITA de produto ("na verdade, prefiro/quero",
+   * "muda(r)/troca(r) para", "mudei de ideia", "esquece, quero") — nunca
+   * para uma simples menção comparativa, desejo de um segundo produto,
+   * ou correção de MEDIDA (ex.: "na verdade são 90cm de largura" nunca
+   * bate, porque não tem "prefiro"/"quero" logo depois de "na verdade").
+   * Sinal roteirizado equivalente ao que um LLM real reportaria via
+   * `customerExplicitlyRequestsProductChange` — nunca decide sozinho se
+   * a troca é válida, só reporta a frase observável.
+   */
+  explicitProductChangeRequested: boolean;
 }
+
+/**
+ * Etapa 7E — ver `ExtractedSignals.explicitProductChangeRequested`.
+ * "na verdade" sozinho (sem "prefiro"/"quero" logo depois) nunca casa —
+ * é o padrão já usado para CORRIGIR uma medida (ex.: "na verdade são
+ * 90cm"), nunca para trocar de produto; os dois nunca podem ser
+ * confundidos pelo mesmo regex.
+ */
+const RE_TROCA_EXPLICITA_DE_PRODUTO = /\bna verdade,?\s*(prefiro|quero)\b|\bmuda[r]?\s+para\b|\btroca[r]?\s+para\b|\bmudei de ideia\b|\besquece,?\s*quero\b/i;
 
 /** NUNCA o NLU real — ver header do arquivo. Só reconhece um subconjunto mínimo de sinais de texto livre. */
 export function extractScriptedSignals(text: string | null): ExtractedSignals {
   const out: ExtractedSignals = {
     categoriaComercial: null, dimensoesCm: null, quantity: null, thicknessMm: null,
     temTampa: null, materialTexto: null, clientStatedFirstName: null, itensAdicionaisSolicitados: null,
+    explicitProductChangeRequested: false,
   };
   if (!text) return out;
 
@@ -251,6 +273,10 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
   const nomeMatch = text.match(RE_CHAME_DE);
   if (nomeMatch) out.clientStatedFirstName = nomeMatch[1];
   if (RE_ADESIVO.test(text)) out.itensAdicionaisSolicitados = ["adesivo personalizado"];
+  // Etapa 7E — só tem efeito quando a mensagem TAMBÉM reconhece uma
+  // categoria nova (`out.categoriaComercial`); sem categoria reconhecida,
+  // não há "para qual produto" trocar — fica false, nunca inventado.
+  if (out.categoriaComercial && RE_TROCA_EXPLICITA_DE_PRODUTO.test(text)) out.explicitProductChangeRequested = true;
 
   return out;
 }
@@ -282,6 +308,7 @@ function buildAtualizarQualificacaoArgs(s: ExtractedSignals): Record<string, unk
     // regex; esta é só a aproximação determinística desta fase).
     customerExplicitlyRequestsCustom: categoria !== null,
     customerExplicitlyRequestsCatalogInstead: false,
+    customerExplicitlyRequestsProductChange: s.explicitProductChangeRequested,
     categoryQualificationSignals: Object.keys(categoryQualificationSignals).length ? categoryQualificationSignals : null,
     clientStatedFirstName: s.clientStatedFirstName,
   };
@@ -370,24 +397,53 @@ const MOCK_NEXT_ACTION_SEM_PERGUNTA = new Set([
 ]);
 
 /**
- * Lê `nextAction` do resultado (JSON) da ÚLTIMA mensagem `role:"tool"`
- * cujo conteúdo é de fato o output de `atualizar_qualificacao` (nunca de
- * `transferir_para_humano`, que não tem esse campo). `null` em qualquer
- * caso que não seja exatamente esse formato — nunca lança, nunca inventa
- * um `nextAction` a partir de outra coisa.
+ * Lê `nextAction`/`productCategoryConflict` do resultado (JSON) da
+ * ÚLTIMA mensagem `role:"tool"` cujo conteúdo é de fato o output de
+ * `atualizar_qualificacao` (nunca de `transferir_para_humano`, que não
+ * tem esses campos). `null` em qualquer caso que não seja exatamente
+ * esse formato — nunca lança, nunca inventa um valor a partir de outra
+ * coisa. (Etapa 7D: só `nextAction`; Etapa 7E: generalizada para também
+ * expor `productCategoryConflict`.)
  */
-function readNextActionFromLastToolMessage(messages: LlmMessage[]): string | null {
+function readLastAtualizarQualificacaoOutput(messages: LlmMessage[]): { nextAction?: string; productCategoryConflict?: { categoriaAtual: string; categoriaSolicitada: string } | null } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== "tool") continue;
     try {
-      const parsed = JSON.parse(messages[i].text ?? "null") as { ok?: boolean; data?: { nextAction?: unknown } };
-      if (parsed?.ok && typeof parsed.data?.nextAction === "string") return parsed.data.nextAction;
+      const parsed = JSON.parse(messages[i].text ?? "null") as {
+        ok?: boolean;
+        data?: { nextAction?: unknown; productCategoryConflict?: { categoriaAtual: string; categoriaSolicitada: string } | null };
+      };
+      if (parsed?.ok && parsed.data) {
+        return {
+          nextAction: typeof parsed.data.nextAction === "string" ? parsed.data.nextAction : undefined,
+          productCategoryConflict: parsed.data.productCategoryConflict ?? null,
+        };
+      }
     } catch {
-      /* mensagem de ferramenta sem JSON válido (ex.: transferir_para_humano, ou erro) — nunca tratado como nextAction. */
+      /* mensagem de ferramenta sem JSON válido (ex.: transferir_para_humano, ou erro) — nunca tratado como resultado de atualizar_qualificacao. */
     }
-    return null; // só olha a ÚLTIMA mensagem "tool" — nunca varre o histórico inteiro atrás de um nextAction antigo.
+    return null; // só olha a ÚLTIMA mensagem "tool" — nunca varre o histórico inteiro atrás de um resultado antigo.
   }
   return null;
+}
+
+const CATEGORIA_COMERCIAL_PT: Record<string, string> = { placa: "placa", caixa: "caixa", trofeu: "troféu" };
+
+/**
+ * Etapa 7E — mensagem de esclarecimento quando `atualizar_qualificacao`
+ * sinalizou `productCategoryConflict` (categoria desta mensagem diverge
+ * da já confirmada, sem pedido explícito de troca) — NUNCA decide
+ * sozinho qual produto o cliente quer, só pergunta. Cobre também o caso
+ * de "dois produtos" (seção 3 do pedido): o sistema atual não suporta
+ * orçamento multi-item (um único `TechnicalBriefing`/`categoriaComercial`
+ * por atendimento, confirmado em `technical_briefing.ts`) — nunca
+ * inventa suporte; só pede ao cliente para confirmar qual produto seguir
+ * primeiro.
+ */
+function mensagemDeEsclarecimentoDeProduto(conflito: { categoriaAtual: string; categoriaSolicitada: string }): string {
+  const atual = CATEGORIA_COMERCIAL_PT[conflito.categoriaAtual] ?? conflito.categoriaAtual;
+  const nova = CATEGORIA_COMERCIAL_PT[conflito.categoriaSolicitada] ?? conflito.categoriaSolicitada;
+  return `Só para confirmar: você quer trocar o pedido de ${atual} para ${nova}, ou são dois produtos diferentes? Hoje consigo seguir só um pedido por vez — me diga qual prefere continuar primeiro.`;
 }
 
 /**
@@ -399,8 +455,15 @@ function readNextActionFromLastToolMessage(messages: LlmMessage[]): string | nul
  * puder ser lido — nunca quebra o comportamento já testado.
  */
 function respostaFinalComProximaPergunta(signals: ExtractedSignals, messages: LlmMessage[]): string {
+  const ultimoResultado = readLastAtualizarQualificacaoOutput(messages);
+  if (ultimoResultado?.productCategoryConflict) {
+    // Etapa 7E — conflito de categoria sinalizado pelo motor real: nunca
+    // decide sozinho, nunca mistura o eco de dados técnicos (que, neste
+    // caso, NUNCA foram aplicados pelo backend) — só pede esclarecimento.
+    return mensagemDeEsclarecimentoDeProduto(ultimoResultado.productCategoryConflict);
+  }
   const eco = resumoDeTexto(signals);
-  const nextAction = readNextActionFromLastToolMessage(messages);
+  const nextAction = ultimoResultado?.nextAction ?? null;
   if (!nextAction) return eco; // sem dado do motor real — mesmo comportamento de antes (fail-safe).
   if (MOCK_NEXT_ACTION_SEM_PERGUNTA.has(nextAction)) {
     return hasAnySignal(signals) ? `${eco} Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.` : "Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.";

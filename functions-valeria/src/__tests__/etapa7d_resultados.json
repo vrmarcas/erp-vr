@@ -1,8 +1,8 @@
 [
   {
     "nome": "1. Produto informado, sem dimensões",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c1_1793034665779_lrpy5r",
-    "sessionId": "sess_7d_c1_1793034665779_lrpy5r",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c1_1793037002714_woh2sq",
+    "sessionId": "sess_7d_c1_1793037002714_woh2sq",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico.",
@@ -42,8 +42,8 @@
   },
   {
     "nome": "2. Produto e dimensões informados juntos",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c2_1793034666056_az1oak",
-    "sessionId": "sess_7d_c2_1793034666056_az1oak",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c2_1793037002976_wvhc5n",
+    "sessionId": "sess_7d_c2_1793037002976_wvhc5n",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
@@ -83,8 +83,8 @@
   },
   {
     "nome": "3. Produto, dimensões, espessura e quantidade juntos",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c3_1793034666176_bzlr5g",
-    "sessionId": "sess_7d_c3_1793034666176_bzlr5g",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c3_1793037003100_23n25g",
+    "sessionId": "sess_7d_c3_1793037003100_23n25g",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico, 80 cm de largura por 50 cm de altura, espessura 5mm, 3 unidades.",
@@ -124,8 +124,8 @@
   },
   {
     "nome": "4. Dimensões em mensagens separadas",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c4_1793034666282_juw0j7",
-    "sessionId": "sess_7d_c4_1793034666282_juw0j7",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c4_1793037003211_bm6rtr",
+    "sessionId": "sess_7d_c4_1793037003211_bm6rtr",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico.",
@@ -199,8 +199,8 @@
   },
   {
     "nome": "5. Informação já confirmada repetida pelo cliente",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c5_1793034666473_u4s5ln",
-    "sessionId": "sess_7d_c5_1793034666473_u4s5ln",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c5_1793037003446_pw1576",
+    "sessionId": "sess_7d_c5_1793037003446_pw1576",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
@@ -274,8 +274,8 @@
   },
   {
     "nome": "6. Correção explícita de informação anterior",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c6_1793034666652_a86zze",
-    "sessionId": "sess_7d_c6_1793034666652_a86zze",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c6_1793037003626_yapei3",
+    "sessionId": "sess_7d_c6_1793037003626_yapei3",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
@@ -349,8 +349,8 @@
   },
   {
     "nome": "7. Cliente pergunta preço antes de completar dados",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c7_1793034666825_z2lqbz",
-    "sessionId": "sess_7d_c7_1793034666825_z2lqbz",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c7_1793037003808_tpdrjh",
+    "sessionId": "sess_7d_c7_1793037003808_tpdrjh",
     "dialogo": [
       {
         "clienteDisse": "Quanto custa uma placa de acrílico?",
@@ -390,8 +390,8 @@
   },
   {
     "nome": "8. Cliente pergunta desconto",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c8_1793034666914_jehyn5",
-    "sessionId": "sess_7d_c8_1793034666914_jehyn5",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c8_1793037003902_yioho5",
+    "sessionId": "sess_7d_c8_1793037003902_yioho5",
     "dialogo": [
       {
         "clienteDisse": "Vocês dão desconto?",
@@ -409,8 +409,8 @@
   },
   {
     "nome": "9. Informação fora da ordem esperada (espessura antes das dimensões)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c9_1793034666988_hhfdor",
-    "sessionId": "sess_7d_c9_1793034666988_hhfdor",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c9_1793037003979_jtswhf",
+    "sessionId": "sess_7d_c9_1793037003979_jtswhf",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico, a espessura é 5mm.",
@@ -450,8 +450,8 @@
   },
   {
     "nome": "10. Cliente não sabe responder (espessura)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c10_1793034667079_m5g2xo",
-    "sessionId": "sess_7d_c10_1793034667079_m5g2xo",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c10_1793037004086_r37r4c",
+    "sessionId": "sess_7d_c10_1793037004086_r37r4c",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
@@ -525,8 +525,8 @@
   },
   {
     "nome": "11. Cliente muda de produto no meio da conversa",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c11_1793034667265_5xqn1y",
-    "sessionId": "sess_7d_c11_1793034667265_5xqn1y",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c11_1793037004273_66lss6",
+    "sessionId": "sess_7d_c11_1793037004273_66lss6",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
@@ -564,7 +564,7 @@
       },
       {
         "clienteDisse": "Na verdade, prefiro uma caixa de papelão, 30 cm de largura por 20 cm de altura.",
-        "valeriaRespondeu": "Anotado: 1x, 30x20cm. Pode me passar a largura e a altura (em cm)?",
+        "valeriaRespondeu": "Anotado: 1x, 30x20cm. Pode me passar as medidas (em cm)?",
         "outcome": "sent",
         "modoAtendimento": "valeria",
         "handoffHumanoSimulado": {
@@ -572,7 +572,7 @@
           "motivo": null
         },
         "briefing": {
-          "categoriaComercial": "placa",
+          "categoriaComercial": "caixa",
           "larguraMm": 300,
           "alturaMm": 200,
           "profundidadeMm": null,
@@ -588,9 +588,9 @@
           ],
           "camposFaltando": [
             "profundidadeMm",
-            "temArte",
             "thicknessMm",
             "materialId",
+            "temTampa",
             "finalidadeUso"
           ],
           "prontoParaCalculo": false
@@ -601,8 +601,8 @@
   },
   {
     "nome": "12. Handoff humano",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c12_1793034667422_1y54zz",
-    "sessionId": "sess_7d_c12_1793034667422_1y54zz",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c12_1793037004440_ews3vr",
+    "sessionId": "sess_7d_c12_1793037004440_ews3vr",
     "dialogo": [
       {
         "clienteDisse": "Quero falar com um atendente humano.",
@@ -620,8 +620,8 @@
   },
   {
     "nome": "13. Mensagem após handoff (bloqueio deve se manter)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c13_1793034667488_egy9fg",
-    "sessionId": "sess_7d_c13_1793034667488_egy9fg",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c13_1793037004511_cc0qbe",
+    "sessionId": "sess_7d_c13_1793037004511_cc0qbe",
     "dialogo": [
       {
         "clienteDisse": "Quero falar com um atendente humano.",
@@ -651,8 +651,8 @@
   },
   {
     "nome": "14. Conversa tentando preencher todos os campos (chegar a prontoParaCalculo)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c14_1793034667576_sny0d8",
-    "sessionId": "sess_7d_c14_1793034667576_sny0d8",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c14_1793037004601_eypov0",
+    "sessionId": "sess_7d_c14_1793037004601_eypov0",
     "dialogo": [
       {
         "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura, espessura 5mm, material acrílico, 3 unidades.",
@@ -726,8 +726,8 @@
   },
   {
     "nome": "15. Mensagem ambígua que exige esclarecimento",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c15_1793034667724_zc5cbx",
-    "sessionId": "sess_7d_c15_1793034667724_zc5cbx",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c15_1793037004755_fqlucf",
+    "sessionId": "sess_7d_c15_1793037004755_fqlucf",
     "dialogo": [
       {
         "clienteDisse": "Queria um orçamento, pode ser?",
