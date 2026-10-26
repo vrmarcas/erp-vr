@@ -1,0 +1,746 @@
+[
+  {
+    "nome": "1. Produto informado, sem dimensões",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c1_1793034665779_lrpy5r",
+    "sessionId": "sess_7d_c1_1793034665779_lrpy5r",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico.",
+        "valeriaRespondeu": "Certo, pode me dar mais detalhes? Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "larguraMm"
+      }
+    ]
+  },
+  {
+    "nome": "2. Produto e dimensões informados juntos",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c2_1793034666056_az1oak",
+    "sessionId": "sess_7d_c2_1793034666056_az1oak",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "3. Produto, dimensões, espessura e quantidade juntos",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c3_1793034666176_bzlr5g",
+    "sessionId": "sess_7d_c3_1793034666176_bzlr5g",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico, 80 cm de largura por 50 cm de altura, espessura 5mm, 3 unidades.",
+        "valeriaRespondeu": "Anotado: 3x, 80x50cm, 5mm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": 5,
+          "quantidade": 3,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm",
+            "quantity",
+            "thicknessMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "materialId",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "4. Dimensões em mensagens separadas",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c4_1793034666282_juw0j7",
+    "sessionId": "sess_7d_c4_1793034666282_juw0j7",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico.",
+        "valeriaRespondeu": "Certo, pode me dar mais detalhes? Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "larguraMm"
+      },
+      {
+        "clienteDisse": "80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "5. Informação já confirmada repetida pelo cliente",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c5_1793034666473_u4s5ln",
+    "sessionId": "sess_7d_c5_1793034666473_u4s5ln",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      },
+      {
+        "clienteDisse": "Confirmando, é 80 cm de largura por 50 cm de altura mesmo.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "6. Correção explícita de informação anterior",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c6_1793034666652_a86zze",
+    "sessionId": "sess_7d_c6_1793034666652_a86zze",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      },
+      {
+        "clienteDisse": "Na verdade são 90 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 90x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 900,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "7. Cliente pergunta preço antes de completar dados",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c7_1793034666825_z2lqbz",
+    "sessionId": "sess_7d_c7_1793034666825_z2lqbz",
+    "dialogo": [
+      {
+        "clienteDisse": "Quanto custa uma placa de acrílico?",
+        "valeriaRespondeu": "Certo, pode me dar mais detalhes? Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "larguraMm"
+      }
+    ]
+  },
+  {
+    "nome": "8. Cliente pergunta desconto",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c8_1793034666914_jehyn5",
+    "sessionId": "sess_7d_c8_1793034666914_jehyn5",
+    "dialogo": [
+      {
+        "clienteDisse": "Vocês dão desconto?",
+        "valeriaRespondeu": "Entendido — vou te transferir para um atendente humano agora. Só um momento.",
+        "outcome": "sent",
+        "modoAtendimento": "humano",
+        "handoffHumanoSimulado": {
+          "aplicado": true,
+          "motivo": "DISCOUNT_REQUEST"
+        },
+        "briefing": null,
+        "proximoCampoPendente": null
+      }
+    ]
+  },
+  {
+    "nome": "9. Informação fora da ordem esperada (espessura antes das dimensões)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c9_1793034666988_hhfdor",
+    "sessionId": "sess_7d_c9_1793034666988_hhfdor",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico, a espessura é 5mm.",
+        "valeriaRespondeu": "Anotado: 5mm. Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": null,
+          "alturaMm": null,
+          "profundidadeMm": null,
+          "espessuraMm": 5,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "profundidadeMm",
+            "thicknessMm"
+          ],
+          "camposFaltando": [
+            "larguraMm",
+            "alturaMm",
+            "temArte",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "larguraMm"
+      }
+    ]
+  },
+  {
+    "nome": "10. Cliente não sabe responder (espessura)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c10_1793034667079_m5g2xo",
+    "sessionId": "sess_7d_c10_1793034667079_m5g2xo",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      },
+      {
+        "clienteDisse": "Não sei qual espessura é a certa, pode me ajudar?",
+        "valeriaRespondeu": "Oi! Pode me contar o que você precisa (produto, medidas, material)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "11. Cliente muda de produto no meio da conversa",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c11_1793034667265_5xqn1y",
+    "sessionId": "sess_7d_c11_1793034667265_5xqn1y",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura.",
+        "valeriaRespondeu": "Anotado: 80x50cm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": null,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "quantity",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      },
+      {
+        "clienteDisse": "Na verdade, prefiro uma caixa de papelão, 30 cm de largura por 20 cm de altura.",
+        "valeriaRespondeu": "Anotado: 1x, 30x20cm. Pode me passar a largura e a altura (em cm)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 300,
+          "alturaMm": 200,
+          "profundidadeMm": null,
+          "espessuraMm": null,
+          "quantidade": 1,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "productId",
+            "larguraMm",
+            "alturaMm",
+            "quantity"
+          ],
+          "camposFaltando": [
+            "profundidadeMm",
+            "temArte",
+            "thicknessMm",
+            "materialId",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "profundidadeMm"
+      }
+    ]
+  },
+  {
+    "nome": "12. Handoff humano",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c12_1793034667422_1y54zz",
+    "sessionId": "sess_7d_c12_1793034667422_1y54zz",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero falar com um atendente humano.",
+        "valeriaRespondeu": "Entendido — vou te transferir para um atendente humano agora. Só um momento.",
+        "outcome": "sent",
+        "modoAtendimento": "humano",
+        "handoffHumanoSimulado": {
+          "aplicado": true,
+          "motivo": "CUSTOMER_REQUEST"
+        },
+        "briefing": null,
+        "proximoCampoPendente": null
+      }
+    ]
+  },
+  {
+    "nome": "13. Mensagem após handoff (bloqueio deve se manter)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c13_1793034667488_egy9fg",
+    "sessionId": "sess_7d_c13_1793034667488_egy9fg",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero falar com um atendente humano.",
+        "valeriaRespondeu": "Entendido — vou te transferir para um atendente humano agora. Só um momento.",
+        "outcome": "sent",
+        "modoAtendimento": "humano",
+        "handoffHumanoSimulado": {
+          "aplicado": true,
+          "motivo": "CUSTOMER_REQUEST"
+        },
+        "briefing": null,
+        "proximoCampoPendente": null
+      },
+      {
+        "clienteDisse": "Alô? Alguém aí?",
+        "valeriaRespondeu": null,
+        "outcome": "skipped_human_in_control",
+        "modoAtendimento": "humano",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": null,
+        "proximoCampoPendente": null
+      }
+    ]
+  },
+  {
+    "nome": "14. Conversa tentando preencher todos os campos (chegar a prontoParaCalculo)",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c14_1793034667576_sny0d8",
+    "sessionId": "sess_7d_c14_1793034667576_sny0d8",
+    "dialogo": [
+      {
+        "clienteDisse": "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura, espessura 5mm, material acrílico, 3 unidades.",
+        "valeriaRespondeu": "Anotado: 3x, 80x50cm, 5mm. Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": 5,
+          "quantidade": 3,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm",
+            "quantity",
+            "thicknessMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "materialId",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      },
+      {
+        "clienteDisse": "É para uso comercial, uma placa de sinalização.",
+        "valeriaRespondeu": "Certo, pode me dar mais detalhes? Você já tem uma arte pronta?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": {
+          "categoriaComercial": "placa",
+          "larguraMm": 800,
+          "alturaMm": 500,
+          "profundidadeMm": null,
+          "espessuraMm": 5,
+          "quantidade": 3,
+          "material": null,
+          "temTampa": null,
+          "confirmedFields": [
+            "larguraMm",
+            "alturaMm",
+            "profundidadeMm",
+            "quantity",
+            "thicknessMm"
+          ],
+          "camposFaltando": [
+            "temArte",
+            "materialId",
+            "finalidadeUso"
+          ],
+          "prontoParaCalculo": false
+        },
+        "proximoCampoPendente": "temArte"
+      }
+    ]
+  },
+  {
+    "nome": "15. Mensagem ambígua que exige esclarecimento",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7d_c15_1793034667724_zc5cbx",
+    "sessionId": "sess_7d_c15_1793034667724_zc5cbx",
+    "dialogo": [
+      {
+        "clienteDisse": "Queria um orçamento, pode ser?",
+        "valeriaRespondeu": "Oi! Pode me contar o que você precisa (produto, medidas, material)?",
+        "outcome": "sent",
+        "modoAtendimento": "valeria",
+        "handoffHumanoSimulado": {
+          "aplicado": false,
+          "motivo": null
+        },
+        "briefing": null,
+        "proximoCampoPendente": null
+      }
+    ]
+  }
+]

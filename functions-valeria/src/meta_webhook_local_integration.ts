@@ -308,6 +308,111 @@ function resumoDeTexto(s: ExtractedSignals): string {
   return s.clientStatedFirstName ? `${base} Prazer, ${s.clientStatedFirstName}!` : base;
 }
 
+/**
+ * Achado real da Etapa 7D (2026-10-26): `resumoDeTexto` só ecoa os
+ * sinais extraídos da ÚLTIMA mensagem do cliente — nunca o que o motor
+ * REAL já sabe que está pendente (`nextAction`/`questionContext`,
+ * computados por `qualification_engine.ts::computeNextAction` a partir
+ * de `technicalNextField = computeQualificationGaps(...).nextField`,
+ * ver `meta_brain_tools.ts:942`). Esse `nextAction` JÁ chega ao LLM real
+ * — vai dentro do resultado JSON da chamada de `atualizar_qualificacao`,
+ * na mensagem `{role:"tool", text: JSON.stringify(toolResult)}` que
+ * `meta_brain_llm.ts` empilha (function-result, nunca o prompt de
+ * sistema) — um LLM real instruído a usar esse campo nunca repergunta um
+ * campo já confirmado, porque `nextField`/`nextAction` são computados
+ * sobre o ESTADO ACUMULADO real (`confirmedFields`), nunca sobre a
+ * mensagem isolada. O MOCK, porém, nunca lia esse campo — por isso
+ * caía sempre numa de duas frases fixas quando a mensagem atual não
+ * tinha sinal nenhum, mesmo com campos já confirmados.
+ *
+ * Correção MÍNIMA, exclusiva deste cliente de teste roteirizado (NUNCA
+ * o prompt real do LLM de produção, que não foi tocado): lê o
+ * `nextAction` da ÚLTIMA mensagem `role:"tool"` (resultado de
+ * `atualizar_qualificacao`) e formula a pergunta correspondente a partir
+ * de uma tabela fixa e pequena — nunca um texto livre inventado, nunca
+ * mais do que traduzir o enum já computado pelo motor real. Nunca lê
+ * nem decide por conta própria quais campos já foram confirmados — isso
+ * continua 100% de `computeQualificationGaps`/`confirmed_field_guard.ts`.
+ */
+const MOCK_NEXT_ACTION_QUESTIONS: Partial<Record<string, string>> = {
+  ASK_WALL_SPACE: "Pode me passar a largura e a altura (em cm)?",
+  ASK_SIZE: "Pode me passar as medidas (em cm)?",
+  ASK_PURPOSE: "Qual vai ser a finalidade de uso?",
+  ASK_THICKNESS: "Qual espessura você precisa (em mm)? Se não souber, posso te orientar.",
+  ASK_MATERIAL: "Qual material você prefere?",
+  ASK_LID: "Vai precisar de tampa?",
+  ASK_LID_MODEL: "Qual modelo de tampa você prefere?",
+  ASK_REFERENCE_MODEL: "Você já tem um modelo ou referência?",
+  ASK_FOR_ART_FILE: "Pode me enviar o arquivo da arte?",
+  CONFIRM_FILE_IS_PRODUCTION_READY: "O arquivo que você tem já está pronto para produção ou é só uma referência?",
+  OFFER_REFERENCE_CATALOG: "Posso te mostrar nosso catálogo de referências?",
+  ASK_HAS_ART: "Você já tem uma arte pronta?",
+  ASK_ART_OR_CONTENT: "O que você gostaria de colocar na peça?",
+  ASK_TROFEU_SIZE: "Qual o tamanho/porte desejado?",
+  ASK_QUANTITY: "Quantas unidades você precisa?",
+  ASK_MODEL: "Qual modelo você tem em mente?",
+  CONFIRM_CATALOG_OPTION: "Posso confirmar essa opção para você?",
+};
+/**
+ * Estados em que o motor real já não tem mais pergunta técnica pendente
+ * — nunca um preço/desconto é mencionado aqui (o LLM real também nunca
+ * verbaliza valor, ver qualification_engine.ts); só um reconhecimento
+ * seguro e genérico, igual para todos esses estados.
+ */
+const MOCK_NEXT_ACTION_SEM_PERGUNTA = new Set([
+  "READY_FOR_QUOTE_REVIEW",
+  "REQUEST_QUOTE_REVIEW",
+  "CUSTOM_QUOTE_DRAFT_PENDING_REVIEW",
+  "CUSTOM_QUOTE_HUMAN_REVIEW_REQUIRED",
+  "CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW",
+  "REQUEST_PRODUCT_MAPPING_REVIEW",
+  "ESCALATE_UNSUPPORTED",
+]);
+
+/**
+ * Lê `nextAction` do resultado (JSON) da ÚLTIMA mensagem `role:"tool"`
+ * cujo conteúdo é de fato o output de `atualizar_qualificacao` (nunca de
+ * `transferir_para_humano`, que não tem esse campo). `null` em qualquer
+ * caso que não seja exatamente esse formato — nunca lança, nunca inventa
+ * um `nextAction` a partir de outra coisa.
+ */
+function readNextActionFromLastToolMessage(messages: LlmMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "tool") continue;
+    try {
+      const parsed = JSON.parse(messages[i].text ?? "null") as { ok?: boolean; data?: { nextAction?: unknown } };
+      if (parsed?.ok && typeof parsed.data?.nextAction === "string") return parsed.data.nextAction;
+    } catch {
+      /* mensagem de ferramenta sem JSON válido (ex.: transferir_para_humano, ou erro) — nunca tratado como nextAction. */
+    }
+    return null; // só olha a ÚLTIMA mensagem "tool" — nunca varre o histórico inteiro atrás de um nextAction antigo.
+  }
+  return null;
+}
+
+/**
+ * Monta a resposta final do turno combinando o reconhecimento do que foi
+ * entendido NESTA mensagem (`resumoDeTexto`, inalterado) com a pergunta
+ * do PRÓXIMO campo realmente pendente segundo o motor real — nunca mais
+ * a frase genérica fixa quando há `nextAction` disponível. Mantém o
+ * fallback antigo (`resumoDeTexto` sozinho) quando `nextAction` não
+ * puder ser lido — nunca quebra o comportamento já testado.
+ */
+function respostaFinalComProximaPergunta(signals: ExtractedSignals, messages: LlmMessage[]): string {
+  const eco = resumoDeTexto(signals);
+  const nextAction = readNextActionFromLastToolMessage(messages);
+  if (!nextAction) return eco; // sem dado do motor real — mesmo comportamento de antes (fail-safe).
+  if (MOCK_NEXT_ACTION_SEM_PERGUNTA.has(nextAction)) {
+    return hasAnySignal(signals) ? `${eco} Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.` : "Já tenho tudo que preciso — nossa equipe vai confirmar os detalhes.";
+  }
+  const pergunta = MOCK_NEXT_ACTION_QUESTIONS[nextAction];
+  if (!pergunta) return eco; // nextAction sem pergunta mapeada (ex.: CONTINUE_CUSTOM_TECHNICAL_BRIEFING genérico) — nunca inventa texto, cai no eco de antes.
+  // Nunca repete a mesma pergunta duas vezes seguidas por acaso: se o eco
+  // já é só o fallback genérico (nada foi entendido nesta mensagem), a
+  // pergunta específica substitui, nunca se soma a ela.
+  return hasAnySignal(signals) ? `${eco} ${pergunta}` : pergunta;
+}
+
 function lastRole(messages: LlmMessage[]): LlmMessage["role"] | null {
   return messages.length ? messages[messages.length - 1].role : null;
 }
@@ -359,7 +464,7 @@ export function buildScriptedLlmToolCallingClient(): LlmToolCallingClient {
         if (handoff.requiresHuman) {
           return baseChatResult(request, { text: "Entendido — vou te transferir para um atendente humano agora. Só um momento." });
         }
-        return baseChatResult(request, { text: resumoDeTexto(signals) });
+        return baseChatResult(request, { text: respostaFinalComProximaPergunta(signals, request.messages) });
       }
 
       // Achado real da Etapa 7A/7B (2026-10-26) — cenário "B8": quando a
