@@ -149,6 +149,19 @@ const RE_DIMENSOES = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,
 const RE_LARGURA_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*largura/i;
 const RE_ALTURA_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*altura/i;
 const RE_PROFUNDIDADE_NATURAL = /(\d+(?:[.,]\d+)?)\s*cm\s*de\s*(?:profundidade|comprimento)/i;
+/**
+ * Achado real da Etapa 6G (2026-10-26) — auditoria do caso de regressão
+ * real "repetiu_pergunta": "Uma placa de acrílico com 35 x 40 cm" (só
+ * DOIS números, sem profundidade) nunca batia com `RE_DIMENSOES`
+ * (exige literalmente três) nem com os padrões de linguagem natural
+ * acima (exige "cm de largura"/"cm de altura" por extenso) — o mock
+ * nunca registrava a medida e repetia a pergunta genérica, exatamente o
+ * sintoma relatado. Terceiro fallback, tentado só quando os dois
+ * anteriores não baterem — nunca reduz a prioridade do literal de três
+ * números nem da linguagem natural, só cobre o formato "NxN cm"
+ * (largura x altura, sem profundidade).
+ */
+const RE_DIMENSOES_2D = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i;
 // Mock determinístico — NUNCA o NLU real: reconhece dígitos E os
 // numerais por extenso mais comuns em pedidos (1-10), já que mensagens
 // reais de cliente dizem "três caixas", nunca só "3 caixas".
@@ -206,6 +219,19 @@ export function extractScriptedSignals(text: string | null): ExtractedSignals {
         alturaCm: parseFloat(altura[1].replace(",", ".")),
         profundidadeCm: profundidade ? parseFloat(profundidade[1].replace(",", ".")) : null,
       };
+    } else {
+      // "35 x 40 cm" (dois números, sem profundidade) — só tentado
+      // depois do literal de três números E da linguagem natural, nunca
+      // antes. `RE_DIMENSOES_2D` é propositalmente mais permissivo
+      // ("NxN cm"), então só é aplicado aqui, por último.
+      const dims2d = text.match(RE_DIMENSOES_2D);
+      if (dims2d) {
+        out.dimensoesCm = {
+          larguraCm: parseFloat(dims2d[1].replace(",", ".")),
+          alturaCm: parseFloat(dims2d[2].replace(",", ".")),
+          profundidadeCm: null,
+        };
+      }
     }
   }
   const qtd = text.match(RE_QUANTIDADE);

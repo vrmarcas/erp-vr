@@ -91,4 +91,22 @@ describe("extractScriptedSignals — dimensões em linguagem natural (Etapa 5AC)
     const s = extractScriptedSignals("30x40x10 cm");
     expect(s.dimensoesCm).toEqual({ larguraCm: 30, alturaCm: 40, profundidadeCm: 10 });
   });
+
+  // Achado real da Etapa 6G — caso de regressão real "repetiu_pergunta":
+  // "Uma placa de acrílico com 35 x 40 cm" (dois números, sem
+  // profundidade) nunca era reconhecida.
+  test('"Uma placa de acrílico com 35 x 40 cm" reconhece largura e altura (formato NxN cm, sem profundidade)', () => {
+    const s = extractScriptedSignals("Uma placa de acrílico com 35 x 40 cm");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 35, alturaCm: 40, profundidadeCm: null });
+  });
+
+  test("o formato literal NxNxN cm continua tendo prioridade sobre o novo fallback NxN cm", () => {
+    const s = extractScriptedSignals("30x40x10 cm");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 30, alturaCm: 40, profundidadeCm: 10 });
+  });
+
+  test("a linguagem natural (cm de largura/altura) continua tendo prioridade sobre o novo fallback NxN cm", () => {
+    const s = extractScriptedSignals("35 cm de largura por 40 cm de altura");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 35, alturaCm: 40, profundidadeCm: null });
+  });
 });

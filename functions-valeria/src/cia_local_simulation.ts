@@ -288,7 +288,19 @@ function toRegressionCaseLocal(id: string, doc: Record<string, unknown>): Regres
   const camposQuePrecisamPermanecerIntactos = (doc.camposQuePrecisamPermanecerIntactos as RegressionCase["camposQuePrecisamPermanecerIntactos"]) ?? [];
   const categoria = (doc.classificacao as { categoria?: string } | null)?.categoria as ClassificacaoCategoria | undefined;
   if (!verificacaoDeterministica && categoria) {
-    verificacaoDeterministica = derivarVerificacaoDeterministicaPadrao(categoria, camposQuePrecisamPermanecerIntactos, (doc.mensagemQueMotivouResposta as string | null) ?? null);
+    // Etapa 6G — "repetiu_pergunta" só ganha uma verificação real quando
+    // a categoria comercial e o contexto anterior (ambos já gravados no
+    // próprio doc desde a Fase 3.7I) estão disponíveis; nunca inventado.
+    const estadoComercial = doc.estadoComercialAtendimento as { categoriaComercial?: string | null } | null;
+    verificacaoDeterministica = derivarVerificacaoDeterministicaPadrao(
+      categoria,
+      camposQuePrecisamPermanecerIntactos,
+      (doc.mensagemQueMotivouResposta as string | null) ?? null,
+      {
+        contextoAnterior: (doc.contextoAnterior as string | null) ?? null,
+        categoriaComercial: (estadoComercial?.categoriaComercial as "caixa" | "trofeu" | "placa" | null | undefined) ?? null,
+      }
+    );
   }
   return {
     id,

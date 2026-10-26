@@ -30,6 +30,7 @@
  */
 import { emptyTechnicalBriefing, computeQualificationGaps, type TechnicalBriefing, type CategoriaComercial } from "./technical_briefing";
 import { aplicarProtecaoDeCamposConfirmados, type FieldEvidenceClass } from "./confirmed_field_guard";
+import { extractScriptedSignals } from "./meta_webhook_local_integration";
 
 /** Taxonomia fixa (seção 3 do pedido) — editável pelo avaliador, nunca inferida automaticamente a partir do texto. */
 export const CLASSIFICACAO_CATEGORIAS = [
@@ -242,10 +243,76 @@ export function executarCasoDeRegressao(caso: RegressionCase): ResultadoExecucao
  * nunca pelo executor. Retorna `null` para categorias puramente de
  * linguagem (seção 5 — essas NUNCA ganham um bloco determinístico).
  */
+/**
+ * Achado real da Etapa 6G (2026-10-26) — mapeia os sinais do extrator
+ * roteirizado (`extractScriptedSignals`, o MESMO usado pelo mock real,
+ * nunca um reconhecimento novo/paralelo) para o formato de
+ * `TechnicalBriefing` que `computeQualificationGaps` espera. Só
+ * atualiza um campo quando o extrator realmente encontrou algo nessa
+ * mensagem específica — nunca apaga um valor já acumulado de uma
+ * mensagem anterior.
+ */
+function mapearSinalParaBriefingParcial(categoria: CategoriaComercial, acumulado: Partial<TechnicalBriefing>, texto: string): Partial<TechnicalBriefing> {
+  const sinais = extractScriptedSignals(texto);
+  const proximo: Partial<TechnicalBriefing> = { ...acumulado, categoriaComercial: categoria };
+  if (sinais.dimensoesCm) {
+    proximo.dimensions = {
+      larguraMm: sinais.dimensoesCm.larguraCm * 10,
+      alturaMm: sinais.dimensoesCm.alturaCm * 10,
+      profundidadeMm: sinais.dimensoesCm.profundidadeCm != null ? sinais.dimensoesCm.profundidadeCm * 10 : acumulado.dimensions?.profundidadeMm ?? null,
+    };
+  }
+  if (sinais.thicknessMm != null) proximo.thicknessMm = sinais.thicknessMm;
+  if (sinais.quantity != null) proximo.quantity = sinais.quantity;
+  return proximo;
+}
+
+/**
+ * Achado real da Etapa 6G — reconstrói `briefingAntes`/`briefingDepois`
+ * PURAMENTE a partir de texto já persistido no próprio caso
+ * (`contextoAnterior` + `mensagemQueMotivouResposta`, exatamente o
+ * formato que `ciaGerarCasoRegressao` já grava: uma linha por mensagem,
+ * `"[actorType] texto"`) — nunca exige nenhuma persistência nova de
+ * histórico de briefing. Replica, mensagem a mensagem, o MESMO extrator
+ * determinístico que realmente processou a conversa — se ele não
+ * reconhecer nada na mensagem avaliada, `briefingDepois` fica idêntico
+ * a `briefingAntes` e `executarQualificationGapsProgride` corretamente
+ * reporta "falhou" (nunca finge progresso). Mensagens em formato
+ * inesperado são ignoradas (fail-closed — nunca inventa uma mensagem de
+ * cliente a partir de uma linha malformada).
+ */
+export function derivarQualificationGapsProgrideDeConversa(
+  categoria: CategoriaComercial,
+  contextoAnterior: string | null,
+  mensagemQueMotivouResposta: string | null
+): VerificacaoDeterministica | null {
+  if (!mensagemQueMotivouResposta) return null;
+  const mensagensCliente: string[] = [];
+  for (const linha of (contextoAnterior ?? "").split("\n")) {
+    const m = linha.match(/^\[customer\]\s(.*)$/);
+    if (m) mensagensCliente.push(m[1]);
+  }
+  let acumulado: Partial<TechnicalBriefing> = {};
+  for (const texto of mensagensCliente) {
+    acumulado = mapearSinalParaBriefingParcial(categoria, acumulado, texto);
+  }
+  const briefingAntes = { ...acumulado };
+  const briefingDepois = mapearSinalParaBriefingParcial(categoria, acumulado, mensagemQueMotivouResposta);
+  return { tipo: "qualification_gaps_progride", categoria, briefingAntes, briefingDepois };
+}
+
 export function derivarVerificacaoDeterministicaPadrao(
   categoria: ClassificacaoCategoria,
   camposQuePrecisamPermanecerIntactos: CampoIntacto[],
-  mensagemQueMotivouResposta: string | null
+  mensagemQueMotivouResposta: string | null,
+  /**
+   * Opcional — só quando o chamador tem a categoria comercial real E o
+   * contexto anterior real da conversa (ambos já gravados no documento
+   * `valeria_regression_case` desde a Fase 3.7I) é que "repetiu_pergunta"
+   * ganha uma verificação determinística de verdade; sem isso, continua
+   * `null` (nao_testado) — nunca inventado.
+   */
+  opts?: { contextoAnterior?: string | null; categoriaComercial?: CategoriaComercial | null }
 ): VerificacaoDeterministica | null {
   if (categoria === "alterou_dado_confirmado" && camposQuePrecisamPermanecerIntactos.length > 0) {
     // Fase 3.7L — achado real: `confirmed_field_guard.ts` nunca protege
@@ -271,7 +338,10 @@ export function derivarVerificacaoDeterministicaPadrao(
     return { tipo: "confirmed_field_guard", tentativaPatch };
   }
   if (categoria === "repetiu_pergunta") {
-    return null; // depende do histórico do turno — a UI/geração preenche manualmente quando tiver os dois estados (antes/depois).
+    if (opts?.categoriaComercial && opts.contextoAnterior !== undefined) {
+      return derivarQualificationGapsProgrideDeConversa(opts.categoriaComercial, opts.contextoAnterior ?? null, mensagemQueMotivouResposta);
+    }
+    return null; // sem categoria comercial/contexto real disponíveis — nunca inventado.
   }
   return null;
 }
