@@ -1,16 +1,28 @@
 /**
  * cia_local_simulation_regressao_repetiu_pergunta_firestore_emulator.test.ts
- * — Implantação Controlada, Etapa 6G (2026-10-26).
+ * — Implantação Controlada, Etapa 6G (2026-10-26) + Etapa 6H (2026-10-26).
  *
  * Prova ponta a ponta, via `ciaExecutarCasoRegressaoLocal` (o mesmo
  * caminho que a Biblioteca de Regressões da Central 2.0 usa), que o caso
  * REAL de "repetiu_pergunta" (semeado aqui com EXATAMENTE a mesma forma
  * do documento real em erp-vrmarcas-cia-interna, incluindo
- * verificacaoDeterministica:null) deixa de ficar preso em "nao_testado"
- * — a re-derivação em cia_local_simulation.ts::toRegressionCaseLocal
- * agora usa contextoAnterior/estadoComercialAtendimento (ambos já
- * presentes no documento real, nunca um campo novo) para montar uma
- * verificação qualification_gaps_progride de verdade.
+ * verificacaoDeterministica:null) passa a ter uma camada determinística
+ * REAL e EXPLICADA — a re-derivação em
+ * cia_local_simulation.ts::toRegressionCaseLocal usa
+ * contextoAnterior/estadoComercialAtendimento (ambos já presentes no
+ * documento real, nunca um campo novo) para montar uma verificação
+ * qualification_gaps_progride de verdade.
+ *
+ * ACHADO Etapa 6H: a primeira versão (Etapa 6G) deste teste esperava
+ * `statusGeral:"falhou"` — um overclaim, porque a mensagem avaliada
+ * ("35 x 40 cm") só fala de medida, e o campo realmente pendente no caso
+ * real é "temArte" (a medida já tinha progredido num turno anterior).
+ * A auditoria de confiabilidade (Etapa 6H) corrigiu a semântica: o
+ * resultado honesto é `statusGeral:"nao_testado"`, mas agora com uma
+ * camada "backend_deterministico" presente e com `detalhe` explicando
+ * precisamente por que a verificação é inconclusiva — nunca mais o
+ * silêncio total (`verificacaoDeterministica: null`) de antes da Etapa 6G,
+ * e nunca um "falhou" fabricado.
  */
 const EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 const RUN_REAL = !!EMULATOR_HOST;
@@ -76,19 +88,24 @@ d("Etapa 6G — caso real 'repetiu_pergunta' deixa de ficar preso em nao_testado
       resultado: { statusGeral: string; camadas: Array<{ camada: string; status: string }> };
     };
     expect(r.ok).toBe(true);
-    // ACHADO (ver teste dedicado em regression_case_runner_qualification_gaps_progride.test.ts):
-    // a conversa REAL completa já tem "20x30cm" antes da mensagem
-    // avaliada, que a correção também passa a reconhecer — por isso o
-    // resultado honesto para o documento real é "falhou" (nextField
-    // continua "temArte" nos dois estados), nunca "nao_testado" por
-    // ausência de verificação, e nunca um "passou" fabricado.
-    expect(r.resultado.statusGeral).toBe("falhou");
-    expect(r.resultado.statusGeral).not.toBe("nao_testado"); // o achado central desta etapa: deixou de ficar preso.
+    // ACHADO Etapa 6H (ver teste dedicado em
+    // regression_case_runner_qualification_gaps_progride.test.ts): a
+    // conversa REAL completa já tem "20x30cm" antes da mensagem avaliada
+    // — o campo realmente pendente é "temArte", nunca a medida. A
+    // mensagem avaliada ("35x40cm") não endereça "temArte", então
+    // ausência de avanço aí não comprova repetição. statusGeral honesto:
+    // "nao_testado" (nenhuma camada automática concluiu), mas a camada
+    // determinística agora EXISTE e EXPLICA o motivo — nunca mais um
+    // `verificacaoDeterministica: null` silencioso, e nunca um "falhou"
+    // fabricado.
+    expect(r.resultado.statusGeral).toBe("nao_testado");
     const camada = r.resultado.camadas.find((c) => c.camada === "backend_deterministico");
     expect(camada).toBeDefined(); // camada determinística agora É avaliada de verdade.
+    expect(camada!.status).toBe("inconclusivo_requer_mais_contexto");
+    expect(camada!.detalhe).toMatch(/temArte/); // explica precisamente qual é o campo pendente real.
 
     const persistido = (await admin.firestore().collection("valeria_regression_case").doc(caseId).get()).data();
     expect(persistido?.historicoExecucoes).toHaveLength(1); // histórico persistido, nunca sobrescrito.
-    expect(persistido?.status).toBe("falhou");
+    expect(persistido?.status).toBe("nao_testado");
   });
 });

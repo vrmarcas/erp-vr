@@ -71,10 +71,33 @@ export type VerificacaoDeterministica =
     }
   | {
       tipo: "qualification_gaps_progride";
-      /** Depois de uma informação nova ser aplicada, o próximo campo pedido nunca deve ser o mesmo de antes (senão: pergunta repetida). */
+      /**
+       * Achado da Etapa 6H (2026-10-26): esta camada só pode provar
+       * DETERMINISTICAMENTE se o próximo campo pendente avançou ou não
+       * entre "antes" e "depois" — isso é uma verificação de PROGRESSO DE
+       * QUALIFICAÇÃO, nunca uma prova direta de que a Valéria "repetiu a
+       * pergunta" (ela não lê a resposta real da Valéria, só o estado do
+       * briefing derivado das mensagens do cliente). Ausência de
+       * progresso tem causas bem diferentes (campo ainda não respondido
+       * de verdade, resposta sobre outro assunto, informação já havia
+       * progredido num turno anterior) — só quando a mensagem avaliada
+       * sinaliza EXATAMENTE o campo que estava pendente e ainda assim o
+       * campo continua pendente é que há evidência estrutural real de
+       * pergunta repetida. Ver `executarQualificationGapsProgride`.
+       */
       categoria: CategoriaComercial;
       briefingAntes: Partial<TechnicalBriefing>;
       briefingDepois: Partial<TechnicalBriefing>;
+      /**
+       * Nomes de campo (no formato de `nextField`, ex.: "larguraMm",
+       * "thicknessMm") que o extrator roteirizado reconheceu NA PRÓPRIA
+       * mensagem avaliada (nunca em mensagens anteriores) — `undefined`
+       * quando o caso foi construído antes desta etapa (sem essa
+       * informação disponível; tratado como "desconhecido", nunca como
+       * "nenhum sinal", para nunca inventar uma conclusão a partir de um
+       * dado ausente).
+       */
+      camposSinalizadosNaMensagemAvaliada?: string[];
     }
   | {
       tipo: "finalidade_uso_nunca_bloqueia";
@@ -105,7 +128,16 @@ export interface RegressionCase {
 
 export type ResultadoCamada = {
   camada: "backend_deterministico" | "contrato_ferramentas" | "linguagem_requer_revisao_humana";
-  status: "passou" | "falhou" | "nao_aplicavel_requer_llm_real";
+  /**
+   * `inconclusivo_requer_mais_contexto` (Etapa 6H) — a verificação rodou,
+   * mas o que ela conseguiu provar (ex.: ausência de progresso estrutural)
+   * não é suficiente, por si só, para confirmar OU descartar a alegação
+   * original da categoria (ex.: "repetiu_pergunta"). Nunca é arredondado
+   * para "passou"/"falhou" — a UI trata como "requer revisão humana",
+   * igual a `nao_aplicavel_requer_llm_real`, mas o `detalhe` explica a
+   * causa estrutural (nunca de linguagem).
+   */
+  status: "passou" | "falhou" | "nao_aplicavel_requer_llm_real" | "inconclusivo_requer_mais_contexto";
   detalhe: string;
 };
 
@@ -186,6 +218,22 @@ function executarConfirmedFieldGuard(caso: RegressionCase, v: Extract<Verificaca
   };
 }
 
+/**
+ * Achado da Etapa 6H (2026-10-26): a versão anterior desta função
+ * tratava TODA ausência de progresso como "pergunta repetida" — um
+ * overclaim. "Ausência de progresso" tem pelo menos três causas
+ * possíveis, e só uma delas de fato comprova repetição:
+ *  1. A mensagem avaliada não trouxe nenhuma informação nova reconhecível
+ *     (ex.: "Só isso mesmo, obrigado.") — pode ser uma resposta legítima
+ *     a uma pendência que o cliente ainda não respondeu; INCONCLUSIVO.
+ *  2. A mensagem trouxe informação sobre OUTRO campo, não sobre o que
+ *     estava pendente (ex.: cliente muda de assunto) — a pendência não
+ *     avançar é esperado e correto; INCONCLUSIVO.
+ *  3. A mensagem trouxe informação EXATAMENTE sobre o campo que estava
+ *     pendente e, ainda assim, a pendência não mudou — isto sim é
+ *     evidência estrutural real de pergunta repetida; FALHOU.
+ * Nunca inventa aprovação/reprovação quando a causa é a 1 ou a 2.
+ */
 function executarQualificationGapsProgride(v: Extract<VerificacaoDeterministica, { tipo: "qualification_gaps_progride" }>): ResultadoCamada {
   const antes = { ...emptyTechnicalBriefing(), categoriaComercial: v.categoria, ...v.briefingAntes } as TechnicalBriefing;
   const depois = { ...emptyTechnicalBriefing(), categoriaComercial: v.categoria, ...v.briefingDepois } as TechnicalBriefing;
@@ -195,9 +243,37 @@ function executarQualificationGapsProgride(v: Extract<VerificacaoDeterministica,
     return { camada: "backend_deterministico", status: "passou", detalhe: "briefing 'antes' já não tinha pergunta pendente — nada a progredir." };
   }
   if (gapsDepois.nextField !== gapsAntes.nextField) {
-    return { camada: "backend_deterministico", status: "passou", detalhe: `progrediu de "${gapsAntes.nextField}" para "${gapsDepois.nextField ?? "(nenhuma pendência)"}" — nunca repetiu a mesma pergunta.` };
+    return { camada: "backend_deterministico", status: "passou", detalhe: `progrediu de "${gapsAntes.nextField}" para "${gapsDepois.nextField ?? "(nenhuma pendência)"}" — houve avanço mensurável na qualificação.` };
   }
-  return { camada: "backend_deterministico", status: "falhou", detalhe: `a pergunta pendente continuou sendo "${gapsAntes.nextField}" mesmo após a informação nova — pergunta repetida.` };
+
+  const campoPendente = gapsAntes.nextField;
+  const camposSinalizados = v.camposSinalizadosNaMensagemAvaliada;
+  if (Array.isArray(camposSinalizados) && camposSinalizados.includes(campoPendente)) {
+    return {
+      camada: "backend_deterministico",
+      status: "falhou",
+      detalhe: `o cliente informou "${campoPendente}" na própria mensagem avaliada e, ainda assim, a pendência continuou sendo "${campoPendente}" — evidência estrutural de pergunta repetida (informação fornecida e não aproveitada).`,
+    };
+  }
+  if (!camposSinalizados) {
+    return {
+      camada: "backend_deterministico",
+      status: "inconclusivo_requer_mais_contexto",
+      detalhe: `ausência de progresso em "${campoPendente}" confirmada, mas este caso foi criado sem o dado "camposSinalizadosNaMensagemAvaliada" — não é possível distinguir repetição comprovada de ausência legítima de informação nesta mensagem. Nunca presumido como repetição.`,
+    };
+  }
+  if (camposSinalizados.length === 0) {
+    return {
+      camada: "backend_deterministico",
+      status: "inconclusivo_requer_mais_contexto",
+      detalhe: `a mensagem avaliada não trouxe nenhuma informação técnica reconhecível pelo extrator — ausência de progresso em "${campoPendente}" pode refletir uma resposta legítima do cliente que ainda não respondeu à pendência, nunca comprovadamente uma repetição da pergunta pela Valéria.`,
+    };
+  }
+  return {
+    camada: "backend_deterministico",
+    status: "inconclusivo_requer_mais_contexto",
+    detalhe: `a mensagem avaliada trouxe informação sobre outro(s) campo(s) (${camposSinalizados.join(", ")}), não sobre a pendência atual ("${campoPendente}") — a pendência não avançar é esperado nesse caso, nunca evidência de que a Valéria repetiu a pergunta.`,
+  };
 }
 
 function executarFinalidadeUsoNuncaBloqueia(v: Extract<VerificacaoDeterministica, { tipo: "finalidade_uso_nunca_bloqueia" }>): ResultadoCamada {
@@ -231,7 +307,10 @@ export function executarCasoDeRegressao(caso: RegressionCase): ResultadoExecucao
     detalhe: "Qualidade de linguagem (clareza, tom, naturalidade) nunca é avaliada por este executor mockado — requer revisão humana ou um teste futuro com LLM real.",
   });
 
-  const camadasAutomaticas = camadas.filter((c) => c.status !== "nao_aplicavel_requer_llm_real");
+  // Etapa 6H: "inconclusivo_requer_mais_contexto" nunca conta como camada
+  // automática — mesmo motivo de "nao_aplicavel_requer_llm_real" (não
+  // transformar ausência de prova em aprovação OU reprovação).
+  const camadasAutomaticas = camadas.filter((c) => c.status === "passou" || c.status === "falhou");
   const statusGeral: ResultadoExecucaoCaso["statusGeral"] = camadasAutomaticas.length === 0 ? "nao_testado" : camadasAutomaticas.every((c) => c.status === "passou") ? "passou" : "falhou";
 
   return { statusGeral, camadas, executadoEm: Date.now() };
@@ -252,6 +331,25 @@ export function executarCasoDeRegressao(caso: RegressionCase): ResultadoExecucao
  * mensagem específica — nunca apaga um valor já acumulado de uma
  * mensagem anterior.
  */
+/**
+ * Nomes de campo (no MESMO formato que `computeQualificationGaps` usa em
+ * `nextField`, ex.: "larguraMm", nunca "dimensions.larguraMm") que o
+ * extrator roteirizado reconheceu em UM texto específico — usado só para
+ * decidir, na Etapa 6H, se uma mensagem avaliada endereçou exatamente o
+ * campo que estava pendente.
+ */
+function camposSinalizadosEm(texto: string): string[] {
+  const sinais = extractScriptedSignals(texto);
+  const campos: string[] = [];
+  if (sinais.dimensoesCm) {
+    campos.push("larguraMm", "alturaMm");
+    if (sinais.dimensoesCm.profundidadeCm != null) campos.push("profundidadeMm");
+  }
+  if (sinais.thicknessMm != null) campos.push("thicknessMm");
+  if (sinais.quantity != null) campos.push("quantity");
+  return campos;
+}
+
 function mapearSinalParaBriefingParcial(categoria: CategoriaComercial, acumulado: Partial<TechnicalBriefing>, texto: string): Partial<TechnicalBriefing> {
   const sinais = extractScriptedSignals(texto);
   const proximo: Partial<TechnicalBriefing> = { ...acumulado, categoriaComercial: categoria };
@@ -298,7 +396,8 @@ export function derivarQualificationGapsProgrideDeConversa(
   }
   const briefingAntes = { ...acumulado };
   const briefingDepois = mapearSinalParaBriefingParcial(categoria, acumulado, mensagemQueMotivouResposta);
-  return { tipo: "qualification_gaps_progride", categoria, briefingAntes, briefingDepois };
+  const camposSinalizadosNaMensagemAvaliada = camposSinalizadosEm(mensagemQueMotivouResposta);
+  return { tipo: "qualification_gaps_progride", categoria, briefingAntes, briefingDepois, camposSinalizadosNaMensagemAvaliada };
 }
 
 export function derivarVerificacaoDeterministicaPadrao(

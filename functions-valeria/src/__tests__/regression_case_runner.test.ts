@@ -90,7 +90,17 @@ describe("Fase 3.7I — executarCasoDeRegressao", () => {
     expect(r.statusGeral).toBe("passou");
   });
 
-  test("2b. Repetiu pergunta — briefing NÃO progride (mesmo campo pendente antes e depois) — caso falha, expõe o bug real", () => {
+  // Etapa 6H (2026-10-26), auditoria de confiabilidade — ACHADO: a versão
+  // original deste teste (Fase 3.7I) esperava "falhou" aqui só por causa
+  // da ausência de avanço do campo pendente, sem nenhuma evidência de que
+  // a mensagem avaliada de fato tentava responder esse campo. Isso é
+  // exatamente o overclaim que a Etapa 6H corrigiu: sem
+  // `camposSinalizadosNaMensagemAvaliada` (formato de caso anterior a
+  // esta etapa, ou mensagem sem sinal), o resultado honesto é
+  // "nao_testado" — nunca "falhou" por presunção. Ver o cenário de
+  // "falhou" genuíno (quando a mensagem SINALIZA exatamente o campo
+  // pendente) em regression_case_runner_qualification_gaps_progride.test.ts.
+  test("2b. Repetiu pergunta — briefing NÃO progride, mas sem evidência de que a mensagem avaliada tentava responder o campo pendente — INCONCLUSIVO, nunca 'falhou' por presunção", () => {
     const caso = baseCaso({
       classificacao: { categoria: "repetiu_pergunta", prioridade: "alta", observacoes: null },
       verificacaoDeterministica: {
@@ -98,6 +108,23 @@ describe("Fase 3.7I — executarCasoDeRegressao", () => {
         categoria: "caixa",
         briefingAntes: { dimensions: { larguraMm: 400, alturaMm: null, profundidadeMm: null } },
         briefingDepois: { dimensions: { larguraMm: 400, alturaMm: null, profundidadeMm: null } },
+      },
+    });
+    const r = executarCasoDeRegressao(caso);
+    expect(r.statusGeral).toBe("nao_testado");
+    const backend = r.camadas.find((c) => c.camada === "backend_deterministico");
+    expect(backend?.status).toBe("inconclusivo_requer_mais_contexto");
+  });
+
+  test("2c. Repetiu pergunta — briefing NÃO progride E a mensagem avaliada sinaliza exatamente o campo pendente ('alturaMm') — evidência real, caso falha de verdade", () => {
+    const caso = baseCaso({
+      classificacao: { categoria: "repetiu_pergunta", prioridade: "alta", observacoes: null },
+      verificacaoDeterministica: {
+        tipo: "qualification_gaps_progride",
+        categoria: "caixa",
+        briefingAntes: { dimensions: { larguraMm: 400, alturaMm: null, profundidadeMm: null } },
+        briefingDepois: { dimensions: { larguraMm: 400, alturaMm: null, profundidadeMm: null } },
+        camposSinalizadosNaMensagemAvaliada: ["alturaMm"],
       },
     });
     const r = executarCasoDeRegressao(caso);

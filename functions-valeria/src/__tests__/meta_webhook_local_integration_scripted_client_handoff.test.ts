@@ -109,4 +109,19 @@ describe("extractScriptedSignals — dimensões em linguagem natural (Etapa 5AC)
     const s = extractScriptedSignals("35 cm de largura por 40 cm de altura");
     expect(s.dimensoesCm).toEqual({ larguraCm: 35, alturaCm: 40, profundidadeCm: null });
   });
+
+  // Etapa 6H, seção 4 (auditoria de confiabilidade) — exigência explícita:
+  // o parser de dimensões 2D nunca pode confundir largura/altura com
+  // profundidade ou espessura (unidades e formatos diferentes: "cm" com
+  // "x" para medida, "mm" isolado para espessura).
+  test('"Uma placa de acrílico com 35 x 40 cm" nunca reconhece espessura (thicknessMm), mesmo tendo dois números em "cm"', () => {
+    const s = extractScriptedSignals("Uma placa de acrílico com 35 x 40 cm");
+    expect(s.thicknessMm).toBeNull();
+  });
+
+  test('o fallback NxN cm nunca preenche profundidadeCm mesmo quando a mensagem também menciona uma espessura em mm separadamente', () => {
+    const s = extractScriptedSignals("Uma placa de 35 x 40 cm com 5mm de espessura");
+    expect(s.dimensoesCm).toEqual({ larguraCm: 35, alturaCm: 40, profundidadeCm: null });
+    expect(s.thicknessMm).toBe(5);
+  });
 });
