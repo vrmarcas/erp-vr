@@ -353,6 +353,19 @@
         <p id="bibliotecaExecStatus"></p>
         <h3 style="margin-top:14px;">Histórico de execuções</h3>
         <div id="bibliotecaHistoricoExec"><p class="status-empty">—</p></div>
+
+        <!-- Etapa 6J — comparação antes/depois de DUAS execuções já
+             realizadas do mesmo caso (nunca reexecuta nada aqui; nunca
+             transforma "nao_testado" em melhoria comprovada). -->
+        <h3 style="margin-top:14px;">Comparar execuções (antes/depois)</h3>
+        <p style="color:var(--muted);font-size:0.8rem;">Compara duas execuções já registradas no histórico acima — evidência histórica, nunca uma reexecução. Escolha "Antes" e "Depois" e clique em Comparar.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+          <label style="font-size:0.8rem;">Execução "Antes"<br><select id="selExecA" style="min-width:220px;"></select></label>
+          <label style="font-size:0.8rem;">Execução "Depois"<br><select id="selExecB" style="min-width:220px;"></select></label>
+          <button class="ghost" id="btnCompararExecucoes">Comparar</button>
+        </div>
+        <div id="bibliotecaComparacaoResultado" style="margin-top:10px;"></div>
+
         <details class="diag-box">
           <summary>Diagnóstico técnico (JSON bruto)</summary>
           <pre class="diag" id="bibliotecaJsonBruto"></pre>
@@ -1046,9 +1059,150 @@ function abrirDetalheCaso(caseId) {
       })
       .join("");
   }
+
+  // Etapa 6J — popula os dois seletores de comparação com as execuções
+  // REAIS já no histórico (nunca inventa entradas). Índice guardado em
+  // ordem cronológica original de `hist` (nunca o invertido usado acima
+  // só para exibição), para bater exatamente com `hist[i]`.
+  const optsExec = hist
+    .map((h, i) => `<option value="${i}">#${i + 1} — ${escapeHtml(fmtData(h.executadoEm))} — ${escapeHtml(h.statusGeral)}${h.versaoMotor ? " — " + escapeHtml(h.versaoMotor) : " — versão desconhecida"}</option>`)
+    .join("");
+  el("selExecA").innerHTML = optsExec;
+  el("selExecB").innerHTML = optsExec;
+  if (hist.length >= 2) {
+    el("selExecA").value = "0";
+    el("selExecB").value = String(hist.length - 1);
+  }
+  el("bibliotecaComparacaoResultado").innerHTML = "";
+  el("btnCompararExecucoes").dataset.caseId = caseId;
+  el("btnCompararExecucoes").disabled = hist.length < 2;
+
   el("bibliotecaJsonBruto").textContent = JSON.stringify(c, null, 2);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+// ── Comparação antes/depois (Etapa 6J) ────────────────────────────────
+// Porta FIEL de functions-valeria/src/regression_case_comparison.ts —
+// nunca reimplementa a lógica, só replica (igual ao já estabelecido para
+// extractScriptedSignals/labelStatusCaso): a Hosting é HTML estático sem
+// bundler, não pode importar o módulo TS diretamente. Revise também o
+// original ao alterar esta função, e vice-versa.
+function contextosCompativeisParaComparacaoJs(a, b) {
+  return a.categoria === b.categoria && a.mensagemQueMotivouResposta !== null && a.mensagemQueMotivouResposta === b.mensagemQueMotivouResposta;
+}
+
+function interpretarTransicaoDeCamadaJs(camada, statusA, statusB, evidencias, limitacoes) {
+  if (camada === "linguagem_requer_revisao_humana") {
+    limitacoes.push("Qualidade de linguagem nunca é avaliada automaticamente — permanece inconclusiva nesta comparação em ambas as execuções, mesmo quando as camadas técnicas melhoram.");
+    return { interpretacao: "requer revisão humana em ambas as execuções — nunca inferido do progresso técnico.", melhorou: false, regrediu: false, inconclusivoNestaCamada: false };
+  }
+  if (statusA === "ausente" || statusB === "ausente") {
+    limitacoes.push(`${camada}: presente em só uma das execuções — comparação direta não é possível para esta camada.`);
+    return { interpretacao: "camada presente em só uma das execuções — inconclusivo.", melhorou: false, regrediu: false, inconclusivoNestaCamada: true };
+  }
+  if (statusA === "passou" && statusB === "passou") return { interpretacao: "sem mudança — já passava, continua passando.", melhorou: false, regrediu: false, inconclusivoNestaCamada: false };
+  if (statusA === "falhou" && statusB === "falhou") return { interpretacao: "sem mudança — já falhava, continua falhando.", melhorou: false, regrediu: false, inconclusivoNestaCamada: false };
+  if (statusA === "falhou" && statusB === "passou") {
+    evidencias.push(`${camada}: falhou → passou`);
+    return { interpretacao: "melhoria comprovada nesta camada.", melhorou: true, regrediu: false, inconclusivoNestaCamada: false };
+  }
+  if (statusA === "passou" && statusB === "falhou") {
+    evidencias.push(`${camada}: passou → falhou`);
+    return { interpretacao: "regressão comprovada nesta camada.", melhorou: false, regrediu: true, inconclusivoNestaCamada: false };
+  }
+  limitacoes.push(`${camada}: "${statusA}" → "${statusB}" — pelo menos um lado não produziu um pass/fail automático, nunca tratado como melhoria ou regressão.`);
+  return { interpretacao: "inconclusivo — pelo menos um lado não produziu um pass/fail automático.", melhorou: false, regrediu: false, inconclusivoNestaCamada: true };
+}
+
+function compararExecucoesJs(contextoA, execA, contextoB, execB) {
+  if (!contextosCompativeisParaComparacaoJs(contextoA, contextoB)) {
+    return {
+      statusMelhoria: "contextos_incompativeis",
+      mesmaVersaoMotor: "desconhecido",
+      porCamada: [],
+      evidencias: [],
+      limitacoes: ["Categoria de classificação ou mensagem avaliada diferentes entre as duas execuções — nunca comparamos cenários distintos como se fossem antes/depois um do outro."],
+    };
+  }
+  const mesmaVersaoMotor = execA.versaoMotor && execB.versaoMotor ? execA.versaoMotor === execB.versaoMotor : "desconhecido";
+  const nomesCamadas = Array.from(new Set([...(execA.camadas || []).map((c) => c.camada), ...(execB.camadas || []).map((c) => c.camada)]));
+  const porCamada = [];
+  const evidencias = [];
+  const limitacoes = [];
+  let houveMelhoria = false;
+  let houveRegressao = false;
+  let houveInconclusivo = false;
+  for (const nome of nomesCamadas) {
+    const ca = (execA.camadas || []).find((c) => c.camada === nome);
+    const cb = (execB.camadas || []).find((c) => c.camada === nome);
+    const statusA = ca ? ca.status : "ausente";
+    const statusB = cb ? cb.status : "ausente";
+    const r = interpretarTransicaoDeCamadaJs(nome, statusA, statusB, evidencias, limitacoes);
+    if (r.melhorou) houveMelhoria = true;
+    if (r.regrediu) houveRegressao = true;
+    if (r.inconclusivoNestaCamada) houveInconclusivo = true;
+    porCamada.push({ camada: nome, antes: statusA, depois: statusB, interpretacao: r.interpretacao });
+  }
+  if (execA.statusGeral === "nao_testado" || execB.statusGeral === "nao_testado") {
+    limitacoes.push('Pelo menos uma execução tem statusGeral "nao_testado" — nunca tratado como aprovação ou reprovação, mesmo que alguma camada isolada tenha progredido.');
+  }
+  let statusMelhoria;
+  if (houveRegressao) statusMelhoria = "regressao_comprovada";
+  else if (houveMelhoria && !houveInconclusivo) statusMelhoria = "melhoria_comprovada";
+  else if (houveInconclusivo) statusMelhoria = "inconclusiva";
+  else statusMelhoria = "sem_mudanca";
+  if (mesmaVersaoMotor === true && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
+    limitacoes.push("As duas execuções usaram a MESMA versão do motor — uma diferença de resultado aqui indica instabilidade ou mudança externa, nunca evolução real; nunca apresentado como melhoria ou regressão do motor.");
+    statusMelhoria = "inconclusiva";
+  }
+  return { statusMelhoria, mesmaVersaoMotor, porCamada, evidencias, limitacoes };
+}
+
+function labelStatusMelhoria(status) {
+  if (status === "melhoria_comprovada") return '<span class="status-pill passou">Melhoria comprovada</span>';
+  if (status === "regressao_comprovada") return '<span class="status-pill falhou">Regressão comprovada</span>';
+  if (status === "sem_mudanca") return '<span class="status-pill nao_testado">Sem mudança</span>';
+  if (status === "contextos_incompativeis") return '<span class="status-pill falhou">Contextos incompatíveis</span>';
+  return '<span class="status-pill revisao">Inconclusiva</span>';
+}
+
+el("btnCompararExecucoes").addEventListener("click", () => {
+  const caseId = el("btnCompararExecucoes").dataset.caseId;
+  const c = bibliotecaTodos.find((x) => x.id === caseId);
+  if (!c) return;
+  const hist = Array.isArray(c.historicoExecucoes) ? c.historicoExecucoes : [];
+  const idxA = parseInt(el("selExecA").value, 10);
+  const idxB = parseInt(el("selExecB").value, 10);
+  const execA = hist[idxA];
+  const execB = hist[idxB];
+  if (!execA || !execB) return;
+  // Contexto vem do PRÓPRIO DOCUMENTO do caso (estável entre execuções do
+  // mesmo caso) — nunca inventado, nunca reconstruído.
+  const contexto = {
+    categoria: c.classificacao && c.classificacao.categoria ? c.classificacao.categoria : null,
+    mensagemQueMotivouResposta: c.mensagemQueMotivouResposta || null,
+  };
+  const r = compararExecucoesJs(contexto, execA, contexto, execB);
+  const camadasHtml = r.porCamada
+    .map((cc) => `<div style="font-size:0.8rem;margin-top:4px;"><b>${escapeHtml(cc.camada)}</b>: ${escapeHtml(cc.antes)} → ${escapeHtml(cc.depois)} — ${escapeHtml(cc.interpretacao)}</div>`)
+    .join("");
+  const evidenciasHtml = r.evidencias.length ? `<p style="font-size:0.8rem;margin-top:6px;"><b>Evidências:</b> ${r.evidencias.map(escapeHtml).join("; ")}</p>` : "";
+  const limitacoesHtml = r.limitacoes.length
+    ? `<p style="font-size:0.8rem;margin-top:6px;color:var(--muted);"><b>Limitações:</b></p><ul style="font-size:0.8rem;color:var(--muted);">${r.limitacoes.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`
+    : "";
+  const versaoHtml =
+    r.mesmaVersaoMotor === "desconhecido"
+      ? '<p style="font-size:0.8rem;color:var(--muted);">Versão do motor: desconhecida em pelo menos um dos lados (execução anterior a este recurso).</p>'
+      : `<p style="font-size:0.8rem;color:var(--muted);">Versão do motor: ${r.mesmaVersaoMotor ? "idêntica nas duas execuções" : "diferente entre as duas execuções"}.</p>`;
+  el("bibliotecaComparacaoResultado").innerHTML = `
+    <div class="activity-item">
+      <div>${labelStatusMelhoria(r.statusMelhoria)} — Antes: ${labelStatusCaso(execA.statusGeral)} (${escapeHtml(fmtData(execA.executadoEm))}) · Depois: ${labelStatusCaso(execB.statusGeral)} (${escapeHtml(fmtData(execB.executadoEm))})</div>
+      ${versaoHtml}
+      ${camadasHtml}
+      ${evidenciasHtml}
+      ${limitacoesHtml}
+    </div>`;
+});
 
 el("btnFecharBiblioteca").addEventListener("click", () => el("bibliotecaDetalhe").classList.add("hidden"));
 

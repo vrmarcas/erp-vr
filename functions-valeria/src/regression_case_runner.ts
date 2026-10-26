@@ -141,10 +141,25 @@ export type ResultadoCamada = {
   detalhe: string;
 };
 
+/**
+ * Etapa 6J (2026-10-26) — identificador do motor de avaliação que rodou
+ * esta execução, para permitir comparação honesta antes/depois. NUNCA um
+ * hash automático de build (não há acesso a git/commit em runtime de
+ * Cloud Function) — uma constante de código, bumped manualmente sempre
+ * que `regression_case_runner.ts` ou `meta_webhook_local_integration.ts`
+ * (o extrator que ele reutiliza) mudam de forma relevante para o
+ * resultado de uma execução. Execuções persistidas ANTES desta etapa não
+ * têm este campo — tratadas como "versão desconhecida", nunca presumidas
+ * iguais nem diferentes de uma execução nova.
+ */
+export const ENGINE_VERSION = "6J-2026-10-26";
+
 export interface ResultadoExecucaoCaso {
   statusGeral: "passou" | "falhou" | "nao_testado";
   camadas: ResultadoCamada[];
   executadoEm: number;
+  /** Ver `ENGINE_VERSION`. */
+  versaoMotor: string;
 }
 
 /**
@@ -313,7 +328,7 @@ export function executarCasoDeRegressao(caso: RegressionCase): ResultadoExecucao
   const camadasAutomaticas = camadas.filter((c) => c.status === "passou" || c.status === "falhou");
   const statusGeral: ResultadoExecucaoCaso["statusGeral"] = camadasAutomaticas.length === 0 ? "nao_testado" : camadasAutomaticas.every((c) => c.status === "passou") ? "passou" : "falhou";
 
-  return { statusGeral, camadas, executadoEm: Date.now() };
+  return { statusGeral, camadas, executadoEm: Date.now(), versaoMotor: ENGINE_VERSION };
 }
 
 /**
