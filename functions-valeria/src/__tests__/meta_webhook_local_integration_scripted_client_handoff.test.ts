@@ -42,11 +42,28 @@ describe("buildScriptedLlmToolCallingClient — prioridade de handoff humano", (
     expect(result.text).toMatch(/humano/i);
   });
 
-  test("sinal de handoff tem prioridade sobre sinal de produto na MESMA mensagem", async () => {
+  // Achado real da Etapa 7A (cenário B8) + correção da Etapa 7B: a versão
+  // anterior deste teste exigia que o sinal de handoff APAGASSE o sinal
+  // de produto da mesma mensagem — na prática isso perdia silenciosamente
+  // dado técnico que o cliente já tinha informado (nunca recuperável em
+  // turnos seguintes). `ValeriaLlmBrain` já suporta múltiplas chamadas de
+  // ferramenta por resposta (`maxToolCallsPerResponse: 3`) — o handoff
+  // continua decidindo sozinho o TEXTO final (ver teste seguinte), mas
+  // agora o dado técnico também é preservado via uma segunda tool call,
+  // nunca descartado.
+  test("sinal de handoff tem prioridade sobre o TEXTO final, mas o sinal de produto da MESMA mensagem agora também é preservado (nunca mais descartado — achado real da Etapa 7A/7B)", async () => {
     const client = buildScriptedLlmToolCallingClient();
     const result = await client.chat(
       baseRequest([{ role: "user", text: "Quero uma placa de acrílico mas antes quero falar com um atendente humano." }])
     );
+    expect(result.toolCalls).toHaveLength(2);
+    expect(result.toolCalls[0].toolName).toBe("atualizar_qualificacao");
+    expect(result.toolCalls[1].toolName).toBe("transferir_para_humano");
+  });
+
+  test("sem nenhum sinal de produto reconhecível, o handoff continua emitindo só a própria chamada (nunca uma segunda chamada vazia/inventada)", async () => {
+    const client = buildScriptedLlmToolCallingClient();
+    const result = await client.chat(baseRequest([{ role: "user", text: "Quero falar com um atendente humano." }]));
     expect(result.toolCalls).toHaveLength(1);
     expect(result.toolCalls[0].toolName).toBe("transferir_para_humano");
   });

@@ -362,6 +362,34 @@ export function buildScriptedLlmToolCallingClient(): LlmToolCallingClient {
         return baseChatResult(request, { text: resumoDeTexto(signals) });
       }
 
+      // Achado real da Etapa 7A/7B (2026-10-26) — cenário "B8": quando a
+      // MESMA mensagem trazia um sinal de produto válido (ex.: dimensões)
+      // E um motivo de handoff (ex.: pergunta sobre desconto), a versão
+      // anterior retornava SÓ a chamada de `transferir_para_humano` —
+      // `atualizar_qualificacao` nunca era chamada nesta mensagem, e o
+      // dado técnico informado era silenciosamente perdido (nunca
+      // persistido, nunca recuperável em turnos seguintes). Auditoria da
+      // Etapa 7B confirmou que `ValeriaLlmBrain` (`meta_brain_llm.ts`,
+      // `maxToolCallsPerResponse: 3`) já suporta múltiplas chamadas de
+      // ferramenta numa ÚNICA resposta — a limitação era exclusiva deste
+      // mock, nunca do orquestrador real. Agora, quando os dois sinais
+      // coexistem na mesma mensagem, o mock emite as DUAS chamadas (dado
+      // técnico primeiro, handoff depois) — nunca decide por conta
+      // própria se o handoff é legítimo (isso continua 100% de
+      // `detectHumanHandoff`, nunca alterado aqui), só preserva o dado
+      // que a mensagem também trazia. Prioridade do handoff sobre o texto
+      // final de resposta é preservada (ver abaixo, `lastRole==="tool"`).
+      if (handoff.requiresHuman && hasAnySignal(signals)) {
+        return baseChatResult(request, {
+          text: null,
+          finishReason: "tool_calls",
+          toolCalls: [
+            { id: `scripted_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_q`, toolName: "atualizar_qualificacao", arguments: buildAtualizarQualificacaoArgs(signals) },
+            { id: `scripted_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_h`, toolName: "transferir_para_humano", arguments: { textoCliente: text ?? "" } },
+          ],
+        });
+      }
+
       if (handoff.requiresHuman) {
         return baseChatResult(request, {
           text: null,
