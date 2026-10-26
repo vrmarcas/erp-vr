@@ -902,10 +902,24 @@ export async function executeAtualizarQualificacao(
     if (resetPatchTrocaDeProduto) {
       draftAtualizado.fields.customDimensions = null;
       draftAtualizado.fields.quantity = null;
+      draftAtualizado.fields.quantityConfirmedForCategory = null;
       try {
         await deps.saveCatalogDraft(draftAtualizado);
       } catch (e) {
-        console.error(`[meta_brain_tools] falha ao limpar medida/quantidade do rascunho de catálogo após troca de produto (conversationId=${context.conversationId}):`, (e as Error).message);
+        // Etapa 7H — esta falha NUNCA é tratada como sucesso silencioso:
+        // continua best-effort aqui (nunca derruba o turno, que já
+        // concluiu corretamente no TechnicalBriefing, atomicamente
+        // consistente), mas a GARANTIA real contra efeito comercial
+        // incorreto não depende deste try/catch ter sucesso — está no
+        // PONTO DE CONSUMO (commercial_quote_orchestrator.ts), que
+        // rejeita `quantity` cujo carimbo de categoria não bate com a
+        // categoria atual do draft, mesmo que esta limpeza tenha
+        // falhado. Log explícito para observabilidade — nunca a única
+        // linha de defesa.
+        console.error(
+          `[meta_brain_tools] falha ao limpar medida/quantidade do rascunho de catálogo após troca de produto (conversationId=${context.conversationId}) — o carimbo quantityConfirmedForCategory no Firestore pode continuar divergente até o próximo turno; o ponto de consumo (executeReadyCatalogDraftSideEffects) bloqueia qualquer efeito comercial enquanto isso durar:`,
+          (e as Error).message
+        );
       }
     }
 

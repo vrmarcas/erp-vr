@@ -58,6 +58,29 @@ export type QualificationStatus =
 
 export interface CatalogDraftFields {
   quantity: number | null;
+  /**
+   * Etapa 7H (2026-10-26) — ACHADO REAL (auditoria crítica pedida pelo
+   * usuário, Etapa 7G): `quantity` sozinho nunca prova que pertence ao
+   * PEDIDO ATUAL — só que algum turno, em algum momento, informou um
+   * número. Numa troca explícita de produto (Etapa 7E/7F), se a limpeza
+   * do draft falhar (escrita Firestore, rara mas real), `quantity` podia
+   * sobreviver pertencendo ao produto ANTERIOR, abandonado.
+   *
+   * Carimbo mínimo, nunca uma reestruturação do documento: toda vez que
+   * `quantity` é aceito (`mergeSignalsIntoDraft`), grava aqui a
+   * `category` vigente NAQUELE EXATO momento — nunca o produto/grupo
+   * específico (seria frágil demais: o cliente refina de "uma caixa" →
+   * "esta caixa específica" ao longo de vários turnos, sem re-informar
+   * quantidade, e isso é um fluxo normal, não uma troca de produto).
+   * `null` quando a categoria ainda não era conhecida nesse momento —
+   * tratado como "sem categoria anterior para divergir", nunca como
+   * inválido. Validado no PONTO DE CONSUMO
+   * (`commercial_quote_orchestrator.ts::executeReadyCatalogDraftSideEffects`)
+   * contra a `category` ATUAL do draft antes de qualquer efeito
+   * comercial real — nunca confiado às cegas, mesmo que a limpeza na
+   * origem tenha falhado.
+   */
+  quantityConfirmedForCategory: string | null;
   customDimensions: { larguraCm: number; alturaCm: number; profundidadeCm?: number | null } | null;
   personalization: string[]; // ex.: ["adesivo_logo_tampa"]
   desiredDeadline: string | null; // ISO-8601, sempre "desejado", nunca "confirmado"
@@ -124,7 +147,7 @@ export function emptyCatalogDraft(conversationId: string, atendimentoId: string 
     clientConfirmed: false,
     customizationRequired: false,
     customizationReason: null,
-    fields: { quantity: null, customDimensions: null, personalization: [], desiredDeadline: null, deliveryData: null },
+    fields: { quantity: null, quantityConfirmedForCategory: null, customDimensions: null, personalization: [], desiredDeadline: null, deliveryData: null },
     fieldSources: {},
     qualificationStatus: "QUALIFYING_CATALOG",
     missingFields: [],
@@ -259,6 +282,12 @@ export function mergeSignalsIntoDraft(
   if (fieldUpdate.quantity !== undefined && fieldUpdate.quantity !== null) {
     next.fields.quantity = fieldUpdate.quantity;
     next.fieldSources.quantity = source;
+    // Etapa 7H — ver CatalogDraftFields.quantityConfirmedForCategory.
+    // Sempre a `category` JÁ ATUALIZADA nesta mesma chamada (o bloco
+    // acima, que processa `fieldUpdate.category`, roda ANTES deste —
+    // nunca a categoria antiga, mesmo quando as duas mudam na mesma
+    // mensagem).
+    next.fields.quantityConfirmedForCategory = next.category;
   }
   if (fieldUpdate.customDimensions !== undefined && fieldUpdate.customDimensions !== null) {
     next.fields.customDimensions = fieldUpdate.customDimensions;

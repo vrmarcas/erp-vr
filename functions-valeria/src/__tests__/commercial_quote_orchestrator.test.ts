@@ -185,3 +185,114 @@ describe("executeReadyCatalogDraftSideEffects — requestId determinístico (com
     expect(mockRequestQuoteReview).toHaveBeenCalledWith(expect.objectContaining({ requestId: `valeria2_quote_review_${CONV}`, motivo: "QUOTE_REVIEW" }));
   });
 });
+
+/**
+ * Etapa 7H (2026-10-26) — GARANTIA ESTRUTURAL no ponto de consumo,
+ * exigida depois da auditoria crítica da Etapa 7G: mesmo que a limpeza
+ * do rascunho na ORIGEM (meta_brain_tools.ts, troca explícita de
+ * produto) falhe, `quantity` sozinho (positivo, presente) NUNCA é
+ * suficiente para criar um orçamento real — precisa estar carimbado
+ * (`fields.quantityConfirmedForCategory`) para a categoria ATUAL do
+ * draft. Estes testes provam a garantia diretamente na função de
+ * consumo, sem depender de nenhum comportamento de escrita da origem
+ * funcionar corretamente — é exatamente o requisito "funciona mesmo que
+ * a limpeza falhe de novo no futuro".
+ */
+describe("executeReadyCatalogDraftSideEffects — Etapa 7H: carimbo de categoria da quantidade (garantia estrutural)", () => {
+  // 5. Produto novo sem quantidade informada.
+  test("5. Quantidade ausente (produto novo, nunca informada) → INVALID_QUANTITY, nenhum orçamento criado", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: null, quantityConfirmedForCategory: null } }),
+    });
+    expect(r.errorCode).toBe("INVALID_QUANTITY");
+    expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+  });
+
+  // 6. Produto novo com quantidade explícita (carimbada para a MESMA categoria do draft).
+  test("6. Quantidade explícita, carimbada para a categoria ATUAL → aceita, orçamento criado", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "caixa" } }),
+    });
+    expect(r.executed).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalled();
+  });
+
+  // 7. Quantidade antiga positiva, mas tecnicamente incompatível com o produto novo — SEMPRE bloqueada.
+  test("7. Quantidade positiva, mas carimbada para OUTRA categoria (ex.: 'placa', draft agora é 'caixa') → SEMPRE recusada, nenhum orçamento criado, mesmo com produto/preço válidos", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "placa" } }),
+    });
+    expect(r.executed).toBe(false);
+    expect(r.errorCode).toBe("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+    expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+    expect(mockRequestQuoteReview).not.toHaveBeenCalled();
+    expect(mockMarkPromoted).not.toHaveBeenCalled();
+  });
+
+  // 8. Produto e quantidade válidos e genuinamente do pedido atual — caso feliz.
+  test("8. Produto e quantidade genuinamente do pedido atual (carimbo bate) → orçamento criado normalmente, preço real usado", async () => {
+    const r = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: "+5562999396135",
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "caixa" } }),
+    });
+    expect(r.executed).toBe(true);
+    expect(r.draftCreated).toBe(true);
+    expect(mockCreateVitreDraft).toHaveBeenCalledWith(expect.objectContaining({ quantity: 20, produto: expect.objectContaining({ precoVenda: VALID_PRODUTO.precoVenda }) }));
+  });
+
+  // 11. PROVA NEGATIVA CENTRAL — nenhuma quantidade do produto anterior gera orçamento do produto novo, em nenhuma circunstância.
+  test("11. PROVA CENTRAL: carimbo nulo (draft anterior a esta correção/sem categoria conhecida no momento) nunca é tratado como divergência — mas carimbo preenchido e DIVERGENTE bloqueia sempre, independentemente de quantity>0 e produto válido", async () => {
+    // 11a. Carimbo ausente (null) — comportamento de compatibilidade: nunca
+    // há categoria anterior para divergir, então é confiado (não é o caso
+    // perigoso — o caso perigoso SEMPRE produz um carimbo não-nulo, porque
+    // mergeSignalsIntoDraft grava o carimbo toda vez que aceita quantity).
+    const semCarimbo = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: null } }),
+    });
+    expect(semCarimbo.executed).toBe(true);
+
+    // 11b. O CASO PERIGOSO: quantity>0, produto válido, grupo válido, preço
+    // disponível — TUDO que um "fallback para quantity>0 como prova
+    // suficiente" aceitaria — mas o carimbo prova que essa quantidade
+    // pertence a uma categoria ABANDONADA. Nenhum orçamento é criado.
+    jest.clearAllMocks();
+    mockFindGroupOf.mockReturnValue(VALID_GROUP);
+    mockLoadVitreProduct.mockResolvedValue(VALID_PRODUTO);
+    mockCreateVitreDraft.mockResolvedValue({ id: "valeria2_catalog_" + CONV, jaProcessado: false, total: 3300 });
+    mockRequestQuoteReview.mockResolvedValue({ ok: true, jaSolicitado: false });
+    const comCarimboDivergente = await executeReadyCatalogDraftSideEffects({
+      conversationId: CONV,
+      organizationId: ORG,
+      channelPhone: null,
+      catalogGroups: [VALID_GROUP],
+      draft: readyDraft({ category: "caixa", fields: { ...readyDraft().fields, quantity: 20, quantityConfirmedForCategory: "placa" } }),
+    });
+    expect(comCarimboDivergente.executed).toBe(false);
+    expect(comCarimboDivergente.errorCode).toBe("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+    // A prova mais forte: NENHUMA das funções que produzem efeito comercial
+    // real foi sequer chamada — nunca um orçamento, nunca um handoff,
+    // nunca uma promoção do draft.
+    expect(mockCreateVitreDraft).not.toHaveBeenCalled();
+    expect(mockRequestQuoteReview).not.toHaveBeenCalled();
+    expect(mockMarkPromoted).not.toHaveBeenCalled();
+  });
+});

@@ -69,6 +69,30 @@ export async function executeReadyCatalogDraftSideEffects(input: CommercialSideE
   if (!input.draft.matchedProductId) return fail("PRODUCT_NOT_FOUND");
   if (input.draft.fields.quantity == null || input.draft.fields.quantity <= 0) return fail("INVALID_QUANTITY");
 
+  // Etapa 7H (2026-10-26) — GARANTIA ESTRUTURAL no ponto de consumo,
+  // exigida depois da auditoria crítica da Etapa 7G: `quantity > 0`
+  // NUNCA é prova suficiente de que o número pertence ao PEDIDO ATUAL —
+  // uma troca explícita de produto (Etapa 7E/7F) que falhe ao limpar o
+  // draft (escrita Firestore, rara mas real) pode deixar `quantity`
+  // sobrevivendo de um produto JÁ ABANDONADO. Carimbo mínimo
+  // (`quantityConfirmedForCategory`, gravado em `mergeSignalsIntoDraft`
+  // sempre que `quantity` é aceito, com a `category` vigente naquele
+  // momento) comprova a QUE categoria essa quantidade pertence de fato.
+  //
+  // `null` no carimbo (quantidade confirmada antes de qualquer categoria
+  // ser conhecida, ou draft anterior a esta correção) NUNCA é tratado
+  // como divergência — não há categoria anterior para comparar. Só uma
+  // DIVERGÊNCIA POSITIVA (carimbo não-nulo ≠ categoria atual) interrompe
+  // o efeito comercial — nunca um fallback silencioso para o dado
+  // antigo, nunca uma suposição de que está tudo bem.
+  const categoriaCarimbada = input.draft.fields.quantityConfirmedForCategory;
+  if (categoriaCarimbada != null && categoriaCarimbada !== input.draft.category) {
+    console.error(
+      `[commercial_quote_orchestrator] quantidade recusada — carimbada para categoria "${categoriaCarimbada}", mas o draft agora é "${input.draft.category}" (conversationId=${input.conversationId}). Nunca reaproveitada sem reconfirmação explícita.`
+    );
+    return fail("QUANTITY_NOT_CONFIRMED_FOR_CURRENT_PRODUCT");
+  }
+
   const produtoFinal = await loadVitreProduct(input.draft.matchedProductId);
   const groupFinal = findGroupOf(input.catalogGroups, input.draft.catalogGroupId);
   const validacaoFinal = validateMatchedProduct(input.draft.matchedProductId, groupFinal, produtoFinal);
