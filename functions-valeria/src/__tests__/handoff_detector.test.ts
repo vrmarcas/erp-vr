@@ -20,6 +20,38 @@ describe("Pedido explícito de humano", () => {
   });
 });
 
+/**
+ * Achado real da Etapa 5AJ (2026-10-26): "Quero falar com atendente
+ * humano." e "Quero falar com atendente." (sem o artigo "um"/"uma")
+ * nunca batiam com o padrão original na interface oficial publicada —
+ * a Valéria continuou respondendo normalmente. Cobre exatamente os 9
+ * casos exigidos pela auditoria, positivos e negativos.
+ */
+describe("Etapa 5AJ — artigo opcional e verbos adicionais, sem ampliar demais", () => {
+  test.each([
+    "Quero falar com um atendente humano.",
+    "Quero falar com atendente humano.",
+    "Quero falar com atendente.",
+    "Preciso de um atendente.",
+    "Me transfere para uma pessoa.",
+    "Quero atendimento humano.",
+    "Pode chamar alguém da equipe?",
+  ])('"%s" → requiresHuman=true, CUSTOMER_REQUEST', (texto) => {
+    const r = detectHumanHandoff({ texto });
+    expect(r.requiresHuman).toBe(true);
+    expect(r.humanReason).toBe("CUSTOMER_REQUEST");
+  });
+
+  test.each([
+    "Quero continuar com a Valéria.",
+    "Não quero falar com atendente.",
+    "Não preciso de um atendente, só confirmar o preço.",
+  ])('"%s" → requiresHuman=false — nunca um falso positivo pela ampliação do artigo opcional', (texto) => {
+    const r = detectHumanHandoff({ texto });
+    expect(r.requiresHuman).toBe(false);
+  });
+});
+
 describe("Reclamação", () => {
   test('"Isso é uma reclamação, o produto veio quebrado" → COMPLAINT, HIGH', () => {
     const r = detectHumanHandoff({ texto: "Isso é uma reclamação, o produto veio quebrado" });
