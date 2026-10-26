@@ -110,6 +110,15 @@
   .msg.customer { background: #e0ecff; margin-left: auto; text-align: right; }
   .msg.valeria { background: #e8f5e9; }
   .msg.system { background: #fff3cd; font-size: 0.78rem; text-align: center; max-width: 100%; }
+  .msg.valeria:hover { outline: 2px solid #b7d4ff; }
+  .msg.valeria.selecionada { outline: 2px solid var(--primary); background: #d8ecdd; }
+  .regr-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; background: #fff; }
+  .regr-row:hover { border-color: var(--primary); }
+  .status-pill { display: inline-block; font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+  .status-pill.passou { background: #e3f3e6; color: var(--ok); }
+  .status-pill.falhou { background: #fde2e2; color: var(--bad); }
+  .status-pill.nao_testado { background: #eee; color: var(--muted); }
+  .status-pill.revisao { background: #fff3cd; color: var(--warn); }
   .brief-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; font-size: 0.85rem; margin-top: 8px; }
   .brief-field .k { color: var(--muted); font-size: 0.72rem; }
   .brief-field .v { font-weight: 600; }
@@ -154,8 +163,9 @@
     <button class="nav-btn active" data-view="dashboard">📊 Dashboard</button>
     <button class="nav-btn" data-view="historico">🕘 Histórico de simulações</button>
     <button class="nav-btn" data-view="simulador">💬 Simulador de conversas</button>
-    <button class="nav-btn" data-view="feedback">📝 Feedback &amp; classificação</button>
-    <button class="nav-btn" data-view="regressao">🧪 Regressões</button>
+    <button class="nav-btn" data-view="biblioteca">📚 Biblioteca de regressões</button>
+    <button class="nav-btn" data-view="feedback">📝 Feedback &amp; classificação (manual)</button>
+    <button class="nav-btn" data-view="regressao">🧪 Executar por ID (manual)</button>
   </nav>
 
   <main id="main">
@@ -185,6 +195,20 @@
     <section class="view" id="view-historico">
       <h2>Histórico de simulações</h2>
       <p style="color:var(--muted);font-size:0.85rem;">Atendimentos sintéticos (<code>isTeste:true</code>) criados pelo Simulador. Clique num registro para ver a conversa completa.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+        <div style="flex:1;min-width:200px;">
+          <label style="margin-top:0;">Buscar (id ou última mensagem)</label>
+          <input id="historicoBusca" placeholder="Filtra os registros já carregados…" />
+        </div>
+        <div>
+          <label style="margin-top:0;">Status</label>
+          <select id="historicoFiltroModo">
+            <option value="">Todos</option>
+            <option value="valeria">Com a Valéria</option>
+            <option value="humano">Transferido p/ humano</option>
+          </select>
+        </div>
+      </div>
       <div id="historicoList"><p class="status-empty">Carregando…</p></div>
       <button class="ghost" id="btnHistoricoMais" class="hidden">Carregar mais</button>
 
@@ -193,7 +217,60 @@
         <h3 id="detalheTitulo">Atendimento</h3>
         <p id="detalheMeta" class="status-empty"></p>
         <h3 style="margin-top:14px;">Conversa</h3>
+        <p style="font-size:0.78rem;color:var(--muted);margin-top:-2px;">Clique numa resposta da Valéria (verde) para avaliá-la.</p>
         <div class="chat-log" id="detalheChatLog"><p class="status-empty">Carregando…</p></div>
+
+        <div id="avaliacaoPanel" class="card hidden" style="margin-top:10px;background:#fbfcff;">
+          <h3>Avaliar resposta selecionada</h3>
+          <p id="avaliacaoMensagemSelecionada" class="status-empty"></p>
+
+          <div id="avaliacaoPasso1">
+            <label style="margin-top:4px;">
+              <input type="radio" name="avalResultado" value="adequada" /> Adequada
+            </label>
+            <label>
+              <input type="radio" name="avalResultado" value="precisa_melhorar" /> Precisa melhorar
+            </label>
+            <div id="avaliacaoMotivoWrap" class="hidden">
+              <label>Qual foi o problema encontrado? (obrigatório)</label>
+              <textarea id="avaliacaoMotivo" rows="2"></textarea>
+            </div>
+            <div style="margin-top:8px;"><button class="primary" id="btnAvaliarRegistrar">Registrar feedback (ciaRegistrarFeedback)</button></div>
+            <p id="avaliacaoFeedbackStatus"></p>
+          </div>
+
+          <div id="avaliacaoPasso2" class="hidden" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">
+            <h3 style="font-size:0.9rem;">Classificar o problema</h3>
+            <label>Categoria</label>
+            <select id="avaliacaoCategoria">
+              <option value="nao_entendeu_pedido">Não entendeu o pedido</option>
+              <option value="repetiu_pergunta">Repetiu uma pergunta já respondida</option>
+              <option value="ignorou_informacao">Ignorou uma informação dada</option>
+              <option value="alterou_dado_confirmado">Alterou um dado já confirmado</option>
+              <option value="inventou_informacao_comercial">Inventou informação comercial</option>
+              <option value="resposta_inadequada_artificial">Resposta inadequada/artificial</option>
+              <option value="encaminhamento_humano_incorreto">Encaminhamento humano incorreto</option>
+              <option value="outro" selected>Outro</option>
+            </select>
+            <label>Prioridade</label>
+            <select id="avaliacaoPrioridade">
+              <option value="baixa">Baixa</option>
+              <option value="media" selected>Média</option>
+              <option value="alta">Alta</option>
+            </select>
+            <label>Observações (opcional)</label>
+            <textarea id="avaliacaoObservacoes" rows="2"></textarea>
+            <div style="margin-top:8px;"><button class="primary" id="btnAvaliarClassificar">Classificar (ciaClassificarFeedback)</button></div>
+            <p id="avaliacaoClassificarStatus"></p>
+          </div>
+
+          <div id="avaliacaoPasso3" class="hidden" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">
+            <p style="font-size:0.85rem;">Transformar esta avaliação num caso de teste reutilizável na Biblioteca de regressões.</p>
+            <button class="primary" id="btnAvaliarGerarRegressao">Criar caso de regressão (ciaGerarCasoRegressao)</button>
+            <p id="avaliacaoRegressaoStatus"></p>
+          </div>
+        </div>
+
         <h3 style="margin-top:14px;">Briefing técnico</h3>
         <div id="detalheBriefing"><p class="status-empty">Carregando…</p></div>
         <h3 style="margin-top:14px;">Eventos de handoff / auditoria</h3>
@@ -229,7 +306,8 @@
 
     <!-- ── Feedback & classificação (funcionalidade existente, preservada) ── -->
     <section class="view" id="view-feedback">
-      <h2>Feedback e classificação</h2>
+      <h2>Feedback e classificação — execução manual por ID</h2>
+      <p style="color:var(--muted);font-size:0.85rem;">Fluxo guiado (sem digitar IDs) disponível direto na conversa: Histórico de simulações → abra um atendimento → clique numa resposta da Valéria.</p>
       <div class="card">
         <h3>Registrar feedback (ciaRegistrarFeedback)</h3>
         <label>atendimentoId</label>
@@ -261,9 +339,30 @@
       </div>
     </section>
 
-    <!-- ── Regressão (funcionalidade existente, preservada) ── -->
+    <!-- ── Biblioteca de regressões (nova) ── -->
+    <section class="view" id="view-biblioteca">
+      <h2>Biblioteca de regressões</h2>
+      <p style="color:var(--muted);font-size:0.85rem;">Casos de teste já criados (<code>valeria_regression_case</code>). Selecione um caso para executá-lo sem digitar o id.</p>
+      <div id="bibliotecaList"><p class="status-empty">Carregando…</p></div>
+
+      <div id="bibliotecaDetalhe" class="card hidden" style="margin-top:14px;">
+        <button class="ghost" id="btnFecharBiblioteca">← Voltar à lista</button>
+        <h3 id="bibliotecaTitulo">Caso de regressão</h3>
+        <p id="bibliotecaMeta" class="status-empty"></p>
+        <div style="margin-top:8px;"><button class="primary" id="btnBibliotecaExecutar">Executar este caso (ciaExecutarCasoRegressaoLocal)</button></div>
+        <p id="bibliotecaExecStatus"></p>
+        <h3 style="margin-top:14px;">Histórico de execuções</h3>
+        <div id="bibliotecaHistoricoExec"><p class="status-empty">—</p></div>
+        <details class="diag-box">
+          <summary>Diagnóstico técnico (JSON bruto)</summary>
+          <pre class="diag" id="bibliotecaJsonBruto"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- ── Regressão — execução manual por ID (funcionalidade existente, preservada) ── -->
     <section class="view" id="view-regressao">
-      <h2>Regressões</h2>
+      <h2>Executar caso de regressão por ID (manual)</h2>
       <div class="card">
         <h3>Executar caso de regressão (ciaExecutarCasoRegressaoLocal)</h3>
         <label>caseId</label>
@@ -313,17 +412,19 @@ el("sessionId").value = novoSessionId();
 // ── Navegação lateral ────────────────────────────────────────────────────
 let dashboardCarregado = false;
 let historicoCarregado = false;
+let bibliotecaCarregada = false;
+
+function ativarView(viewName) {
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === viewName));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + viewName));
+  el("sidebar").classList.remove("open");
+  if (viewName === "dashboard" && !dashboardCarregado) { dashboardCarregado = true; carregarDashboard(); }
+  if (viewName === "historico" && !historicoCarregado) { historicoCarregado = true; carregarHistorico(); }
+  if (viewName === "biblioteca" && !bibliotecaCarregada) { bibliotecaCarregada = true; carregarBiblioteca(); }
+}
 
 document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-    btn.classList.add("active");
-    el("view-" + btn.dataset.view).classList.add("active");
-    el("sidebar").classList.remove("open");
-    if (btn.dataset.view === "dashboard" && !dashboardCarregado) { dashboardCarregado = true; carregarDashboard(); }
-    if (btn.dataset.view === "historico" && !historicoCarregado) { historicoCarregado = true; carregarHistorico(); }
-  });
+  btn.addEventListener("click", () => ativarView(btn.dataset.view));
 });
 
 // ── Login/Logout ─────────────────────────────────────────────────────────
@@ -343,6 +444,7 @@ el("btnLogout").addEventListener("click", async () => { await auth.signOut(); })
 auth.onAuthStateChanged(async (user) => {
   const botoesFn = [
     el("btnEnviarMensagem"), el("btnRegressaoExec"), el("btnFeedback"), el("btnClassificar"), el("btnGerarRegressao"),
+    el("btnAvaliarRegistrar"), el("btnAvaliarClassificar"), el("btnAvaliarGerarRegressao"), el("btnBibliotecaExecutar"),
   ];
   if (!user) {
     el("loginStatus").textContent = "Não autenticado.";
@@ -353,6 +455,7 @@ auth.onAuthStateChanged(async (user) => {
     botoesFn.forEach((b) => (b.disabled = true));
     dashboardCarregado = false;
     historicoCarregado = false;
+    bibliotecaCarregada = false;
     return;
   }
   el("loginStatus").innerHTML = '<span class="status-ok">Autenticado como ' + user.email + '</span>';
@@ -455,14 +558,42 @@ async function carregarDashboard() {
     if (top.length === 0) {
       list.innerHTML = '<p class="status-empty">Nenhuma atividade registrada ainda.</p>';
     } else {
+      // "Ver atendimento" só aparece quando detail.atendimentoId existe DE
+      // VERDADE no próprio documento de auditoria — nunca um vínculo
+      // inferido/adivinhado (ex.: cia_classificar_feedback só tem
+      // feedbackId, nunca atendimentoId, então nunca ganha o link).
       list.innerHTML = top
-        .map((a) => `<div class="activity-item"><div>${escapeHtml(a.action || "ação desconhecida")}</div><div class="when">${fmtData(a._when)}${a.callerUid ? " · " + escapeHtml(a.callerUid) : ""}</div></div>`)
+        .map((a, i) => {
+          const atdId = a.detail && typeof a.detail.atendimentoId === "string" ? a.detail.atendimentoId : null;
+          return `<div class="activity-item">
+            <div>${escapeHtml(labelAcao(a.action))}${atdId ? ` · <a href="#" class="activity-link" data-atd="${escapeHtml(atdId)}">ver atendimento</a>` : ""}</div>
+            <div class="when">${fmtData(a._when)}</div>
+            <details class="diag-box"><summary>detalhe técnico</summary><pre class="diag">${escapeHtml(JSON.stringify(a, null, 2))}</pre></details>
+          </div>`;
+        })
         .join("");
+      list.querySelectorAll(".activity-link").forEach((link) => {
+        link.addEventListener("click", (ev) => { ev.preventDefault(); irParaAtendimento(link.dataset.atd); });
+      });
     }
   } catch (e) {
     el("activityList").innerHTML = '<p class="status-bad">Erro ao carregar atividades: ' + escapeHtml(e.message) + '</p>';
   }
 }
+
+// Rótulos legíveis — mapa FECHADO e explícito dos 5 action codes REAIS
+// que os 5 Functions gravam (cia_local_auth.ts::writeLocalAudit e
+// functions/src/auth_helper.ts::writeAudit, ambos confirmados por
+// leitura do código-fonte real). Um código fora deste mapa é exibido
+// como veio — nunca inventa uma tradução.
+const ACTION_LABELS = {
+  cia_simular_mensagem_valeria: "Mensagem simulada enviada",
+  cia_simular_handoff_humano_simulado: "Transferência humana simulada",
+  cia_registrar_feedback: "Feedback registrado",
+  cia_classificar_feedback: "Feedback classificado",
+  cia_gerar_caso_regressao: "Caso de regressão criado",
+};
+function labelAcao(action) { return ACTION_LABELS[action] || action || "ação desconhecida"; }
 
 function escapeHtml(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -490,25 +621,49 @@ async function carregarHistorico() {
   }
 }
 
+// Busca/filtro são SEMPRE locais, sobre o lote já lido (historicoTodos) —
+// nunca disparam uma nova consulta ao Firestore.
+function historicoFiltrado() {
+  const busca = (el("historicoBusca").value || "").trim().toLowerCase();
+  const filtroModo = el("historicoFiltroModo").value;
+  return historicoTodos.filter((a) => {
+    if (filtroModo && a.modoAtendimento !== filtroModo) return false;
+    if (!busca) return true;
+    const alvo = (a.id + " " + (a.ultimaMensagem || "")).toLowerCase();
+    return alvo.includes(busca);
+  });
+}
+el("historicoBusca").addEventListener("input", () => { historicoExibidos = 0; renderHistoricoPagina(); });
+el("historicoFiltroModo").addEventListener("change", () => { historicoExibidos = 0; renderHistoricoPagina(); });
+
 function renderHistoricoPagina() {
   const lista = el("historicoList");
+  const filtrados = historicoFiltrado();
   if (historicoTodos.length === 0) {
     lista.innerHTML = '<p class="status-empty">Nenhum atendimento sintético encontrado ainda. Use o Simulador para criar o primeiro.</p>';
     el("btnHistoricoMais").classList.add("hidden");
     return;
   }
-  const fatia = historicoTodos.slice(0, historicoExibidos + HISTORICO_LOTE);
+  if (filtrados.length === 0) {
+    lista.innerHTML = '<p class="status-empty">Nenhum registro corresponde à busca/filtro.</p>';
+    el("btnHistoricoMais").classList.add("hidden");
+    return;
+  }
+  const fatia = filtrados.slice(0, Math.max(historicoExibidos, HISTORICO_LOTE));
   historicoExibidos = fatia.length;
   lista.innerHTML = fatia
     .map((a) => {
-      const badges =
-        (a.modoAtendimento === "humano" ? '<span class="badge humano">humano</span>' : '<span class="badge valeria">valeria</span>');
+      const badges = a.modoAtendimento === "humano" ? '<span class="badge humano">transferido p/ humano</span>' : '<span class="badge valeria">com a Valéria</span>';
+      // Título legível: a última mensagem real (atendimentos.ultimaMensagem,
+      // já carregada junto do registro — NUNCA uma leitura extra por
+      // linha) — nunca uma categoria/produto inventado quando ausente.
+      const titulo = a.ultimaMensagem ? (a.ultimaMensagem.length > 70 ? a.ultimaMensagem.slice(0, 70) + "…" : a.ultimaMensagem) : "(sem mensagens ainda)";
       return `<div class="atd-row" data-id="${escapeHtml(a.id)}">
-        <div>
-          <div><code style="font-size:0.78rem;">${escapeHtml(a.id.slice(-24))}</code>${badges}</div>
-          <div class="meta">${fmtData(a.createdAt)} · status: ${escapeHtml(a.status || "—")}</div>
+        <div style="min-width:0;flex:1;">
+          <div>${badges}</div>
+          <div style="font-size:0.9rem;margin-top:2px;${a.ultimaMensagem ? "" : "font-style:italic;color:var(--muted);"}">${escapeHtml(titulo)}</div>
+          <div class="meta">${fmtData(a.createdAt)} · status: ${escapeHtml(a.status || "—")} · <code style="font-size:0.7rem;">${escapeHtml(a.id.slice(-20))}</code></div>
         </div>
-        <div class="meta">${fmtData(a.updatedAt)}</div>
       </div>`;
     })
     .join("");
@@ -516,13 +671,21 @@ function renderHistoricoPagina() {
     row.addEventListener("click", () => abrirDetalheAtendimento(row.dataset.id));
   });
   const btnMais = el("btnHistoricoMais");
-  if (historicoExibidos < historicoTodos.length) {
+  if (historicoExibidos < filtrados.length) {
     btnMais.classList.remove("hidden");
   } else {
     btnMais.classList.add("hidden");
   }
 }
-el("btnHistoricoMais").addEventListener("click", renderHistoricoPagina);
+el("btnHistoricoMais").addEventListener("click", () => { historicoExibidos += HISTORICO_LOTE; renderHistoricoPagina(); });
+
+async function irParaAtendimento(atendimentoId) {
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === "historico"));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-historico"));
+  el("sidebar").classList.remove("open");
+  if (!historicoCarregado) { historicoCarregado = true; await carregarHistorico(); }
+  abrirDetalheAtendimento(atendimentoId);
+}
 
 async function abrirDetalheAtendimento(atendimentoId) {
   el("historicoDetalhe").classList.remove("hidden");
@@ -532,6 +695,7 @@ async function abrirDetalheAtendimento(atendimentoId) {
   el("detalheBriefing").innerHTML = '<p class="status-empty">Carregando…</p>';
   el("detalheAuditoria").innerHTML = '<p class="status-empty">Carregando…</p>';
   el("detalheJsonBruto").textContent = "";
+  resetAvaliacaoPanel();
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   const atd = historicoTodos.find((a) => a.id === atendimentoId) || {};
@@ -552,9 +716,18 @@ async function abrirDetalheAtendimento(atendimentoId) {
         .map((d) => {
           const m = d.data();
           const tipo = m.actorType === "customer" ? "customer" : m.actorType === "valeria" ? "valeria" : "system";
-          return `<div class="msg ${tipo}">${escapeHtml(m.text || "(sem texto)")}</div>`;
+          const hora = m.createdAt ? new Date(m.createdAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+          // Só mensagens da Valéria são selecionáveis para avaliação — o
+          // próprio backend (ciaRegistrarFeedback) rejeita qualquer outra
+          // (actorType!=='valeria'), então nunca oferecemos o que o
+          // backend recusaria.
+          const selecionavel = tipo === "valeria" ? ` data-msg-id="${escapeHtml(d.id)}" data-msg-texto="${escapeHtml(m.text || "")}" style="cursor:pointer;"` : "";
+          return `<div class="msg ${tipo}"${selecionavel}>${escapeHtml(m.text || "(sem texto)")}<div style="font-size:0.68rem;opacity:0.6;margin-top:2px;">${hora}</div></div>`;
         })
         .join("") + (msgsSnap.size >= 50 ? '<p class="status-empty" style="text-align:center;">(mostrando as primeiras 50 mensagens)</p>' : "");
+      el("detalheChatLog").querySelectorAll(".msg.valeria").forEach((bubble) => {
+        bubble.addEventListener("click", () => selecionarMensagemParaAvaliacao(atendimentoId, bubble.dataset.msgId, bubble.dataset.msgTexto, bubble));
+      });
     }
   } catch (e) {
     el("detalheChatLog").innerHTML = '<p class="status-bad">Erro ao carregar mensagens: ' + escapeHtml(e.message) + '</p>';
@@ -609,6 +782,129 @@ async function abrirDetalheAtendimento(atendimentoId) {
 }
 
 el("btnFecharDetalhe").addEventListener("click", () => el("historicoDetalhe").classList.add("hidden"));
+
+// ── Avaliação contextual (fluxo integrado, Etapa 6D) ──────────────────────
+// Conversa → selecionar resposta → avaliar → classificar → gerar caso de
+// regressão. atendimentoId/mensagemId/feedbackId são SEMPRE os
+// identificadores reais da seleção atual — nunca digitados pelo usuário,
+// nunca inventados. Cada etapa exige um clique explícito separado (nenhuma
+// chamada automática); o botão da etapa já concluída fica desabilitado
+// para nunca duplicar o registro/classificação/caso com um clique repetido.
+let avalAtendimentoId = null;
+let avalMensagemId = null;
+let avalFeedbackId = null;
+
+function resetAvaliacaoPanel() {
+  avalAtendimentoId = null;
+  avalMensagemId = null;
+  avalFeedbackId = null;
+  el("avaliacaoPanel").classList.add("hidden");
+  el("avaliacaoPasso2").classList.add("hidden");
+  el("avaliacaoPasso3").classList.add("hidden");
+  el("avaliacaoMotivoWrap").classList.add("hidden");
+  el("avaliacaoMotivo").value = "";
+  el("avaliacaoObservacoes").value = "";
+  document.querySelectorAll('input[name="avalResultado"]').forEach((r) => (r.checked = false));
+  el("avaliacaoFeedbackStatus").innerHTML = "";
+  el("avaliacaoClassificarStatus").innerHTML = "";
+  el("avaliacaoRegressaoStatus").innerHTML = "";
+  el("btnAvaliarRegistrar").disabled = false;
+  el("btnAvaliarClassificar").disabled = false;
+  el("btnAvaliarGerarRegressao").disabled = false;
+}
+
+function selecionarMensagemParaAvaliacao(atendimentoId, mensagemId, texto, bubbleEl) {
+  resetAvaliacaoPanel();
+  avalAtendimentoId = atendimentoId;
+  avalMensagemId = mensagemId;
+  el("detalheChatLog").querySelectorAll(".msg.valeria.selecionada").forEach((b) => b.classList.remove("selecionada"));
+  bubbleEl.classList.add("selecionada");
+  el("avaliacaoPanel").classList.remove("hidden");
+  el("avaliacaoMensagemSelecionada").innerHTML = "Avaliando: <i>“" + escapeHtml(texto.length > 160 ? texto.slice(0, 160) + "…" : texto) + "”</i>";
+  el("avaliacaoPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+document.querySelectorAll('input[name="avalResultado"]').forEach((r) => {
+  r.addEventListener("change", () => {
+    el("avaliacaoMotivoWrap").classList.toggle("hidden", r.value !== "precisa_melhorar" || !r.checked);
+  });
+});
+
+el("btnAvaliarRegistrar").addEventListener("click", async () => {
+  const btn = el("btnAvaliarRegistrar");
+  const resultadoEl = document.querySelector('input[name="avalResultado"]:checked');
+  if (!resultadoEl) { el("avaliacaoFeedbackStatus").innerHTML = '<span class="status-bad">Selecione "Adequada" ou "Precisa melhorar".</span>'; return; }
+  const resultado = resultadoEl.value;
+  const motivo = el("avaliacaoMotivo").value.trim();
+  if (resultado === "precisa_melhorar" && !motivo) {
+    el("avaliacaoFeedbackStatus").innerHTML = '<span class="status-bad">Descreva o problema encontrado.</span>';
+    return;
+  }
+  setBusy(btn, true);
+  el("avaliacaoFeedbackStatus").textContent = "Chamando ciaRegistrarFeedback...";
+  try {
+    const call = functions.httpsCallable("ciaRegistrarFeedback");
+    const r = await call({ atendimentoId: avalAtendimentoId, mensagemId: avalMensagemId, resultado, motivo: motivo || undefined });
+    avalFeedbackId = r.data && r.data.feedbackId;
+    el("avaliacaoFeedbackStatus").innerHTML = '<span class="status-ok">Feedback registrado.</span>';
+    btn.disabled = true; // nunca permite duplicar com um clique repetido.
+    el("avaliacaoPasso2").classList.remove("hidden");
+    dashboardCarregado = false;
+  } catch (e) {
+    el("avaliacaoFeedbackStatus").innerHTML = '<span class="status-bad">ERRO: ' + escapeHtml(e.code || "") + " — " + escapeHtml(e.message) + '</span>';
+  } finally {
+    setBusy(btn, false);
+    if (avalFeedbackId) btn.disabled = true;
+  }
+});
+
+el("btnAvaliarClassificar").addEventListener("click", async () => {
+  const btn = el("btnAvaliarClassificar");
+  if (!avalFeedbackId) { el("avaliacaoClassificarStatus").innerHTML = '<span class="status-bad">Registre o feedback primeiro.</span>'; return; }
+  setBusy(btn, true);
+  el("avaliacaoClassificarStatus").textContent = "Chamando ciaClassificarFeedback...";
+  try {
+    const call = functions.httpsCallable("ciaClassificarFeedback");
+    await call({
+      feedbackId: avalFeedbackId,
+      categoria: el("avaliacaoCategoria").value,
+      prioridade: el("avaliacaoPrioridade").value,
+      observacoes: el("avaliacaoObservacoes").value.trim() || undefined,
+    });
+    el("avaliacaoClassificarStatus").innerHTML = '<span class="status-ok">Classificação registrada.</span>';
+    btn.disabled = true;
+    el("avaliacaoPasso3").classList.remove("hidden");
+  } catch (e) {
+    el("avaliacaoClassificarStatus").innerHTML = '<span class="status-bad">ERRO: ' + escapeHtml(e.code || "") + " — " + escapeHtml(e.message) + '</span>';
+    setBusy(btn, false);
+    return;
+  }
+  setBusy(btn, false);
+  btn.disabled = true;
+});
+
+el("btnAvaliarGerarRegressao").addEventListener("click", async () => {
+  const btn = el("btnAvaliarGerarRegressao");
+  if (!avalFeedbackId) { el("avaliacaoRegressaoStatus").innerHTML = '<span class="status-bad">Registre e classifique o feedback primeiro.</span>'; return; }
+  setBusy(btn, true);
+  el("avaliacaoRegressaoStatus").textContent = "Chamando ciaGerarCasoRegressao...";
+  let sucesso = false;
+  try {
+    const call = functions.httpsCallable("ciaGerarCasoRegressao");
+    const r = await call({ feedbackId: avalFeedbackId });
+    const caseId = r.data && r.data.caseId;
+    el("avaliacaoRegressaoStatus").innerHTML = '<span class="status-ok">Caso de regressão criado' + (caseId ? ": " + escapeHtml(caseId) : "") + '.</span> <a href="#" id="linkVerBiblioteca">Ver na Biblioteca de regressões</a>';
+    bibliotecaCarregada = false;
+    const link = document.getElementById("linkVerBiblioteca");
+    if (link) link.addEventListener("click", (ev) => { ev.preventDefault(); ativarView("biblioteca"); });
+    sucesso = true;
+  } catch (e) {
+    el("avaliacaoRegressaoStatus").innerHTML = '<span class="status-bad">ERRO: ' + escapeHtml(e.code || "") + " — " + escapeHtml(e.message) + '</span>';
+  } finally {
+    setBusy(btn, false);
+    if (sucesso) btn.disabled = true; // nunca permite criar um segundo caso com um clique repetido.
+  }
+});
 
 // ── Simulador (funcionalidade existente, preservada) ─────────────────────
 function logMsg(tipo, texto) {
@@ -667,7 +963,120 @@ el("btnEnviarMensagem").addEventListener("click", async () => {
   }
 });
 
-// ── Regressão (funcionalidade existente, preservada) ──────────────────────
+// ── Biblioteca de regressões (nova, Etapa 6D) ─────────────────────────────
+// Leitura ÚNICA (equality-only não é nem necessária aqui — coleção
+// pequena, sem filtro — limite conservador), ordenada no cliente.
+let bibliotecaTodos = [];
+const BIBLIOTECA_LIMITE_LEITURA = 200;
+
+function labelStatusCaso(status) {
+  if (status === "passou") return '<span class="status-pill passou">Passou</span>';
+  if (status === "falhou") return '<span class="status-pill falhou">Falhou</span>';
+  if (status === "nao_testado") return '<span class="status-pill nao_testado">Não testado</span>';
+  return '<span class="status-pill nao_testado">' + escapeHtml(status || "—") + '</span>';
+}
+
+async function carregarBiblioteca() {
+  el("bibliotecaList").innerHTML = '<p class="status-empty">Carregando…</p>';
+  try {
+    const snap = await db.collection("valeria_regression_case").limit(BIBLIOTECA_LIMITE_LEITURA).get();
+    bibliotecaTodos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    bibliotecaTodos.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    renderBiblioteca();
+  } catch (e) {
+    el("bibliotecaList").innerHTML = '<p class="status-bad">Erro ao carregar a biblioteca: ' + escapeHtml(e.message) + '</p>';
+  }
+}
+
+function renderBiblioteca() {
+  const lista = el("bibliotecaList");
+  if (bibliotecaTodos.length === 0) {
+    lista.innerHTML = '<p class="status-empty">Nenhum caso de regressão criado ainda. Avalie uma resposta no Histórico e clique em "Criar caso de regressão".</p>';
+    return;
+  }
+  lista.innerHTML = bibliotecaTodos
+    .map((c) => {
+      const categoria = c.classificacao && c.classificacao.categoria ? escapeHtml(c.classificacao.categoria) : "(sem classificação)";
+      const origem = c.origemAvaliacao && c.origemAvaliacao.autorNome ? escapeHtml(c.origemAvaliacao.autorNome) : "—";
+      const qtdExec = Array.isArray(c.historicoExecucoes) ? c.historicoExecucoes.length : 0;
+      return `<div class="regr-row" data-id="${escapeHtml(c.id)}">
+        <div>${labelStatusCaso(c.status)} <b>${categoria}</b></div>
+        <div class="meta">origem: ${origem} · ${fmtData(c.createdAt)} · ${qtdExec} execução(ões)</div>
+      </div>`;
+    })
+    .join("");
+  lista.querySelectorAll(".regr-row").forEach((row) => row.addEventListener("click", () => abrirDetalheCaso(row.dataset.id)));
+}
+
+function abrirDetalheCaso(caseId) {
+  const c = bibliotecaTodos.find((x) => x.id === caseId);
+  if (!c) return;
+  el("bibliotecaDetalhe").classList.remove("hidden");
+  el("bibliotecaTitulo").textContent = caseId;
+  const categoria = c.classificacao && c.classificacao.categoria ? c.classificacao.categoria : "(sem classificação)";
+  el("bibliotecaMeta").innerHTML =
+    `Status atual: ${labelStatusCaso(c.status)} · categoria: ${escapeHtml(categoria)}` +
+    (c.feedbackId ? ` · feedbackId: <code>${escapeHtml(c.feedbackId)}</code>` : "");
+  el("bibliotecaExecStatus").innerHTML = "";
+  el("btnBibliotecaExecutar").disabled = false;
+  el("btnBibliotecaExecutar").dataset.caseId = caseId;
+
+  // Histórico de execuções — SEMPRE a camada real (nunca "nao_testado"
+  // virando "aprovado"): cada camada é mostrada com seu próprio status,
+  // incluindo "nao_aplicavel_requer_llm_real" rotulado como "Requer
+  // revisão humana", nunca escondido nem convertido em pass/fail.
+  const hist = Array.isArray(c.historicoExecucoes) ? c.historicoExecucoes : [];
+  if (hist.length === 0) {
+    el("bibliotecaHistoricoExec").innerHTML = '<p class="status-empty">Este caso ainda não foi executado.</p>';
+  } else {
+    el("bibliotecaHistoricoExec").innerHTML = hist
+      .slice()
+      .reverse()
+      .map((h) => {
+        const camadas = (h.camadas || [])
+          .map((cam) => {
+            let pill;
+            if (cam.status === "passou") pill = '<span class="status-pill passou">passou</span>';
+            else if (cam.status === "falhou") pill = '<span class="status-pill falhou">falhou</span>';
+            else pill = '<span class="status-pill revisao">requer revisão humana</span>';
+            return `<div style="font-size:0.8rem;margin-top:4px;">${pill} ${escapeHtml(cam.camada)} — ${escapeHtml(cam.detalhe || "")}</div>`;
+          })
+          .join("");
+        return `<div class="activity-item">${labelStatusCaso(h.statusGeral)} <span class="when">${fmtData(h.executadoEm)}</span>${camadas}</div>`;
+      })
+      .join("");
+  }
+  el("bibliotecaJsonBruto").textContent = JSON.stringify(c, null, 2);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+el("btnFecharBiblioteca").addEventListener("click", () => el("bibliotecaDetalhe").classList.add("hidden"));
+
+el("btnBibliotecaExecutar").addEventListener("click", async () => {
+  const btn = el("btnBibliotecaExecutar");
+  const caseId = btn.dataset.caseId;
+  if (!caseId) return;
+  setBusy(btn, true);
+  el("bibliotecaExecStatus").textContent = "Chamando ciaExecutarCasoRegressaoLocal...";
+  try {
+    const requestId = "req_regressao_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    const call = functions.httpsCallable("ciaExecutarCasoRegressaoLocal");
+    const r = await call({ requestId, caseId });
+    const statusGeral = r.data && r.data.resultado ? r.data.resultado.statusGeral : null;
+    el("bibliotecaExecStatus").innerHTML = statusGeral
+      ? 'Execução concluída — resultado: ' + labelStatusCaso(statusGeral)
+      : '<span class="status-ok">Execução concluída.</span>';
+    bibliotecaCarregada = false;
+    await carregarBiblioteca();
+    abrirDetalheCaso(caseId);
+  } catch (e) {
+    el("bibliotecaExecStatus").innerHTML = '<span class="status-bad">ERRO: ' + escapeHtml(e.code || "") + " — " + escapeHtml(e.message) + '</span>';
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+// ── Regressão — execução manual por ID (funcionalidade existente, preservada) ──
 el("btnRegressaoExec").addEventListener("click", async () => {
   const btn = el("btnRegressaoExec");
   const caseId = el("caseId").value.trim();
