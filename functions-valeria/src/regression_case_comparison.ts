@@ -90,7 +90,8 @@ function interpretarTransicaoDeCamada(
   statusA: string,
   statusB: string,
   evidencias: string[],
-  limitacoes: string[]
+  limitacoes: string[],
+  mesmaVersaoMotor: boolean | "desconhecido"
 ): { interpretacao: string; melhorou: boolean; regrediu: boolean; inconclusivoNestaCamada: boolean } {
   if (camada === "linguagem_requer_revisao_humana") {
     limitacoes.push("Qualidade de linguagem nunca é avaliada automaticamente — permanece inconclusiva nesta comparação em ambas as execuções, mesmo quando as camadas técnicas melhoram.");
@@ -107,11 +108,18 @@ function interpretarTransicaoDeCamada(
   if (statusA === "falhou" && statusB === "falhou") return { interpretacao: "sem mudança — já falhava, continua falhando.", melhorou: false, regrediu: false, inconclusivoNestaCamada: false };
   if (statusA === "falhou" && statusB === "passou") {
     evidencias.push(`${camada}: falhou → passou`);
-    return { interpretacao: "melhoria comprovada nesta camada.", melhorou: true, regrediu: false, inconclusivoNestaCamada: false };
+    // Etapa 6M, ajuste textual: só chamamos de "melhoria comprovada"
+    // nesta camada quando a versão do motor é conhecida E idêntica nos
+    // dois lados (critérios comprovadamente os mesmos). Versão diferente
+    // ou desconhecida: a transição é real e registrada em `evidencias`,
+    // mas o texto nunca afirma "comprovada" — só "observada".
+    const interpretacao = mesmaVersaoMotor === true ? "melhoria comprovada nesta camada." : "transição observada nesta camada (falhou → passou) — versão do motor diferente ou desconhecida entre as execuções, nunca apresentada como melhoria definitivamente comprovada.";
+    return { interpretacao, melhorou: true, regrediu: false, inconclusivoNestaCamada: false };
   }
   if (statusA === "passou" && statusB === "falhou") {
     evidencias.push(`${camada}: passou → falhou`);
-    return { interpretacao: "regressão comprovada nesta camada.", melhorou: false, regrediu: true, inconclusivoNestaCamada: false };
+    const interpretacao = mesmaVersaoMotor === true ? "regressão comprovada nesta camada." : "transição observada nesta camada (passou → falhou) — versão do motor diferente ou desconhecida entre as execuções, nunca apresentada como regressão definitivamente comprovada.";
+    return { interpretacao, melhorou: false, regrediu: true, inconclusivoNestaCamada: false };
   }
   limitacoes.push(`${camada}: "${statusA}" → "${statusB}" — pelo menos um lado não produziu um pass/fail automático, nunca tratado como melhoria ou regressão.`);
   return { interpretacao: "inconclusivo — pelo menos um lado não produziu um pass/fail automático.", melhorou: false, regrediu: false, inconclusivoNestaCamada: true };
@@ -148,7 +156,7 @@ export function compararExecucoes(
     const cb: ResultadoCamada | undefined = execB.camadas.find((c) => c.camada === nome);
     const statusA = ca?.status ?? "ausente";
     const statusB = cb?.status ?? "ausente";
-    const r = interpretarTransicaoDeCamada(nome, statusA, statusB, evidencias, limitacoes);
+    const r = interpretarTransicaoDeCamada(nome, statusA, statusB, evidencias, limitacoes, mesmaVersaoMotor);
     if (r.melhorou) houveMelhoria = true;
     if (r.regrediu) houveRegressao = true;
     if (r.inconclusivoNestaCamada) houveInconclusivo = true;

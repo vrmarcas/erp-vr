@@ -81,6 +81,14 @@ describe("regression_case_comparison — compararExecucoes", () => {
     expect(r.evidencias).toContain("backend_deterministico: falhou → passou"); // a transição em si continua registrada, nunca escondida.
     expect(r.mesmaVersaoMotor).toBe(false);
     expect(r.limitacoes.some((l) => l.includes("versões DIFERENTES do motor"))).toBe(true);
+    // Etapa 6M, ajuste textual: o resultado BRUTO da camada (antes/depois)
+    // continua intacto, mas a interpretação nunca afirma "comprovada"
+    // quando as versões diferem.
+    const camada = r.porCamada.find((c) => c.camada === "backend_deterministico");
+    expect(camada?.antes).toBe("falhou");
+    expect(camada?.depois).toBe("passou");
+    expect(camada?.interpretacao).not.toMatch(/melhoria comprovada/);
+    expect(camada?.interpretacao).toMatch(/transição observada/);
   });
 
   test("2. sem melhoria: falhou em ambas as execuções", () => {
