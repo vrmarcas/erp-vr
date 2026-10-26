@@ -811,12 +811,24 @@ export async function executeAtualizarQualificacao(
     //     inalterado.
     //  2. Categoria desta chamada diverge da já confirmada E o sinal
     //     explícito está presente — troca de verdade: categoriaComercial
-    //     é atualizada e os campos ESPECÍFICOS da categoria ANTERIOR são
-    //     invalidados (nunca reaproveitados sem justificativa técnica
-    //     real) — `quantity` é o único preservado por padrão (pedido
-    //     explícito desta etapa: "quantidade pode fazer sentido para os
-    //     dois produtos"). Histórico de mensagens nunca é tocado, só o
-    //     briefing técnico.
+    //     é atualizada e TODOS os campos específicos da categoria
+    //     ANTERIOR são invalidados, SEM EXCEÇÃO — nunca reaproveitados
+    //     sem justificativa técnica real. Histórico de mensagens nunca é
+    //     tocado, só o briefing técnico.
+    //
+    //     Achado real da Etapa 7F (2026-10-26), auditoria mais fina:
+    //     a versão original desta etapa (7E) preservava `quantity`
+    //     incondicionalmente ("quantidade pode fazer sentido para os
+    //     dois produtos") — mas isso HERDAVA silenciosamente a
+    //     quantidade do produto ANTERIOR quando a mensagem de troca não
+    //     reafirmava nenhum número (ex.: "mudei de ideia, quero caixas"
+    //     depois de "quero duas placas" acabava com quantity=2 herdado,
+    //     nunca pedido de novo). Corrigido: `quantity` agora é
+    //     invalidado como qualquer outro campo — só é reaplicado quando
+    //     a PRÓPRIA mensagem de troca traz um número novo (mesmo que
+    //     coincidentemente igual ao antigo), via `input.quantity` (o
+    //     argumento desta chamada específica, nunca o estado acumulado
+    //     do rascunho de catálogo — ver `quantityParaPatch` abaixo).
     //  3. Categoria diverge SEM o sinal explícito (comparação, desejo de
     //     um segundo produto, ou intenção ambígua) — a categoria NUNCA
     //     muda e NENHUM dado técnico desta chamada é aplicado (poderia
@@ -840,6 +852,7 @@ export async function executeAtualizarQualificacao(
         baseCatalogGroupId: null,
         baseProductId: null,
         baseProductSku: null,
+        quantity: null, // Etapa 7F — nunca mais um campo preservado por exceção; só volta se a própria mensagem de troca reafirmar um número.
         dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null },
         thicknessMm: null,
         materialId: null,
@@ -867,6 +880,33 @@ export async function executeAtualizarQualificacao(
       aplicarDadosTecnicosDestaChamada = false; // nunca aplica dado técnico que pode pertencer ao produto errado.
     } else {
       categoriaComercialParaPatch = undefined;
+    }
+
+    // Etapa 7F, achado real (auditoria dos dois documentos pedida pelo
+    // usuário): `valeria_catalog_drafts` (o rascunho Vitre, `draftAtualizado`,
+    // já salvo por `deps.saveCatalogDraft` ANTES deste bloco, seção de
+    // resolução de produto) também acumula `fields.customDimensions`/
+    // `.quantity` progressivamente — sem este reset extra, uma troca
+    // explícita de categoria limpava corretamente o `TechnicalBriefing`
+    // (`valeria_technical_briefings`), mas o RASCUNHO continuava com a
+    // medida/quantidade da categoria ANTERIOR. Num turno SEGUINTE (ex.:
+    // o cliente só informa o material, sem repetir medida/quantidade), o
+    // caminho normal (`quantityParaPatch`/`customDimensionsParaPatch`
+    // abaixo, fora do `resetPatchTrocaDeProduto`) lê exatamente esse
+    // estado acumulado do rascunho — reintroduzindo silenciosamente o
+    // dado antigo um turno depois da troca. Corrigido com uma segunda
+    // escrita, idempotente e best-effort (nunca derruba o turno se
+    // falhar — mesma disciplina de projeção best-effort já usada mais
+    // abaixo neste arquivo): nula os dois campos no MESMO objeto já
+    // calculado, nunca uma segunda fonte de verdade.
+    if (resetPatchTrocaDeProduto) {
+      draftAtualizado.fields.customDimensions = null;
+      draftAtualizado.fields.quantity = null;
+      try {
+        await deps.saveCatalogDraft(draftAtualizado);
+      } catch (e) {
+        console.error(`[meta_brain_tools] falha ao limpar medida/quantidade do rascunho de catálogo após troca de produto (conversationId=${context.conversationId}):`, (e as Error).message);
+      }
     }
 
     // Fase 3.6D — resolve material (texto livre → matKey real) ANTES do

@@ -207,8 +207,18 @@ interface ExtractedSignals {
  * é o padrão já usado para CORRIGIR uma medida (ex.: "na verdade são
  * 90cm"), nunca para trocar de produto; os dois nunca podem ser
  * confundidos pelo mesmo regex.
+ *
+ * Etapa 7F, achado real: "troque por"/"troca por" (bem mais natural em
+ * português que "troca para") nunca batia — qualquer frase de troca
+ * explícita com "por" em vez de "para" caía silenciosamente no caminho
+ * ambíguo/de esclarecimento. Segundo achado, descoberto testando o
+ * primeiro: `troc\w*` nunca casava com "troque"/"trocou" — o verbo
+ * "trocar" alterna a grafia do radical em português ("troc-" antes de
+ * a/o/u, "troqu-" antes de e/i, para preservar o som) — `tro(?:c|qu)\w*`
+ * cobre as duas grafias reais do radical, nunca uma lista fixa de
+ * conjugações (mais frágil a variações não previstas).
  */
-const RE_TROCA_EXPLICITA_DE_PRODUTO = /\bna verdade,?\s*(prefiro|quero)\b|\bmuda[r]?\s+para\b|\btroca[r]?\s+para\b|\bmudei de ideia\b|\besquece,?\s*quero\b/i;
+const RE_TROCA_EXPLICITA_DE_PRODUTO = /\bna verdade,?\s*(prefiro|quero)\b|\bmuda[r]?\s+para\b|\btro(?:c|qu)\w*\s+(para|por)\b|\bmudei de ideia\b|\besquece,?\s*quero\b/i;
 
 /** NUNCA o NLU real — ver header do arquivo. Só reconhece um subconjunto mínimo de sinais de texto livre. */
 export function extractScriptedSignals(text: string | null): ExtractedSignals {

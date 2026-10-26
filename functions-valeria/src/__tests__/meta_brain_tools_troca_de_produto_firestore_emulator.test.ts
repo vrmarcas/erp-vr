@@ -150,7 +150,12 @@ d("Etapa 7E — troca de produto nunca mistura categorias/dados tecnicamente inc
     expect((b?.dimensions as any)?.alturaMm).toBeNull();
   });
 
-  test("8. Correção DEPOIS de espessura e quantidade informadas: espessura invalidada, quantidade PRESERVADA (exceção explícita desta etapa)", async () => {
+  // Etapa 7F, achado real: a política "quantity sempre preservada" desta
+  // etapa (7E) herdava silenciosamente a quantidade antiga quando a
+  // mensagem de troca não reafirmava nenhum número — corrigida na Etapa
+  // 7F (ver bateria dedicada
+  // meta_brain_tools_troca_de_produto_quantidade_firestore_emulator.test.ts).
+  test("8. Correção DEPOIS de espessura e quantidade informadas: espessura E quantidade invalidadas (nenhuma reafirmada na mensagem de troca)", async () => {
     const { uid, sessionId, conversationId } = await iniciarSessao("c8");
     await enviar(uid, sessionId, "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura, espessura 5mm, 3 unidades.");
     // Achado real (Etapa 7E): "uma caixa"/"um troféu" falso-positiva como
@@ -162,10 +167,17 @@ d("Etapa 7E — troca de produto nunca mistura categorias/dados tecnicamente inc
     const b = await lerBriefingCanonico(conversationId);
     expect(b?.categoriaComercial).toBe("caixa");
     expect(b?.thicknessMm).toBeNull(); // espessura da placa nunca reaproveitada para caixa.
-    expect(b?.quantity).toBe(3); // quantidade preservada — pedido explícito da Etapa 7E.
+    expect(b?.quantity).toBeNull(); // Etapa 7F: nunca mais herdado silenciosamente — "Troca para caixa" não reafirma nenhum número.
   });
 
-  test("9. Correção DEPOIS de briefing parcialmente preenchido (combinação): troca para troféu invalida tudo específico de placa, preserva quantidade", async () => {
+  // Etapa 7F, achado real: esta asserção originalmente esperava
+  // `quantity:3` ("preservada" pela política antiga da 7E). Auditoria
+  // mais fina (Etapa 7F) mostrou que isso HERDAVA silenciosamente a
+  // quantidade do produto ANTERIOR quando a mensagem de troca não
+  // reafirmava nenhum número — corrigido para `null` (pendente, nunca
+  // herdado). Ver bateria dedicada:
+  // meta_brain_tools_troca_de_produto_quantidade_firestore_emulator.test.ts.
+  test("9. Correção DEPOIS de briefing parcialmente preenchido (combinação): troca para troféu invalida tudo específico de placa, INCLUINDO quantidade (nunca reafirmada nesta mensagem)", async () => {
     const { uid, sessionId, conversationId } = await iniciarSessao("c9");
     await enviar(uid, sessionId, "Quero uma placa de acrílico com 80 cm de largura por 50 cm de altura, espessura 5mm, 3 unidades.");
     await enviar(uid, sessionId, "Muda para troféu, por favor."); // ver nota do teste 8 sobre o artigo "um/uma".
@@ -173,7 +185,7 @@ d("Etapa 7E — troca de produto nunca mistura categorias/dados tecnicamente inc
     expect(b?.categoriaComercial).toBe("trofeu");
     expect((b?.dimensions as any)?.larguraMm).toBeNull();
     expect(b?.thicknessMm).toBeNull();
-    expect(b?.quantity).toBe(3);
+    expect(b?.quantity).toBeNull(); // Etapa 7F: nunca mais herdado silenciosamente.
   });
 
   test("10. Mudança de produto com dados contraditórios na mesma mensagem: dado da MESMA mensagem tem prioridade sobre o reset", async () => {
