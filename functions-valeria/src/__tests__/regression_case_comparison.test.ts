@@ -40,6 +40,11 @@ describe("regression_case_comparison — compararExecucoes", () => {
     expect(r.statusMelhoria).toBe("melhoria_comprovada");
     expect(r.evidencias).toContain("backend_deterministico: falhou → passou");
     expect(r.mesmaVersaoMotor).toBe(false);
+    // Etapa 6K: versões diferentes e conhecidas não bloqueiam a melhoria
+    // comprovada (evidência estrutural real), mas SEMPRE avisam que o
+    // critério também pode ter mudado — nunca confunde alteração do
+    // avaliador com melhoria da Valéria silenciosamente.
+    expect(r.limitacoes.some((l) => l.includes("versões DIFERENTES do motor"))).toBe(true);
   });
 
   test("2. sem melhoria: falhou em ambas as execuções", () => {
@@ -66,12 +71,16 @@ describe("regression_case_comparison — compararExecucoes", () => {
     expect(r.limitacoes.some((l) => l.includes("pass/fail automático"))).toBe(true);
   });
 
-  test('4. evidência histórica incompleta: execução anterior à Etapa 6J (sem versaoMotor) — "mesmaVersaoMotor" fica "desconhecido", nunca presumido igual ou diferente', () => {
+  test('4. evidência histórica incompleta: execução anterior à Etapa 6J (sem versaoMotor) — "mesmaVersaoMotor" fica "desconhecido" e NUNCA produz melhoria/regressão comprovada (achado de auditoria da Etapa 6K)', () => {
     const antesSemVersao = { statusGeral: "falhou" as const, camadas: [{ camada: "backend_deterministico" as const, status: "falhou" as const, detalhe: "..." }], executadoEm: Date.now() } as unknown as ResultadoExecucaoCaso;
     const depois = exec({ statusGeral: "passou", camadas: [{ camada: "backend_deterministico", status: "passou", detalhe: "..." }] });
     const r = compararExecucoes(contexto(), antesSemVersao, contexto(), depois);
     expect(r.mesmaVersaoMotor).toBe("desconhecido");
-    expect(r.statusMelhoria).toBe("melhoria_comprovada"); // o progresso em si continua comprovado pela camada — só a comparação de VERSÃO fica desconhecida.
+    // Etapa 6G/6J: sem saber a versão, não há garantia de que o MOTOR ou
+    // os CRITÉRIOS não mudaram — nunca apresentado como melhoria
+    // comprovada só porque uma camada isolada progrediu.
+    expect(r.statusMelhoria).toBe("inconclusiva");
+    expect(r.limitacoes.some((l) => l.includes("Versão do motor desconhecida"))).toBe(true);
   });
 
   test("5. execuções de versões iguais com resultados diferentes: nunca apresentado como melhoria/regressão real — inconclusivo, com a limitação explicada", () => {

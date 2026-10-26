@@ -151,5 +151,25 @@ export function compararExecucoes(
     statusMelhoria = "inconclusiva";
   }
 
+  // Etapa 6K (2026-10-26), achado de auditoria: quando a versão do motor
+  // é desconhecida em pelo menos um dos lados, NUNCA apresentamos
+  // melhoria/regressão comprovada — sem saber se o motor (ou os
+  // CRITÉRIOS de avaliação, hoje versionados junto no mesmo
+  // `ENGINE_VERSION`) mudou entre as duas execuções, uma transição
+  // falhou→passou pode vir de um avaliador mais permissivo, nunca
+  // necessariamente de um comportamento melhor da Valéria.
+  if (mesmaVersaoMotor === "desconhecido" && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
+    limitacoes.push("Versão do motor desconhecida em pelo menos uma das execuções (anterior à Etapa 6J) — não é possível confirmar se o motor/critérios de avaliação mudaram entre as duas execuções; nunca apresentado como melhoria ou regressão comprovada só por isso.");
+    statusMelhoria = "inconclusiva";
+  } else if (mesmaVersaoMotor === false && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
+    // Versões DIFERENTES e conhecidas — a transição é estruturalmente
+    // comprovada, mas `ENGINE_VERSION` versiona motor e critérios juntos
+    // (nunca dois campos separados nesta rodada — ver seção 1 do
+    // relatório da Etapa 6K): parte da mudança pode vir de o CRITÉRIO
+    // ter ficado mais rígido/permissivo, não necessariamente de a
+    // Valéria ter mudado de comportamento. Nunca escondido.
+    limitacoes.push("As duas execuções usaram versões DIFERENTES do motor — parte da mudança de resultado pode vir de uma alteração no critério de avaliação em vez do comportamento real da Valéria; confira o que mudou entre as versões antes de interpretar como melhoria definitiva.");
+  }
+
   return { statusMelhoria, mesmaVersaoMotor, porCamada, evidencias, limitacoes };
 }
