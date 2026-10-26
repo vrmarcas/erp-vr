@@ -20,7 +20,45 @@ function exec(overrides: Partial<ResultadoExecucaoCaso> = {}): ResultadoExecucao
 }
 
 describe("regression_case_comparison — compararExecucoes", () => {
-  test("1. melhoria comprovada: backend_deterministico falhou → passou, nenhuma outra camada regride", () => {
+  /**
+   * Etapa 6L, achado de auditoria honesto: com a arquitetura atual (uma
+   * execução de um caso é determinística — mesmo caseId + mesma
+   * ENGINE_VERSION só pode produzir o MESMO resultado), uma transição
+   * falhou↔passou entre duas execuções reais SEMPRE cai em um dos 3
+   * rebaixamentos (mesma versão = instabilidade; versão diferente =
+   * diferença observada; versão desconhecida = inconclusivo). Por isso
+   * "melhoria_comprovada"/"regressao_comprovada" são, na prática,
+   * INALCANÇÁVEIS pela função pública hoje — um valor reservado para uma
+   * futura versão com critérios versionados separadamente do motor (ver
+   * seção 1 do relatório da Etapa 6K). Os testes abaixo comprovam essa
+   * realidade em vez de fingir um cenário que a função nunca produz.
+   */
+  test("1. mesma versão conhecida nos dois lados + transição falhou → passou: SEMPRE inconclusiva (instabilidade), nunca 'melhoria_comprovada'", () => {
+    const antes = exec({
+      statusGeral: "falhou",
+      versaoMotor: "6L-2026-10-26",
+      camadas: [
+        { camada: "backend_deterministico", status: "falhou", detalhe: "..." },
+        { camada: "linguagem_requer_revisao_humana", status: "nao_aplicavel_requer_llm_real", detalhe: "..." },
+      ],
+    });
+    const depois = exec({
+      statusGeral: "passou",
+      versaoMotor: "6L-2026-10-26",
+      camadas: [
+        { camada: "backend_deterministico", status: "passou", detalhe: "..." },
+        { camada: "linguagem_requer_revisao_humana", status: "nao_aplicavel_requer_llm_real", detalhe: "..." },
+      ],
+    });
+    const r = compararExecucoes(contexto(), antes, contexto(), depois);
+    expect(r.statusMelhoria).toBe("inconclusiva");
+    expect(r.statusMelhoria).not.toBe("melhoria_comprovada");
+    expect(r.evidencias).toContain("backend_deterministico: falhou → passou"); // a transição continua registrada, nunca escondida.
+    expect(r.mesmaVersaoMotor).toBe(true);
+    expect(r.limitacoes.some((l) => l.includes("MESMA versão"))).toBe(true);
+  });
+
+  test('1b. Etapa 6L — versões DIFERENTES e conhecidas: a mesma transição falhou → passou NUNCA vira "melhoria_comprovada", só "diferenca_observada_versao_mudou"', () => {
     const antes = exec({
       statusGeral: "falhou",
       versaoMotor: "6I-2026-10-26",
@@ -31,19 +69,17 @@ describe("regression_case_comparison — compararExecucoes", () => {
     });
     const depois = exec({
       statusGeral: "passou",
+      versaoMotor: "6J-2026-10-26",
       camadas: [
         { camada: "backend_deterministico", status: "passou", detalhe: "..." },
         { camada: "linguagem_requer_revisao_humana", status: "nao_aplicavel_requer_llm_real", detalhe: "..." },
       ],
     });
     const r = compararExecucoes(contexto(), antes, contexto(), depois);
-    expect(r.statusMelhoria).toBe("melhoria_comprovada");
-    expect(r.evidencias).toContain("backend_deterministico: falhou → passou");
+    expect(r.statusMelhoria).toBe("diferenca_observada_versao_mudou");
+    expect(r.statusMelhoria).not.toBe("melhoria_comprovada");
+    expect(r.evidencias).toContain("backend_deterministico: falhou → passou"); // a transição em si continua registrada, nunca escondida.
     expect(r.mesmaVersaoMotor).toBe(false);
-    // Etapa 6K: versões diferentes e conhecidas não bloqueiam a melhoria
-    // comprovada (evidência estrutural real), mas SEMPRE avisam que o
-    // critério também pode ter mudado — nunca confunde alteração do
-    // avaliador com melhoria da Valéria silenciosamente.
     expect(r.limitacoes.some((l) => l.includes("versões DIFERENTES do motor"))).toBe(true);
   });
 
@@ -129,18 +165,28 @@ describe("regression_case_comparison — compararExecucoes", () => {
     expect(depois).toEqual(depoisClone);
   });
 
-  test('9. regressão comprovada: passou → falhou nunca é confundido com melhoria', () => {
+  test('9. mesma versão conhecida + transição passou → falhou: SEMPRE inconclusiva (instabilidade), nunca "regressao_comprovada" ou confundida com melhoria', () => {
+    const antes = exec({ statusGeral: "passou", versaoMotor: "6L", camadas: [{ camada: "backend_deterministico", status: "passou", detalhe: "..." }] });
+    const depois = exec({ statusGeral: "falhou", versaoMotor: "6L", camadas: [{ camada: "backend_deterministico", status: "falhou", detalhe: "..." }] });
+    const r = compararExecucoes(contexto(), antes, contexto(), depois);
+    expect(r.statusMelhoria).toBe("inconclusiva");
+    expect(r.statusMelhoria).not.toBe("regressao_comprovada");
+    expect(r.statusMelhoria).not.toBe("melhoria_comprovada");
+    expect(r.evidencias).toContain("backend_deterministico: passou → falhou");
+  });
+
+  test('9b. Etapa 6L — regressão aparente entre versões DIFERENTES também nunca vira "regressao_comprovada", só diferença observada', () => {
     const antes = exec({ statusGeral: "passou", versaoMotor: "6I", camadas: [{ camada: "backend_deterministico", status: "passou", detalhe: "..." }] });
     const depois = exec({ statusGeral: "falhou", versaoMotor: "6J", camadas: [{ camada: "backend_deterministico", status: "falhou", detalhe: "..." }] });
     const r = compararExecucoes(contexto(), antes, contexto(), depois);
-    expect(r.statusMelhoria).toBe("regressao_comprovada");
-    expect(r.evidencias).toContain("backend_deterministico: passou → falhou");
+    expect(r.statusMelhoria).toBe("diferenca_observada_versao_mudou");
+    expect(r.statusMelhoria).not.toBe("regressao_comprovada");
   });
 
   test("10. linguagem nunca é tratada como melhoria, mesmo quando a camada técnica melhora", () => {
     const antes = exec({
       statusGeral: "falhou",
-      versaoMotor: "6I",
+      versaoMotor: "6L",
       camadas: [
         { camada: "backend_deterministico", status: "falhou", detalhe: "..." },
         { camada: "linguagem_requer_revisao_humana", status: "nao_aplicavel_requer_llm_real", detalhe: "..." },
@@ -148,6 +194,7 @@ describe("regression_case_comparison — compararExecucoes", () => {
     });
     const depois = exec({
       statusGeral: "passou",
+      versaoMotor: "6L",
       camadas: [
         { camada: "backend_deterministico", status: "passou", detalhe: "..." },
         { camada: "linguagem_requer_revisao_humana", status: "nao_aplicavel_requer_llm_real", detalhe: "..." },
@@ -157,6 +204,12 @@ describe("regression_case_comparison — compararExecucoes", () => {
     const linguagem = r.porCamada.find((c) => c.camada === "linguagem_requer_revisao_humana");
     expect(linguagem?.interpretacao).toMatch(/revisão humana/);
     expect(r.limitacoes.some((l) => l.includes("Qualidade de linguagem"))).toBe(true);
-    expect(r.statusMelhoria).toBe("melhoria_comprovada"); // melhoria é da camada técnica, nunca estendida à linguagem.
+    // A camada técnica melhorou (falhou → passou), mas o veredito geral
+    // nunca chega a "melhoria_comprovada" por si só (mesma versão =
+    // instabilidade, por este teste) — o ponto deste teste é que a
+    // linguagem NUNCA é o que derruba ou eleva o veredito geral, só a
+    // regra de versão/estabilidade é que decide.
+    expect(r.statusMelhoria).not.toBe("melhoria_comprovada");
+    expect(r.evidencias).toContain("backend_deterministico: falhou → passou");
   });
 });

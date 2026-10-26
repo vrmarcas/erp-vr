@@ -15,6 +15,23 @@
  * mostrarem. E um `statusGeral:"nao_testado"` em qualquer um dos lados
  * NUNCA produz "melhoria_comprovada" (seção 5: "Não transforme
  * resultados nao_testado em melhoria comprovada").
+ *
+ * Etapa 6L (2026-10-26), achado de auditoria: "melhoria_comprovada"/
+ * "regressao_comprovada" só seriam o veredito GERAL quando a versão do
+ * motor é conhecida, idêntica nos dois lados E não há sinal de
+ * instabilidade. Como a execução de um caso é determinística (mesmo
+ * `caseId` + mesma `ENGINE_VERSION` só pode produzir o MESMO resultado —
+ * não existe edição do caso entre execuções), uma transição real
+ * falhou↔passou NUNCA ocorre com a versão idêntica sem ser
+ * instabilidade; e versão diferente/desconhecida nunca é "comprovada"
+ * por definição (ver `compararExecucoes`). Resultado prático, honesto e
+ * intencional: hoje, pela função pública, "melhoria_comprovada" e
+ * "regressao_comprovada" são INALCANÇÁVEIS — ficam reservados no tipo
+ * `StatusMelhoria` para uma futura versão com critérios versionados
+ * separadamente do motor (proposta documentada, não implementada nesta
+ * rodada). Isso nunca é escondido: cada downgrade é registrado em
+ * `limitacoes`, e a transição real de cada camada continua visível em
+ * `evidencias`/`porCamada`.
  */
 import type { ClassificacaoCategoria, ResultadoCamada, ResultadoExecucaoCaso } from "./regression_case_runner";
 
@@ -25,7 +42,20 @@ export interface ContextoCasoParaComparacao {
   contextoAnterior: string | null;
 }
 
-export type StatusMelhoria = "melhoria_comprovada" | "regressao_comprovada" | "sem_mudanca" | "inconclusiva" | "contextos_incompativeis";
+/**
+ * Etapa 6L (2026-10-26), achado de auditoria: `ENGINE_VERSION` versiona
+ * motor e CRITÉRIOS de avaliação juntos, num único rótulo — não existe,
+ * nesta implementação mínima, um mecanismo que comprove que os critérios
+ * permaneceram equivalentes entre duas versões diferentes. Por isso,
+ * "melhoria_comprovada"/"regressao_comprovada" só podem ser o veredito
+ * GERAL quando a versão é conhecida E idêntica nos dois lados E não há
+ * sinal de instabilidade — na prática, com a arquitetura atual, qualquer
+ * mudança de resultado observada entre versões DIFERENTES (ainda que
+ * ambas conhecidas) vira `"diferenca_observada_versao_mudou"`, nunca
+ * "comprovada": pode vir do avaliador, nunca presumido como comportamento
+ * real da Valéria sem confirmação humana do que mudou entre as versões.
+ */
+export type StatusMelhoria = "melhoria_comprovada" | "regressao_comprovada" | "sem_mudanca" | "inconclusiva" | "contextos_incompativeis" | "diferenca_observada_versao_mudou";
 
 export interface ComparacaoPorCamada {
   camada: string;
@@ -142,33 +172,38 @@ export function compararExecucoes(
     statusMelhoria = "sem_mudanca";
   }
 
-  if (mesmaVersaoMotor === true && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    // Mesma versão do motor avaliada duas vezes: uma diferença de
-    // resultado entre execuções idênticas no código indica instabilidade
-    // do mock determinístico (ou um dado de entrada que mudou por fora
-    // deste mecanismo), nunca evolução real do motor.
-    limitacoes.push("As duas execuções usaram a MESMA versão do motor — uma diferença de resultado aqui indica instabilidade ou mudança externa, nunca evolução real; nunca apresentado como melhoria ou regressão do motor.");
-    statusMelhoria = "inconclusiva";
-  }
-
-  // Etapa 6K (2026-10-26), achado de auditoria: quando a versão do motor
-  // é desconhecida em pelo menos um dos lados, NUNCA apresentamos
-  // melhoria/regressão comprovada — sem saber se o motor (ou os
-  // CRITÉRIOS de avaliação, hoje versionados junto no mesmo
-  // `ENGINE_VERSION`) mudou entre as duas execuções, uma transição
-  // falhou→passou pode vir de um avaliador mais permissivo, nunca
-  // necessariamente de um comportamento melhor da Valéria.
-  if (mesmaVersaoMotor === "desconhecido" && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    limitacoes.push("Versão do motor desconhecida em pelo menos uma das execuções (anterior à Etapa 6J) — não é possível confirmar se o motor/critérios de avaliação mudaram entre as duas execuções; nunca apresentado como melhoria ou regressão comprovada só por isso.");
-    statusMelhoria = "inconclusiva";
-  } else if (mesmaVersaoMotor === false && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    // Versões DIFERENTES e conhecidas — a transição é estruturalmente
-    // comprovada, mas `ENGINE_VERSION` versiona motor e critérios juntos
-    // (nunca dois campos separados nesta rodada — ver seção 1 do
-    // relatório da Etapa 6K): parte da mudança pode vir de o CRITÉRIO
-    // ter ficado mais rígido/permissivo, não necessariamente de a
-    // Valéria ter mudado de comportamento. Nunca escondido.
-    limitacoes.push("As duas execuções usaram versões DIFERENTES do motor — parte da mudança de resultado pode vir de uma alteração no critério de avaliação em vez do comportamento real da Valéria; confira o que mudou entre as versões antes de interpretar como melhoria definitiva.");
+  // Etapa 6L (2026-10-26), achado de auditoria: consolida as 3 situações
+  // em que uma transição falhou↔passou NUNCA pode virar veredito geral
+  // "comprovado" — cada uma rebaixa `statusMelhoria` por um motivo
+  // diferente, nunca escondido (ver `limitacoes`).
+  if (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada") {
+    if (mesmaVersaoMotor === true) {
+      // Mesma versão do motor avaliada duas vezes: uma diferença de
+      // resultado entre execuções idênticas no código indica instabilidade
+      // do mock determinístico (ou um dado de entrada que mudou por fora
+      // deste mecanismo), nunca evolução real do motor.
+      limitacoes.push("As duas execuções usaram a MESMA versão do motor — uma diferença de resultado aqui indica instabilidade ou mudança externa, nunca evolução real; nunca apresentado como melhoria ou regressão do motor.");
+      statusMelhoria = "inconclusiva";
+    } else if (mesmaVersaoMotor === "desconhecido") {
+      // Versão do motor desconhecida em pelo menos um dos lados: sem
+      // saber se o motor/critérios mudaram entre as duas execuções, uma
+      // transição falhou→passou pode vir de um avaliador mais
+      // permissivo, nunca necessariamente de um comportamento melhor da
+      // Valéria.
+      limitacoes.push("Versão do motor desconhecida em pelo menos uma das execuções (anterior à Etapa 6J) — não é possível confirmar se o motor/critérios de avaliação mudaram entre as duas execuções; nunca apresentado como melhoria ou regressão comprovada só por isso.");
+      statusMelhoria = "inconclusiva";
+    } else {
+      // Versões DIFERENTES e conhecidas: `ENGINE_VERSION` versiona motor
+      // e critérios juntos (nunca dois campos separados nesta rodada —
+      // ver seção 1 do relatório da Etapa 6K), e não existe mecanismo
+      // que comprove que os critérios permaneceram equivalentes entre as
+      // duas versões. A transição é real e observável — nunca inventada
+      // — mas NUNCA apresentada como melhoria/regressão definitivamente
+      // comprovada: pode vir do avaliador, não necessariamente da
+      // Valéria.
+      limitacoes.push("As duas execuções usaram versões DIFERENTES do motor — os critérios de avaliação podem ter mudado junto com o motor; esta diferença é real e observável, mas nunca apresentada como melhoria ou regressão definitivamente comprovada sem confirmar o que mudou entre as versões.");
+      statusMelhoria = "diferenca_observada_versao_mudou";
+    }
   }
 
   return { statusMelhoria, mesmaVersaoMotor, porCamada, evidencias, limitacoes };

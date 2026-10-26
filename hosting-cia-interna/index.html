@@ -1151,17 +1151,20 @@ function compararExecucoesJs(contextoA, execA, contextoB, execB) {
   else if (houveMelhoria && !houveInconclusivo) statusMelhoria = "melhoria_comprovada";
   else if (houveInconclusivo) statusMelhoria = "inconclusiva";
   else statusMelhoria = "sem_mudanca";
-  if (mesmaVersaoMotor === true && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    limitacoes.push("As duas execuções usaram a MESMA versão do motor — uma diferença de resultado aqui indica instabilidade ou mudança externa, nunca evolução real; nunca apresentado como melhoria ou regressão do motor.");
-    statusMelhoria = "inconclusiva";
-  }
-  // Etapa 6K — versão desconhecida em pelo menos um lado nunca produz
-  // melhoria/regressão comprovada (ver regression_case_comparison.ts).
-  if (mesmaVersaoMotor === "desconhecido" && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    limitacoes.push("Versão do motor desconhecida em pelo menos uma das execuções (anterior à Etapa 6J) — não é possível confirmar se o motor/critérios de avaliação mudaram entre as duas execuções; nunca apresentado como melhoria ou regressão comprovada só por isso.");
-    statusMelhoria = "inconclusiva";
-  } else if (mesmaVersaoMotor === false && (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada")) {
-    limitacoes.push("As duas execuções usaram versões DIFERENTES do motor — parte da mudança de resultado pode vir de uma alteração no critério de avaliação em vez do comportamento real da Valéria; confira o que mudou entre as versões antes de interpretar como melhoria definitiva.");
+  // Etapa 6L — porta fiel de regression_case_comparison.ts: consolida as
+  // 3 situações em que uma transição falhou/passou NUNCA vira veredito
+  // geral "comprovado".
+  if (statusMelhoria === "melhoria_comprovada" || statusMelhoria === "regressao_comprovada") {
+    if (mesmaVersaoMotor === true) {
+      limitacoes.push("As duas execuções usaram a MESMA versão do motor — uma diferença de resultado aqui indica instabilidade ou mudança externa, nunca evolução real; nunca apresentado como melhoria ou regressão do motor.");
+      statusMelhoria = "inconclusiva";
+    } else if (mesmaVersaoMotor === "desconhecido") {
+      limitacoes.push("Versão do motor desconhecida em pelo menos uma das execuções (anterior à Etapa 6J) — não é possível confirmar se o motor/critérios de avaliação mudaram entre as duas execuções; nunca apresentado como melhoria ou regressão comprovada só por isso.");
+      statusMelhoria = "inconclusiva";
+    } else {
+      limitacoes.push("As duas execuções usaram versões DIFERENTES do motor — os critérios de avaliação podem ter mudado junto com o motor; esta diferença é real e observável, mas nunca apresentada como melhoria ou regressão definitivamente comprovada sem confirmar o que mudou entre as versões.");
+      statusMelhoria = "diferenca_observada_versao_mudou";
+    }
   }
   return { statusMelhoria, mesmaVersaoMotor, porCamada, evidencias, limitacoes };
 }
@@ -1171,6 +1174,7 @@ function labelStatusMelhoria(status) {
   if (status === "regressao_comprovada") return '<span class="status-pill falhou">Regressão comprovada</span>';
   if (status === "sem_mudanca") return '<span class="status-pill nao_testado">Sem mudança</span>';
   if (status === "contextos_incompativeis") return '<span class="status-pill falhou">Contextos incompatíveis</span>';
+  if (status === "diferenca_observada_versao_mudou") return '<span class="status-pill revisao">Diferença observada (versão mudou)</span>';
   return '<span class="status-pill revisao">Inconclusiva</span>';
 }
 
