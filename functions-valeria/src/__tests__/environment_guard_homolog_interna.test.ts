@@ -9,6 +9,23 @@
 describe("Fase 3.7M — assertHomologInternaAutorizada", () => {
   const ORIGINAL_ENV = { ...process.env };
 
+  // Achado real da Etapa 8E: ao rodar sob `firebase emulators:exec`, o
+  // próprio CLI já injeta GCLOUD_PROJECT/FIREBASE_CONFIG apontando para o
+  // projeto do Emulator (ex. "demo-erp-vrmarcas-meta") ANTES deste arquivo
+  // rodar. Os testes abaixo só sobrescreviam GCLOUD_PROJECT/FIRESTORE_EMULATOR_HOST,
+  // nunca FIREBASE_CONFIG/GOOGLE_CLOUD_PROJECT — então, só dentro da suíte
+  // completa (nunca isolado, nunca sem o Emulator), os sinais ficavam
+  // DIVERGENTES e `environment_guard.ts` bloqueava corretamente por
+  // desenho ("sinais divergentes = indeterminado, nunca resolve na
+  // dúvida"). Isso nunca foi um risco de isolamento — é exatamente o
+  // comportamento fail-closed documentado — mas o teste precisa controlar
+  // os 4 sinais por completo para testar GCLOUD_PROJECT isoladamente,
+  // mesma precaução já usada em `environment_guard.test.ts`.
+  beforeEach(() => {
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.FIREBASE_CONFIG;
+  });
+
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
     jest.resetModules();
@@ -64,6 +81,11 @@ describe("Fase 3.7M — assertHomologInternaAutorizada", () => {
 
 describe("Fase 3.7M — assertSimulacaoCentralAutorizada (porta de entrada combinada)", () => {
   const ORIGINAL_ENV = { ...process.env };
+  // Mesmo achado real da Etapa 8E documentado no describe acima.
+  beforeEach(() => {
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.FIREBASE_CONFIG;
+  });
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
     jest.resetModules();

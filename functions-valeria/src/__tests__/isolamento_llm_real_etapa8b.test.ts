@@ -94,8 +94,24 @@ function installZeroFetchGuard(): { fetchSpy: jest.Mock; restore: () => void } {
 
 dEtapa8bIsolamento("Etapa 8B — provas de isolamento de efeitos externos (projeto demo-erp-vrmarcas-cia-interna)", () => {
   let admin: typeof import("firebase-admin");
+  // Achado real da Etapa 8E: `firebase emulators:exec --project demo-erp-vrmarcas-meta`
+  // (invocação real da suíte completa) injeta GCLOUD_PROJECT/FIREBASE_CONFIG
+  // apontando para "demo-erp-vrmarcas-meta" no processo inteiro. Esta suíte
+  // simula a identidade "demo-erp-vrmarcas-cia-interna" só via
+  // `admin.initializeApp` — sem isolar esses dois sinais, eles DIVERGEM do
+  // app explícito e `environment_guard.ts` bloqueia (corretamente, por
+  // desenho) com "indeterminado", em vez de resolver "homologacao" como
+  // este teste pretende exercitar. Nunca foi um risco de isolamento (o
+  // fail-closed é o comportamento correto) — é a suíte que precisa
+  // controlar os 4 sinais por completo para testar a identidade pretendida.
+  const ORIGINAL_GCLOUD_PROJECT_8B = process.env.GCLOUD_PROJECT;
+  const ORIGINAL_GOOGLE_CLOUD_PROJECT_8B = process.env.GOOGLE_CLOUD_PROJECT;
+  const ORIGINAL_FIREBASE_CONFIG_8B = process.env.FIREBASE_CONFIG;
 
   beforeAll(() => {
+    delete process.env.GCLOUD_PROJECT;
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.FIREBASE_CONFIG;
     admin = require("firebase-admin");
     if (admin.apps.length === 0) {
       admin.initializeApp({ projectId: CIA_INTERNA_DEMO_PROJECT_ID });
@@ -104,6 +120,12 @@ dEtapa8bIsolamento("Etapa 8B — provas de isolamento de efeitos externos (proje
 
   afterAll(async () => {
     await Promise.all(admin.apps.map((app) => app?.delete()));
+    if (ORIGINAL_GCLOUD_PROJECT_8B === undefined) delete process.env.GCLOUD_PROJECT;
+    else process.env.GCLOUD_PROJECT = ORIGINAL_GCLOUD_PROJECT_8B;
+    if (ORIGINAL_GOOGLE_CLOUD_PROJECT_8B === undefined) delete process.env.GOOGLE_CLOUD_PROJECT;
+    else process.env.GOOGLE_CLOUD_PROJECT = ORIGINAL_GOOGLE_CLOUD_PROJECT_8B;
+    if (ORIGINAL_FIREBASE_CONFIG_8B === undefined) delete process.env.FIREBASE_CONFIG;
+    else process.env.FIREBASE_CONFIG = ORIGINAL_FIREBASE_CONFIG_8B;
   });
 
   function uniq(prefix: string): string {

@@ -881,6 +881,49 @@ export async function executeAtualizarQualificacao(
       categoriaComercialParaPatch = undefined;
       productCategoryConflict = { categoriaAtual: categoriaJaConfirmada, categoriaSolicitada: categoriaSolicitadaNestaChamada! };
       aplicarDadosTecnicosDestaChamada = false; // nunca aplica dado técnico que pode pertencer ao produto errado.
+    } else if (pedeTrocaExplicitaDeProduto && categoriaSolicitadaNestaChamada != null && categoriaSolicitadaNestaChamada === categoriaJaConfirmada) {
+      // Achado real da Etapa 8E (reprodução direta, cenário "troca dentro
+      // da MESMA categoria" — ex.: "Troque por outra placa, agora de
+      // MDF, 50x40 cm."): `trocaDeProdutoDivergente` só compara
+      // `categoriaComercial`, nunca dispara quando a categoria da troca é
+      // IGUAL à já confirmada — então o reset completo acima nunca
+      // executava, e `materialId`/`thicknessMm`/`temTampa`/etc. da peça
+      // ANTERIOR (ex.: "cfg_0", de um acrílico) sobreviviam silenciosamente
+      // para a peça NOVA (ex.: MDF), mesmo com o sinal explícito de troca
+      // presente. Mesma disciplina do reset de categoria divergente —
+      // categoriaComercial não muda (já é a mesma), mas todo campo
+      // técnico específico é invalidado e só reaplicado a partir do que
+      // a PRÓPRIA mensagem de troca trouxer (via `input.*`, nunca o
+      // estado acumulado do rascunho — mesma razão da nota da Etapa 7F
+      // acima).
+      categoriaComercialParaPatch = categoriaSolicitadaNestaChamada;
+      resetPatchTrocaDeProduto = {
+        productId: null,
+        baseCatalogGroupId: null,
+        baseProductId: null,
+        baseProductSku: null,
+        quantity: null,
+        dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null },
+        thicknessMm: null,
+        materialId: null,
+        finalidadeUso: null,
+        temTampa: null,
+        tampaModelo: null,
+        modeloReferencia: null,
+        arquivoRecebido: null,
+        arquivoEhProdutivo: null,
+        conteudoDesejado: null,
+        temArte: null,
+        catalogoReferenciaOferecido: null,
+        trofeuTamanhoDesejado: null,
+        trofeuPersonalizacaoTexto: null,
+        placaAmbiente: null,
+        placaNecessitaInstalacao: null,
+        adesivo: null,
+        adesivoBranco: null,
+        solicitacoesNaoSuportadas: null,
+        unsupportedComplexityReasonCodes: null,
+      };
     } else {
       categoriaComercialParaPatch = undefined;
     }
@@ -972,6 +1015,15 @@ export async function executeAtualizarQualificacao(
     // não têm um sinal "só desta chamada" equivalente — forçados a `null`
     // na troca explícita (mesmo valor que o reset já definiria; nunca
     // reaproveita uma vinculação de catálogo de uma categoria diferente).
+    // Nota da Etapa 8E (reconfirmação, nenhuma mudança de comportamento
+    // aqui): investigado se "input.quantity" na PRÓPRIA mensagem de
+    // troca deveria exigir evidência forte, igual à proteção da Etapa 8D
+    // em `catalog_draft.ts::mergeSignalsIntoDraft`. Revertido depois de
+    // confirmar que isso quebraria uma regra já deliberada e testada
+    // duas vezes (Etapa 7F, teste A, e Etapa 7K, "Achado 2"): "uma"/"um"
+    // como numeral na PRÓPRIA mensagem de troca (ex.: "troque por uma
+    // caixa") é tratado DE PROPÓSITO como quantidade NOVA=1, nunca como
+    // herança indevida — comportamento intencional, não um bug.
     const customDimensionsParaPatch = !aplicarDadosTecnicosDestaChamada ? null : resetPatchTrocaDeProduto ? input.customDimensions : draftAtualizado.fields.customDimensions;
     const quantityParaPatch = !aplicarDadosTecnicosDestaChamada ? null : resetPatchTrocaDeProduto ? input.quantity : draftAtualizado.fields.quantity;
     const baseCatalogParaPatch = resetPatchTrocaDeProduto

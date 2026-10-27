@@ -24,8 +24,17 @@ const CIA_INTERNA_DEMO_PROJECT_ID = "demo-erp-vrmarcas-cia-interna";
 
 d8cBatch("cia_llm_real_mode — Etapa 8C (reserva preventiva de orçamento)", () => {
   let admin: typeof import("firebase-admin");
+  // Mesmo achado real da Etapa 8E documentado em isolamento_llm_real_etapa8b.test.ts
+  // (GCLOUD_PROJECT/FIREBASE_CONFIG injetados por `firebase emulators:exec`
+  // divergem do app explícito desta suíte — nunca um risco, só isolamento de teste).
+  const ORIGINAL_GCLOUD_PROJECT_8C = process.env.GCLOUD_PROJECT;
+  const ORIGINAL_GOOGLE_CLOUD_PROJECT_8C = process.env.GOOGLE_CLOUD_PROJECT;
+  const ORIGINAL_FIREBASE_CONFIG_8C = process.env.FIREBASE_CONFIG;
 
   beforeAll(() => {
+    delete process.env.GCLOUD_PROJECT;
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.FIREBASE_CONFIG;
     admin = require("firebase-admin");
     if (admin.apps.length === 0) {
       admin.initializeApp({ projectId: CIA_INTERNA_DEMO_PROJECT_ID });
@@ -34,6 +43,12 @@ d8cBatch("cia_llm_real_mode — Etapa 8C (reserva preventiva de orçamento)", ()
 
   afterAll(async () => {
     await Promise.all(admin.apps.map((app) => app?.delete()));
+    if (ORIGINAL_GCLOUD_PROJECT_8C === undefined) delete process.env.GCLOUD_PROJECT;
+    else process.env.GCLOUD_PROJECT = ORIGINAL_GCLOUD_PROJECT_8C;
+    if (ORIGINAL_GOOGLE_CLOUD_PROJECT_8C === undefined) delete process.env.GOOGLE_CLOUD_PROJECT;
+    else process.env.GOOGLE_CLOUD_PROJECT = ORIGINAL_GOOGLE_CLOUD_PROJECT_8C;
+    if (ORIGINAL_FIREBASE_CONFIG_8C === undefined) delete process.env.FIREBASE_CONFIG;
+    else process.env.FIREBASE_CONFIG = ORIGINAL_FIREBASE_CONFIG_8C;
   });
 
   function uniqBatchId(): string {
@@ -107,21 +122,27 @@ d8cBatch("cia_llm_real_mode — Etapa 8C (reserva preventiva de orçamento)", ()
     await expect(reserveBatchBudget(batchId, teto, reservationUsd)).resolves.toBeDefined();
   });
 
-  test("reserva: escritas concorrentes (corrida real) nunca permitem que a soma de reservas aceitas ultrapasse o teto", async () => {
-    const { reserveBatchBudget, loadOrCreateBatchCostGuardState } = require("../cia_llm_real_mode");
-    const batchId = uniqBatchId();
-    const teto = 0.1;
-    const reservationUsd = 0.02; // 5 caberiam exatamente; 10 tentativas concorrentes.
+  test(
+    "reserva: escritas concorrentes (corrida real) nunca permitem que a soma de reservas aceitas ultrapasse o teto",
+    async () => {
+      const { reserveBatchBudget, loadOrCreateBatchCostGuardState } = require("../cia_llm_real_mode");
+      const batchId = uniqBatchId();
+      const teto = 0.1;
+      const reservationUsd = 0.02; // 5 caberiam exatamente; 10 tentativas concorrentes.
 
-    const resultados = await Promise.allSettled(Array.from({ length: 10 }, () => reserveBatchBudget(batchId, teto, reservationUsd)));
-    const aceitas = resultados.filter((r) => r.status === "fulfilled").length;
-    const rejeitadas = resultados.filter((r) => r.status === "rejected").length;
-    expect(aceitas).toBe(5); // exatamente 5 × 0.02 = 0.10 — nunca 6 ou mais, mesmo sob corrida.
-    expect(rejeitadas).toBe(5);
+      const resultados = await Promise.allSettled(Array.from({ length: 10 }, () => reserveBatchBudget(batchId, teto, reservationUsd)));
+      const aceitas = resultados.filter((r) => r.status === "fulfilled").length;
+      const rejeitadas = resultados.filter((r) => r.status === "rejected").length;
+      expect(aceitas).toBe(5); // exatamente 5 × 0.02 = 0.10 — nunca 6 ou mais, mesmo sob corrida.
+      expect(rejeitadas).toBe(5);
 
-    const estado = await loadOrCreateBatchCostGuardState(batchId);
-    expect(estado.pendingReservedUsd).toBeCloseTo(0.1, 6);
-  });
+      const estado = await loadOrCreateBatchCostGuardState(batchId);
+      expect(estado.pendingReservedUsd).toBeCloseTo(0.1, 6);
+    },
+    // Mesmo achado real da Etapa 8E documentado em cia_llm_real_mode_etapa8b.test.ts
+    // (10 transações Firestore concorrentes às vezes passam dos 5000ms padrão).
+    15000
+  );
 
   test("fail-closed: se a transação do Firestore falhar (contador inconsultável), a reserva nunca é concedida silenciosamente — o erro original é relançado, nunca engolido", async () => {
     const { reserveBatchBudget } = require("../cia_llm_real_mode");

@@ -23,8 +23,17 @@ const CIA_INTERNA_DEMO_PROJECT_ID = "demo-erp-vrmarcas-cia-interna";
 
 dEtapa8bCustoGuard("cia_llm_real_mode — Etapa 8B", () => {
   let admin: typeof import("firebase-admin");
+  // Mesmo achado real da Etapa 8E documentado em isolamento_llm_real_etapa8b.test.ts
+  // (GCLOUD_PROJECT/FIREBASE_CONFIG injetados por `firebase emulators:exec`
+  // divergem do app explícito desta suíte — nunca um risco, só isolamento de teste).
+  const ORIGINAL_GCLOUD_PROJECT_8B = process.env.GCLOUD_PROJECT;
+  const ORIGINAL_GOOGLE_CLOUD_PROJECT_8B = process.env.GOOGLE_CLOUD_PROJECT;
+  const ORIGINAL_FIREBASE_CONFIG_8B = process.env.FIREBASE_CONFIG;
 
   beforeAll(() => {
+    delete process.env.GCLOUD_PROJECT;
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.FIREBASE_CONFIG;
     admin = require("firebase-admin");
     if (admin.apps.length === 0) {
       admin.initializeApp({ projectId: CIA_INTERNA_DEMO_PROJECT_ID });
@@ -33,6 +42,12 @@ dEtapa8bCustoGuard("cia_llm_real_mode — Etapa 8B", () => {
 
   afterAll(async () => {
     await Promise.all(admin.apps.map((app) => app?.delete()));
+    if (ORIGINAL_GCLOUD_PROJECT_8B === undefined) delete process.env.GCLOUD_PROJECT;
+    else process.env.GCLOUD_PROJECT = ORIGINAL_GCLOUD_PROJECT_8B;
+    if (ORIGINAL_GOOGLE_CLOUD_PROJECT_8B === undefined) delete process.env.GOOGLE_CLOUD_PROJECT;
+    else process.env.GOOGLE_CLOUD_PROJECT = ORIGINAL_GOOGLE_CLOUD_PROJECT_8B;
+    if (ORIGINAL_FIREBASE_CONFIG_8B === undefined) delete process.env.FIREBASE_CONFIG;
+    else process.env.FIREBASE_CONFIG = ORIGINAL_FIREBASE_CONFIG_8B;
   });
 
   function uniqBatchId(): string {
@@ -117,12 +132,21 @@ dEtapa8bCustoGuard("cia_llm_real_mode — Etapa 8B", () => {
     expect(stateB.costUsdAccumulated).toBe(0);
   });
 
-  test("bateria: escritas concorrentes (corrida real) nunca perdem incremento — transação garante soma exata", async () => {
-    const { recordBatchCost, loadOrCreateBatchCostGuardState } = require("../cia_llm_real_mode");
-    const batchId = uniqBatchId();
-    await Promise.all(Array.from({ length: 10 }, () => recordBatchCost(batchId, 0.001)));
-    const state = await loadOrCreateBatchCostGuardState(batchId);
-    expect(state.callsAccumulated).toBe(10);
-    expect(state.costUsdAccumulated).toBeCloseTo(0.01, 6);
-  });
+  test(
+    "bateria: escritas concorrentes (corrida real) nunca perdem incremento — transação garante soma exata",
+    async () => {
+      const { recordBatchCost, loadOrCreateBatchCostGuardState } = require("../cia_llm_real_mode");
+      const batchId = uniqBatchId();
+      await Promise.all(Array.from({ length: 10 }, () => recordBatchCost(batchId, 0.001)));
+      const state = await loadOrCreateBatchCostGuardState(batchId);
+      expect(state.callsAccumulated).toBe(10);
+      expect(state.costUsdAccumulated).toBeCloseTo(0.01, 6);
+    },
+    // Achado real da Etapa 8E: 10 transações Firestore concorrentes contra o
+    // Emulator real às vezes passam dos 5000ms padrão do Jest (observado
+    // reproduzindo 3x isolado: 3449ms/3536ms/5005ms) — nunca uma falha de
+    // lógica (a soma sempre ficou exata quando a transação teve tempo de
+    // terminar). Timeout alargado, nunca a asserção.
+    15000
+  );
 });
