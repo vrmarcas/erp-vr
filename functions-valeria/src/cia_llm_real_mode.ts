@@ -52,23 +52,24 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 8T (2026-10-27) — ROLLBACK IMEDIATO após a 2ª tentativa real.
- * A ativação temporária (commit 03c36f3, versão 15) foi revertida para
- * `false` assim que a 1ª mensagem da bateria `piloto_2026-10-27_002` falhou
- * com erro real (500, "functions/internal") — achado: uma TERCEIRA camada
- * de defesa, pré-existente e nunca contabilizada nas Etapas 8A-8S, bloqueou
- * a chamada ANTES de qualquer requisição real à OpenAI
- * (`FIRESTORE_TARGET_UNCONFIRMED`: exige `FIRESTORE_EMULATOR_HOST` OU
- * `GCLOUD_PROJECT=erp-vrmarcas-homolog` — um projeto de homologação
- * DIFERENTE do da Central, `erp-vrmarcas-cia-interna` — ver
- * meta_webhook_local_integration.ts). Confirmado sem custo real incorrido
- * (`costUsdAccumulated:0`) e sem reserva presa (`pendingReservedUsd:0`,
- * liberada via `finally`). A bateria `piloto_2026-10-27_002` foi revogada
- * administrativamente antes deste rollback (1/2 slots consumidos). Nenhum
- * parâmetro de request pode flipar isto — só uma mudança de código
- * revisada, com deploy dedicado, como esta.
+ * ETAPA 8W (2026-10-27) — TERCEIRA TENTATIVA REAL, CONTROLADA.
+ * Após a Etapa 8U corrigir `FIRESTORE_TARGET_UNCONFIRMED` (commit `64bbbcc`)
+ * reaproveitando o MESMO parâmetro explícito já validado na Etapa 8R
+ * (`bypassAllowCallsFlagForCentralPilot`/`centralPilotAuthorizedCall`) e após
+ * a Etapa 8V publicar essa correção com o LLM ainda desativado (versão 17,
+ * buildId a1ad64f0-f5ff-4626-b2fb-d259be2385c0), e após um pré-voo imediato
+ * contra o Firestore Emulator (17/17 testes, suítes etapa8u+etapa8r)
+ * reconfirmar que nem `FLAG_NOT_SET` nem `FIRESTORE_TARGET_UNCONFIRMED`
+ * bloqueiam mais o caminho autorizado da Central, esta etapa ativa `true`
+ * para uma terceira tentativa real com bateria nova, dedicada e exclusiva
+ * (`maxConversations:2`, `maxCostUsdPerBatch:0.25`, expiração de 30min),
+ * distinta das duas anteriores (`piloto_2026-10-27_001`/`_002`, ambas já
+ * revogadas). Nenhum parâmetro de request pode flipar isto — só esta
+ * mudança de código, revisada, com deploy dedicado. Revogação da bateria e
+ * rollback desta constante para `false` (com deploy dedicado) são
+ * obrigatórios ao final da tentativa, com sucesso ou falha.
  */
-export const LLM_REAL_MODE_AUTHORIZED = false as const;
+export const LLM_REAL_MODE_AUTHORIZED = true as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
