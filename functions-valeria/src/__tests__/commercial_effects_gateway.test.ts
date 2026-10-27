@@ -202,27 +202,39 @@ describe("Ambiente indeterminado durante requestQuoteReview — nunca lança par
   });
 
   /**
-   * Achado da Etapa 5AC (auditoria de segurança da exceção adicionada em
-   * commercial_tools_classification.ts na Etapa 5AB): esta camada
-   * (`getQuoteReviewGateway`/`assertEnvironmentForExternalEffect`,
-   * ambas em environment_guard.ts/commercial_effects_gateway.ts) NUNCA
-   * foi tocada por aquela correção — continua resolvendo
-   * "erp-vrmarcas-cia-interna" como "indeterminado" (só
-   * `isHomologInternaAutorizado()`, usado exclusivamente dentro de
-   * `commercial_tools_classification.ts::assertToolAllowedNow`, conhece
-   * esse projeto). Resultado: mesmo com a exceção da Etapa 5AB, nenhuma
-   * ferramenta deste projeto consegue produzir um efeito HTTP externo
-   * real (Meta Graph API, Chatvolt, ou o endpoint de produção
-   * atdSolicitarHumanoValeria) — o pedido real de handoff
-   * (`transferir_para_humano`/`requestQuoteReview`) hoje falha aqui com
-   * `ENVIRONMENT_INDETERMINATE` quando rodado contra o projeto REAL
-   * (nunca contra o Emulador, onde `demo-*` já resolve a
-   * "homologacao" independentemente). Isto é uma lacuna FUNCIONAL
-   * (reportada no relatório da Etapa 5AC), mas também uma confirmação de
-   * segurança: a exceção adicionada nunca alcançou esta camada.
+   * Achado da Etapa 5AC, CORRIGIDO na Etapa 8B (seção 3 do plano da Etapa
+   * 8A, item "commercial_effects_gateway.ts estendido"): esta camada
+   * resolvia "erp-vrmarcas-cia-interna" (projeto REAL da Central, fora do
+   * Emulador) como "indeterminado" e bloqueava TOTALMENTE qualquer efeito
+   * EXTERNAL_EFFECT — mesmo o simulado. `getQuoteReviewGateway()` agora
+   * recai em `isHomologInternaAutorizado()` (mesmo padrão já usado por
+   * `assertToolAllowedNow`) quando `assertEnvironmentForExternalEffect`
+   * lança por ambiente indeterminado — SEMPRE para `SimulatedQuoteReviewGateway`,
+   * NUNCA para `ProductionQuoteReviewGateway` (produção continua exigindo
+   * literalmente `env==="production"`, nunca alcançável por este caminho).
+   * Resultado: o futuro modo "llm_real" (ainda bloqueado, ver
+   * cia_llm_real_mode.ts) poderá produzir um efeito SIMULADO mesmo quando
+   * rodar no projeto real da Central (não só no seu gêmeo `demo-*`), sem
+   * nunca abrir um caminho para produção.
    */
-  test("'erp-vrmarcas-cia-interna' (projeto real, fora do Emulator) continua indeterminado aqui — a exceção da Etapa 5AB nunca alcançou esta camada, nenhum efeito HTTP externo é possível", async () => {
+  test("'erp-vrmarcas-cia-interna' (projeto real, fora do Emulator) agora resolve para SimulatedQuoteReviewGateway — nunca produção, nunca bloqueio total", async () => {
     setProjectId("erp-vrmarcas-cia-interna");
+    const fetchSpy = (global as unknown as { fetch: jest.Mock }).fetch;
+    expect(getQuoteReviewGateway()).toBeInstanceOf(SimulatedQuoteReviewGateway);
+    const result = await requestQuoteReview(INPUT);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.ok).toBe(true);
+    expect(result.simulated).toBe(true);
+    expect(Object.keys(_store).some((k) => k.startsWith("valeria_meta_homolog_simulated_effects/"))).toBe(true);
+  });
+
+  test("'erp-vrmarcas-cia-interna' NUNCA vira ProductionQuoteReviewGateway, mesmo com o ajuste da Etapa 8B — só env==='production' literal alcança produção", () => {
+    setProjectId("erp-vrmarcas-cia-interna");
+    expect(getQuoteReviewGateway()).not.toBeInstanceOf(ProductionQuoteReviewGateway);
+  });
+
+  test("qualquer OUTRO projeto indeterminado (não autorizado) continua bloqueado — o ajuste da Etapa 8B nunca é uma aceitação genérica", async () => {
+    setProjectId("projeto-totalmente-desconhecido");
     const fetchSpy = (global as unknown as { fetch: jest.Mock }).fetch;
     const result = await requestQuoteReview(INPUT);
     expect(fetchSpy).not.toHaveBeenCalled();

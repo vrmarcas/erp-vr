@@ -49,6 +49,7 @@ import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import { requireMasterCaller, acquireLocalIdem, enforceRateLimit, writeLocalAudit } from "./cia_local_auth";
 import { assertSimulacaoCentralAutorizada } from "./environment_guard";
+import { assertLlmRealModeAuthorized } from "./cia_llm_real_mode";
 import { handleMetaWebhookLocalIntegrationPost } from "./meta_webhook_local_integration";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
@@ -185,6 +186,22 @@ async function aplicarHandoffHumanoSimuladoSeNecessario(
 export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall(async (data, context) => {
   const caller = await requireMasterCaller(context);
   assertSimulacaoCentralAutorizada("ciaSimularMensagemValeria");
+
+  // Etapa 8B (seção 3 do pedido) — campo opcional "modo", NUNCA capaz de
+  // ativar o modo experimental "llm_real" por si só: qualquer valor
+  // diferente do padrão "roteirizado" passa por `assertLlmRealModeAuthorized`,
+  // que SEMPRE lança nesta etapa (ver cia_llm_real_mode.ts). Isto é
+  // ADICIONAL à recusa pré-existente de `VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER=openai_real`
+  // abaixo — nenhuma das duas é removida ou enfraquecida pela outra.
+  const modoBruto = typeof data?.modo === "string" ? data.modo.trim() : "roteirizado";
+  const modo: "roteirizado" | "llm_real" = modoBruto === "llm_real" ? "llm_real" : "roteirizado";
+  if (modo === "llm_real") {
+    try {
+      assertLlmRealModeAuthorized("ciaSimularMensagemValeria");
+    } catch (e) {
+      throw new functions.https.HttpsError("failed-precondition", (e as Error).message);
+    }
+  }
 
   const requestId = String(data?.requestId || "").trim();
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");

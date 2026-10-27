@@ -1,8 +1,8 @@
 [
   {
     "nome": "Achado 1 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a1_1793042801611_ofgy99",
-    "sessionId": "sess_7k_ev_a1_1793042801611_ofgy99",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a1_1793063409455_vc6giw",
+    "sessionId": "sess_7k_ev_a1_1793063409455_vc6giw",
     "dialogo": [
       {
         "clienteDisse": "Quero fazer uma placa de acrílico de 80 cm por 50 cm, com 3 mm de espessura.",
@@ -34,8 +34,8 @@
   },
   {
     "nome": "Achado 2 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a2_1793042801684_omciyd",
-    "sessionId": "sess_7k_ev_a2_1793042801684_omciyd",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a2_1793063409533_kosy6y",
+    "sessionId": "sess_7k_ev_a2_1793063409533_kosy6y",
     "dialogo": [
       {
         "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",
@@ -99,8 +99,8 @@
   },
   {
     "nome": "Achado 3 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a3_1793042801828_5qm0gm",
-    "sessionId": "sess_7k_ev_a3_1793042801828_5qm0gm",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a3_1793063409688_oyz9ha",
+    "sessionId": "sess_7k_ev_a3_1793063409688_oyz9ha",
     "dialogo": [
       {
         "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",

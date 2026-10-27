@@ -21,7 +21,7 @@
  * nunca um fallback silencioso para nenhum dos dois lados.
  */
 import * as admin from "firebase-admin";
-import { assertEnvironmentForExternalEffect, PRODUCTION_PROJECT_ID } from "./environment_guard";
+import { assertEnvironmentForExternalEffect, isHomologInternaAutorizado, PRODUCTION_PROJECT_ID } from "./environment_guard";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 
 export interface QuoteReviewGateway {
@@ -113,11 +113,30 @@ export class SimulatedQuoteReviewGateway implements QuoteReviewGateway {
 /**
  * Fábrica — ÚNICO ponto de decisão de qual implementação usar. Nunca
  * aceita um parâmetro de override do chamador (de propósito — não há
- * NENHUM argumento nesta função). Lança se o ambiente não puder ser
- * determinado com certeza (fail-closed).
+ * NENHUM argumento nesta função).
+ *
+ * Etapa 8B (seção 1/6 do plano da Etapa 8A) — achado real: o projeto
+ * dedicado da Central de Inteligência ("erp-vrmarcas-cia-interna", REAL,
+ * não o gêmeo `demo-*` de teste local) é, por desenho,
+ * `resolveRuntimeEnvironment()==="indeterminado"` para o classificador
+ * ANTIGO (environment_guard.ts só conhece produção/erp-vrmarcas-homolog/
+ * demo-*, nunca este projeto, criado bem depois) — sem este ajuste,
+ * `assertEnvironmentForExternalEffect` lançaria ali e NENHUM efeito
+ * externo (nem simulado) seria possível no projeto real da Central, só no
+ * seu gêmeo de teste local via Emulator. Corrigido com o MESMO padrão já
+ * usado por `commercial_tools_classification.ts::assertToolAllowedNow` —
+ * `isHomologInternaAutorizado()` só é verdadeiro para este projeto EXATO
+ * (ou seu gêmeo `demo-` sob o Emulator), nunca uma aceitação genérica de
+ * "qualquer indeterminado". Continua fail-closed para TODO OUTRO projeto
+ * indeterminado (lança, nunca cai para um dos dois gateways).
  */
 export function getQuoteReviewGateway(): QuoteReviewGateway {
-  const env = assertEnvironmentForExternalEffect("requestQuoteReview");
-  if (env === "production") return new ProductionQuoteReviewGateway();
-  return new SimulatedQuoteReviewGateway();
+  try {
+    const env = assertEnvironmentForExternalEffect("requestQuoteReview");
+    if (env === "production") return new ProductionQuoteReviewGateway();
+    return new SimulatedQuoteReviewGateway();
+  } catch (e) {
+    if (isHomologInternaAutorizado()) return new SimulatedQuoteReviewGateway();
+    throw e;
+  }
 }
