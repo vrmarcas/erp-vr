@@ -52,18 +52,22 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 8Z (2026-10-27) — PRIMEIRA AVALIAÇÃO COMERCIAL REAL, COM O VÍNCULO
- * DE SESSÃO DA ETAPA 8X JÁ PUBLICADO (versão 20, commit `19d58f1`).
- * Ativa `true` para UMA única bateria dedicada (cenário "placa de
- * acrílico", até 2 mensagens, `maxCostUsdPerBatch:0.25`, expiração de
- * 30min) — desta vez com o consumo de slot vinculado atomicamente ao UID
- * Master e ao `sessionId` da 1ª mensagem (`boundSessionId`), corrigindo o
- * risco aceito na Etapa 8W. Revogação da bateria e rollback desta
- * constante para `false` (com deploy dedicado) são obrigatórios ao final
- * da tentativa, com sucesso ou falha. Nenhum parâmetro de request pode
- * flipar isto — só esta mudança de código, revisada, com deploy dedicado.
+ * ETAPA 8Z (2026-10-27) — ROLLBACK APÓS SUCESSO DA 1ª AVALIAÇÃO COMERCIAL
+ * REAL. A ativação temporária (commit anterior, versão 21) foi usada pela
+ * bateria `piloto_2026-10-27_004_placa` (cenário "placa de acrílico"),
+ * que completou as 2 mensagens autorizadas COM SUCESSO (modelo confirmado
+ * `gpt-5-mini`, `boundSessionId` corretamente vinculado e preservado
+ * durante toda a bateria — primeira prova em produção do vínculo da
+ * Etapa 8X —, nenhum preço/material/prazo inventado, nenhum efeito
+ * externo). Custo real total incorrido: US$0.0072135 (2 chamadas), muito
+ * abaixo do teto de US$0.25; `pendingReservedUsd:0` ao final. A bateria
+ * foi revogada administrativamente (conversationsUsed:2/2) imediatamente
+ * após a 2ª mensagem, antes deste rollback. Mesmo com sucesso total, esta
+ * etapa reverte a constante para `false` por desenho (nunca permanece
+ * ativada entre tentativas) — nenhum parâmetro de request pode flipar
+ * isto, só uma mudança de código revisada, com deploy dedicado, como esta.
  */
-export const LLM_REAL_MODE_AUTHORIZED = true as const;
+export const LLM_REAL_MODE_AUTHORIZED = false as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
