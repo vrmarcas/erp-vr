@@ -48,3 +48,11 @@ Cada uma destas ações é irreversível ou tem custo/risco próprio — nenhuma
 6. **A primeira chamada paga de fato** — mesmo com os 5 itens acima completos, esta é uma ação separada e ainda mais específica: qual bateria, quantas conversas, qual teto (`maxCostUsdPerBatch`) para ESSA execução.
 
 Nenhum destes 6 itens foi executado pela Etapa 8F — ela só preparou e testou (com provedor simulado) o código que os itens 4-6 ativariam.
+
+## 8. Confirmações reais (Etapa 8H, 2026-10-27) — somente leitura, nenhuma escrita
+
+Via `gcloud ... list/describe/get-iam-policy` (nunca `create`/`add-iam-policy-binding`), confirmado no projeto `erp-vrmarcas-cia-interna`:
+
+- **Secret Manager API ainda NÃO está habilitada** neste projeto (`gcloud secrets list` retornou `SERVICE_DISABLED`). A própria habilitação da API é uma ação que exige autorização explícita do usuário (item 2 da seção 7) — não foi habilitada nesta etapa, nem mesmo quando o `gcloud` perguntou interativamente se deveria habilitar.
+- **Conta de serviço real das 2 Functions `cia_valeria`**: ambas (`ciaSimularMensagemValeria` e `ciaExecutarCasoRegressaoLocal`) rodam sob `erp-vrmarcas-cia-interna@appspot.gserviceaccount.com` (a conta de serviço padrão do App Engine do projeto — nenhuma conta de serviço dedicada foi configurada até hoje). É esta a conta que precisaria do papel `roles/secretmanager.secretAccessor`, escopado SOMENTE ao Secret `VALERIA_CIA_INTERNA_OPENAI_API_KEY` (binding de IAM no próprio recurso do Secret, nunca no projeto inteiro).
+- `updateTime` de ambas as Functions reconfirmado idêntico ao estado pós-Etapa 8G (`2026-10-26T19:38:47.002Z` / `2026-10-26T19:38:52.468Z`) — nenhum deploy ocorreu.
