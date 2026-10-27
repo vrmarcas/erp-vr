@@ -110,21 +110,21 @@ dEtapa8fWiring("Etapa 8F — fiação do modo llm_real (preparada, nunca ativada
         }),
       } as unknown as Response);
 
-      const from = uniq("5511");
+      const from = uniqEtapa8fWiring("5511");
       const phoneNumberId = "phone_etapa8f_shadow";
       try {
         const { __TEST_ONLY_processEventLocally } = require("../meta_webhook_local_integration");
         const { atendimentoIdForMeta } = require("../meta_identity_bridge");
         const result = await __TEST_ONLY_processEventLocally({
           kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId, wabaId: "waba",
-          externalMessageId: uniq("wamid"), from, timestampMs: Date.now(), direction: "inbound",
-          type: "text", text: "Quero uma placa de acrílico, 30x40 cm, 2 unidades.", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+          externalMessageId: uniqEtapa8fWiring("wamid"), from, timestampMs: Date.now(), direction: "inbound",
+          type: "text", text: "Quero uma placa de acrílico, 30x40 cm, 2 unidades.", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniqEtapa8fWiring("dk"), raw: {},
         });
         expect(result.outcome).toBe("sent");
         expect(fetchSpy).toHaveBeenCalled();
         expect(String(fetchSpy.mock.calls[0][0])).toMatch(/api\.openai\.com/);
 
-        const atendimentoId = atendimentoIdForMeta(ORG_ID, phoneNumberId, from);
+        const atendimentoId = atendimentoIdForMeta(ORG_ID_ETAPA8F_WIRING, phoneNumberId, from);
 
         // Ferramentas SOMBRA — estado gravado só na coleção isolada.
         const shadowSnap = await admin.firestore().collection("valeria_meta_brain_shadow_commercial_state").doc(atendimentoId.replace(/[^a-zA-Z0-9_-]/g, "_")).get();
@@ -152,8 +152,8 @@ dEtapa8fWiring("Etapa 8F — fiação do modo llm_real (preparada, nunca ativada
         await expect(
           __TEST_ONLY_processEventLocally({
             kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: "phone_etapa8f_sem_flag", wabaId: "waba",
-            externalMessageId: uniq("wamid"), from: uniq("5511"), timestampMs: Date.now(), direction: "inbound",
-            type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniq("dk"), raw: {},
+            externalMessageId: uniqEtapa8fWiring("wamid"), from: uniqEtapa8fWiring("5511"), timestampMs: Date.now(), direction: "inbound",
+            type: "text", text: "Oi", mediaRef: null, contextMessageId: null, profileName: null, dedupeKey: uniqEtapa8fWiring("dk"), raw: {},
           })
         ).rejects.toThrow(/BLOQUEADO/);
         expect(fetchSpy).not.toHaveBeenCalled();
@@ -179,12 +179,12 @@ dEtapa8fWiring("Etapa 8F — fiação do modo llm_real (preparada, nunca ativada
     }
 
     test("3. modo=llm_real SEM batchId — bloqueado por assertLlmRealModeAuthorized, nunca pelo batchId ausente (ordem correta: autorização primeiro)", async () => {
-      const uid = uniq("uid_master_8f_a");
+      const uid = uniqEtapa8fWiring("uid_master_8f_a");
       await seedUsuario(uid);
       const fetchSpy = jest.spyOn(global, "fetch");
       try {
         await expect(
-          ciaSimularMensagemValeria.run({ requestId: uniq("req"), sessionId: uniq("sess"), texto: "Quero uma placa.", modo: "llm_real" }, callerFor(uid))
+          ciaSimularMensagemValeria.run({ requestId: uniqEtapa8fWiring("req"), sessionId: uniqEtapa8fWiring("sess"), texto: "Quero uma placa.", modo: "llm_real" }, callerFor(uid))
         ).rejects.toMatchObject({ code: "failed-precondition" });
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
@@ -193,13 +193,13 @@ dEtapa8fWiring("Etapa 8F — fiação do modo llm_real (preparada, nunca ativada
     });
 
     test("4. modo=llm_real COM batchId/maxCostUsdPerBatch válidos — AINDA bloqueado (nenhum parâmetro de request contorna LLM_REAL_MODE_AUTHORIZED)", async () => {
-      const uid = uniq("uid_master_8f_b");
+      const uid = uniqEtapa8fWiring("uid_master_8f_b");
       await seedUsuario(uid);
       const fetchSpy = jest.spyOn(global, "fetch");
       try {
         await expect(
           ciaSimularMensagemValeria.run(
-            { requestId: uniq("req"), sessionId: uniq("sess"), texto: "Quero uma placa.", modo: "llm_real", batchId: uniq("batch"), maxCostUsdPerBatch: 0.25 },
+            { requestId: uniqEtapa8fWiring("req"), sessionId: uniqEtapa8fWiring("sess"), texto: "Quero uma placa.", modo: "llm_real", batchId: uniqEtapa8fWiring("batch"), maxCostUsdPerBatch: 0.25 },
             callerFor(uid)
           )
         ).rejects.toMatchObject({ code: "failed-precondition" });
@@ -210,9 +210,9 @@ dEtapa8fWiring("Etapa 8F — fiação do modo llm_real (preparada, nunca ativada
     });
 
     test("5. modo ausente (padrão roteirizado) continua funcionando sem nenhuma mudança — regressão", async () => {
-      const uid = uniq("uid_master_8f_c");
+      const uid = uniqEtapa8fWiring("uid_master_8f_c");
       await seedUsuario(uid);
-      const r = (await ciaSimularMensagemValeria.run({ requestId: uniq("req"), sessionId: uniq("sess"), texto: "Oi" }, callerFor(uid))) as { ok: boolean };
+      const r = (await ciaSimularMensagemValeria.run({ requestId: uniqEtapa8fWiring("req"), sessionId: uniqEtapa8fWiring("sess"), texto: "Oi" }, callerFor(uid))) as { ok: boolean };
       expect(r.ok).toBe(true);
     });
   });

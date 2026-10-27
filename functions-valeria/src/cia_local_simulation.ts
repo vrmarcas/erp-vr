@@ -381,7 +381,14 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
     }
   }
   try {
-    await handleMetaWebhookLocalIntegrationPost(req, res, providerModeOverride, costGuardSessionStateOverride, apiKeyOverride);
+    // Etapa 8R — `centralPilotAuthorizedCall:true` só quando modo==="llm_real",
+    // e só alcançável AQUI depois que `assertLlmRealModeAuthorized`,
+    // `assertPilotAuthorizationValidAndConsumeSlot` e `reserveBatchBudget`
+    // (todas acima, síncronas/await em sequência) já passaram sem lançar —
+    // nunca um valor aceito de `data`/request. Dispensa só a checagem
+    // genérica `VALERIA_ALLOW_REAL_LLM_CALLS` (pensada para CLI manual,
+    // nunca para Cloud Function), nunca nenhuma das camadas acima.
+    await handleMetaWebhookLocalIntegrationPost(req, res, providerModeOverride, costGuardSessionStateOverride, apiKeyOverride, modo === "llm_real");
   } finally {
     // Liquidação SEMPRE em `finally` (nunca só no caminho de sucesso) —
     // custo real = o próprio estado de sessão EXCLUSIVO desta chamada

@@ -102,10 +102,30 @@ export function assertRealCallPreconditions(opts: {
    * seria exatamente o que a Etapa 8I existe para impedir.
    */
   requireApiKeyOverride?: boolean;
+  /**
+   * Etapa 8R (2026-10-27) — ACHADO REAL (primeiro piloto real, Etapa 8Q):
+   * `VALERIA_ALLOW_REAL_LLM_CALLS` foi desenhada na Fase 3.5 só para um
+   * OPERADOR HUMANO rodando um CLI local com `.env.local` — um "tem
+   * certeza?" interativo que não existe (nem faz sentido existir) dentro
+   * de uma Cloud Function. Setá-la como env var da Function abriria a
+   * torneira para QUALQUER invocação, inclusive sem `PilotAuthorization`
+   * — exatamente a exceção genérica que esta etapa foi instruída a nunca
+   * abrir. Em vez disso: só o ÚNICO call site não-CLI
+   * (`meta_webhook_local_integration.ts`, caminho "openai_real_shadow_tools",
+   * exclusivo da Central) pode passar `true` aqui — e só o faz DEPOIS que
+   * TODAS as camadas específicas da Central (ambiente, Master,
+   * `LLM_REAL_MODE_AUTHORIZED`, `PilotAuthorization` consumida,
+   * reserva de orçamento) já passaram, nunca a partir de um campo do
+   * request. Os 3 CLIs de pilotos pagos (`local_shadow_harness.ts`,
+   * `run_real_pilot_cli.ts`, `run_real_shadow_test_cli.ts`) nunca passam
+   * este parâmetro — continuam exigindo `VALERIA_ALLOW_REAL_LLM_CALLS=true`
+   * exatamente como sempre, nenhuma regressão.
+   */
+  bypassAllowCallsFlagForCentralPilot?: boolean;
 }): RealCallPreconditionResult {
   const limits = opts.limits ?? DEFAULT_COST_GUARD_LIMITS;
 
-  if (process.env[ALLOW_REAL_CALLS_ENV_VAR] !== "true") {
+  if (!opts.bypassAllowCallsFlagForCentralPilot && process.env[ALLOW_REAL_CALLS_ENV_VAR] !== "true") {
     return { ok: false, reason: "FLAG_NOT_SET", message: `defina ${ALLOW_REAL_CALLS_ENV_VAR}=true explicitamente para autorizar uma chamada real — nunca o padrão.` };
   }
   const apiKey = opts.requireApiKeyOverride ? opts.apiKeyOverride : (opts.apiKeyOverride || process.env[OPENAI_API_KEY_ENV_VAR]);

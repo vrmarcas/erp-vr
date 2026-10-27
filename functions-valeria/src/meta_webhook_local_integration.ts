@@ -835,7 +835,7 @@ function resolveLlmProviderMode(override?: LocalIntegrationLlmProviderMode): Loc
  * a credencial de produção `VALERIA_META_BRAIN_OPENAI_API_KEY` como
  * sempre — nenhuma regressão.
  */
-function buildLocalIntegrationBrain(providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string): ValeriaLlmBrain {
+function buildLocalIntegrationBrain(providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string, centralPilotAuthorizedCall?: boolean): ValeriaLlmBrain {
   const mode = resolveLlmProviderMode(providerModeOverride);
   let client: LlmToolCallingClient;
   let model: string;
@@ -857,6 +857,15 @@ function buildLocalIntegrationBrain(providerModeOverride?: LocalIntegrationLlmPr
       requireEmulatorOnly: mode === "openai_real",
       apiKeyOverride: mode === "openai_real_shadow_tools" ? apiKeyOverride : undefined,
       requireApiKeyOverride: mode === "openai_real_shadow_tools",
+      // Etapa 8R — só dispensa VALERIA_ALLOW_REAL_LLM_CALLS quando AMBOS:
+      // (a) este é o caminho exclusivo da Central ("openai_real_shadow_tools")
+      // e (b) o chamador (cia_local_simulation.ts) já confirmou, por
+      // PARÂMETRO explícito, que todas as suas próprias camadas (ambiente,
+      // Master, LLM_REAL_MODE_AUTHORIZED, PilotAuthorization, orçamento)
+      // já passaram antes desta chamada acontecer. "openai_real" (CLI de
+      // pilotos pagos) nunca recebe isso — continua exigindo a env var
+      // exatamente como sempre.
+      bypassAllowCallsFlagForCentralPilot: mode === "openai_real_shadow_tools" && centralPilotAuthorizedCall === true,
     });
     if (!precondition.ok) {
       throw new Error(
@@ -921,7 +930,7 @@ export interface LocalWebhookProcessResult {
   outcome: string;
 }
 
-async function processEventLocally(evt: MetaCanonicalEvent, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string): Promise<LocalWebhookProcessResult> {
+async function processEventLocally(evt: MetaCanonicalEvent, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string, centralPilotAuthorizedCall?: boolean): Promise<LocalWebhookProcessResult> {
   if (evt.kind !== "inbound_message") {
     return { eventKind: evt.kind, atendimentoId: null, outcome: "ignored_non_inbound" };
   }
@@ -958,7 +967,7 @@ async function processEventLocally(evt: MetaCanonicalEvent, providerModeOverride
   // `phoneNumberId__from`); adquiri-lo aqui TAMBÉM faria a 2ª aquisição
   // (a de dentro do brain) falhar sempre com `LOCK_NOT_ACQUIRED` —
   // achado real desta fase, corrigido removendo a aquisição duplicada.
-  const brain = buildLocalIntegrationBrain(providerModeOverride, costGuardSessionStateOverride, apiKeyOverride);
+  const brain = buildLocalIntegrationBrain(providerModeOverride, costGuardSessionStateOverride, apiKeyOverride, centralPilotAuthorizedCall);
   const { reply, trace } = await brain.handleInboundEventWithTrace({
     message: {
       kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: inbound.phoneNumberId, wabaId: inbound.wabaId,
@@ -1004,7 +1013,7 @@ async function processEventLocally(evt: MetaCanonicalEvent, providerModeOverride
   return { eventKind: evt.kind, atendimentoId, outcome: "sent" };
 }
 
-export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string): Promise<void> {
+export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState, apiKeyOverride?: string, centralPilotAuthorizedCall?: boolean): Promise<void> {
   assertLocalIntegrationAuthorizedEnvironment("handleMetaWebhookLocalIntegrationPost");
 
   const appSecret = process.env.META_APP_SECRET || process.env.META_LOCAL_INTEGRATION_TEST_SECRET || "";
@@ -1038,7 +1047,7 @@ export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res:
     }
 
     try {
-      const r = await processEventLocally(evt, providerModeOverride, costGuardSessionStateOverride, apiKeyOverride);
+      const r = await processEventLocally(evt, providerModeOverride, costGuardSessionStateOverride, apiKeyOverride, centralPilotAuthorizedCall);
       results.push(r);
     } catch (e) {
       await releaseInboundEventReservation(dedupeKey);
