@@ -157,7 +157,31 @@ export function assertRealCallPreconditions(opts: {
   }
 
   // Nunca aponta para produção — o harness local só persiste no Firestore Emulator OU no projeto de homologação explicitamente confirmado; qualquer outro valor (incl. ausente) é tratado como não confirmado.
-  const target = hasEmulator ? "emulator" : hasHomologReal ? "homolog" : null;
+  //
+  // ETAPA 8U (2026-10-27) — ACHADO REAL (2ª tentativa real, Etapa 8T):
+  // `erp-vrmarcas-homolog` é um projeto de homologação FIXO, único,
+  // desenhado na Fase 3.5/3.5B (muito antes de `erp-vrmarcas-cia-interna`
+  // existir) para um operador humano rodando um CLI local — nunca
+  // soube, e nunca deveria saber, de um SEGUNDO projeto de homologação
+  // criado depois especificamente para a Central. Quando a Central roda
+  // publicada (Cloud Function real), `GCLOUD_PROJECT` é
+  // `erp-vrmarcas-cia-interna` — nem emulador, nem `erp-vrmarcas-homolog`
+  // — e esta checagem bloqueava incondicionalmente, exatamente como
+  // `VALERIA_ALLOW_REAL_LLM_CALLS` bloqueava antes da correção da Etapa
+  // 8R. Mesmo princípio, mesmo parâmetro já validado: `opts.bypassAllowCallsFlagForCentralPilot`
+  // só é `true` quando `cia_local_simulation.ts` já confirmou, por
+  // parâmetro explícito, TODAS as camadas específicas da Central
+  // (ambiente = `erp-vrmarcas-cia-interna` via `assertSimulacaoCentralAutorizada`,
+  // Master, `LLM_REAL_MODE_AUTHORIZED`, `PilotAuthorization` consumida,
+  // reserva de orçamento) — nunca um valor vindo do request, nunca um
+  // projeto arbitrário. Reaproveitar esse MESMO parâmetro (em vez de criar
+  // um novo) garante que o destino "central_cia_interna" só é aceito
+  // exatamente nas mesmas condições já auditadas e testadas na Etapa 8R —
+  // nunca uma exceção genérica nova. Os 3 CLIs (`local_shadow_harness.ts`,
+  // `run_real_pilot_cli.ts`, `run_real_shadow_test_cli.ts`) nunca passam
+  // este parâmetro — continuam exigindo `FIRESTORE_EMULATOR_HOST` (via
+  // `requireEmulatorOnly:true`) exatamente como sempre, nenhuma regressão.
+  const target = hasEmulator ? "emulator" : hasHomologReal ? "homolog" : opts.bypassAllowCallsFlagForCentralPilot ? "central_cia_interna" : null;
   if (!target) {
     return { ok: false, reason: "FIRESTORE_TARGET_UNCONFIRMED", message: "nem FIRESTORE_EMULATOR_HOST nem GCLOUD_PROJECT=erp-vrmarcas-homolog estão configurados — nunca assume um destino de escrita por omissão." };
   }
