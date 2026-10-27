@@ -52,12 +52,23 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * Nunca true nesta etapa — ver cabeçalho do arquivo. Mantido como
- * constante de módulo (não uma env var) de propósito: uma env var poderia
- * ser setada por engano num ambiente de deploy; só uma mudança de código
- * revisada é aceita para autorizar este modo no futuro.
+ * ETAPA 8Q (2026-10-27) — ATIVAÇÃO CONTROLADA E TEMPORÁRIA, autorizada
+ * explicitamente pelo usuário para o primeiro piloto real (1 sessão
+ * sintética, 2 mensagens, `maxConversations:2`, `maxCostUsdPerBatch:0.25`,
+ * expiração de 30 min, revogação administrativa imediata após). Todas as
+ * demais camadas permanecem intactas e obrigatórias: `assertSimulacaoCentralAutorizada`
+ * (ambiente), `PilotAuthorization` (Master-only, bateria, expiração,
+ * controle financeiro transacional), ferramentas exclusivamente em modo
+ * sombra, credencial exclusiva de homologação, limites de tokens/chamadas
+ * do `CostGuardedLlmClient`. Nenhum parâmetro de request pode flipar isto —
+ * só esta mudança de código, revisada e com deploy dedicado. Uma etapa
+ * SEPARADA e já preparada reverte esta constante para `false` (seção 6 da
+ * Etapa 8Q), com novo commit e deploy dedicados, imediatamente após o
+ * piloto. Mantido como constante de módulo (não uma env var) de propósito:
+ * uma env var poderia ser setada por engano num ambiente de deploy; só uma
+ * mudança de código revisada é aceita para autorizar/desautorizar este modo.
  */
-export const LLM_REAL_MODE_AUTHORIZED = false as const;
+export const LLM_REAL_MODE_AUTHORIZED = true as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
