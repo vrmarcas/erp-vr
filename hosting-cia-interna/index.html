@@ -292,6 +292,36 @@
         </p>
         <label>sessionId desta conversa</label>
         <input id="sessionId" readonly />
+
+        <!-- Etapa 8N — seletor de modo. ATENÇÃO (ver comentário no JS abaixo):
+             este seletor é SÓ conveniência de interface — a proteção real
+             contra o modo "llm_real" é inteiramente do backend
+             (LLM_REAL_MODE_AUTHORIZED + PilotAuthorization, ambos em
+             cia_llm_real_mode.ts). Mesmo que alguém habilite o rádio por
+             DevTools, a Function recusa a chamada da mesma forma — nunca
+             confie na visibilidade/estado deste controle como barreira de
+             segurança. -->
+        <fieldset style="border:1px solid var(--border);border-radius:8px;padding:10px;margin:10px 0;">
+          <legend style="font-size:0.85rem;color:var(--muted);">Modo da simulação</legend>
+          <label style="display:block;font-weight:normal;">
+            <input type="radio" name="modoSimulacao" id="modoRoteirizado" value="roteirizado" checked />
+            Roteirizado (padrão — motor determinístico, nunca envolve um provedor de IA externo)
+          </label>
+          <label style="display:block;font-weight:normal;margin-top:4px;">
+            <input type="radio" name="modoSimulacao" id="modoLlmReal" value="llm_real" />
+            GPT-5-mini real — experimental, restrito (⚠️ usa API paga da OpenAI; só funciona com uma autorização de piloto ativa, criada fora desta interface; hoje SEMPRE recusado pelo backend)
+          </label>
+          <div id="blocoLlmReal" style="display:none;margin-top:8px;padding:8px;border-radius:6px;background:#fff8e6;border:1px solid #e6c200;">
+            <p style="font-size:0.8rem;margin:0 0 6px 0;">
+              ⚠️ Modo experimental — cada mensagem enviada neste modo pode gerar custo real na OpenAI.
+              Exige uma autorização de piloto (<code>batchId</code>) já criada por um administrador — nunca criada por esta tela.
+              Se não houver autorização válida (ou o modo ainda não tiver sido liberado no backend), a Function recusa a chamada com um erro claro — essa recusa é o controle de segurança real, não este formulário.
+            </p>
+            <label style="margin:0;">batchId da autorização de piloto</label>
+            <input id="batchIdLlmReal" placeholder="ex.: piloto_2026-10-27_001 (fornecido pelo administrador)" />
+          </div>
+        </fieldset>
+
         <div class="chat-log" id="chatLog"><p class="status-empty">Nenhuma mensagem ainda.</p></div>
         <label>Mensagem da cliente sintética</label>
         <textarea id="textoCliente" rows="2">Oi, queria um orçamento de uma placa de acrílico</textarea>
@@ -939,6 +969,18 @@ el("btnNovaConversa").addEventListener("click", () => {
   el("estadoAtendimento").className = "status-empty";
 });
 
+// Etapa 8N — só alterna a VISIBILIDADE do aviso/campo batchId; nunca decide
+// sozinho se o modo "llm_real" é permitido (quem decide é sempre o
+// backend, em cada chamada). Esconder este bloco não é e nunca foi uma
+// proteção — é só não poluir a tela quando o modo roteirizado (padrão)
+// está selecionado.
+function atualizarVisibilidadeModoLlmReal() {
+  const ligado = el("modoLlmReal").checked;
+  el("blocoLlmReal").style.display = ligado ? "block" : "none";
+}
+el("modoRoteirizado").addEventListener("change", atualizarVisibilidadeModoLlmReal);
+el("modoLlmReal").addEventListener("change", atualizarVisibilidadeModoLlmReal);
+
 el("btnEnviarMensagem").addEventListener("click", async () => {
   const btn = el("btnEnviarMensagem");
   setBusy(btn, true);
@@ -949,7 +991,18 @@ el("btnEnviarMensagem").addEventListener("click", async () => {
   try {
     const requestId = "req_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
     const call = functions.httpsCallable("ciaSimularMensagemValeria");
-    const r = await call({ requestId, texto, sessionId: el("sessionId").value });
+    // Etapa 8N — "modo"/"batchId" só são enviados quando o rádio experimental
+    // está marcado; o backend (nunca este if) é quem de fato decide se a
+    // chamada é aceita (ver fieldset acima e cia_llm_real_mode.ts). Nenhum
+    // Secret, token ou configuração interna trafega por aqui — só os dois
+    // campos que o próprio operador já digitou nesta tela.
+    const usarLlmReal = el("modoLlmReal").checked;
+    const payload = { requestId, texto, sessionId: el("sessionId").value };
+    if (usarLlmReal) {
+      payload.modo = "llm_real";
+      payload.batchId = el("batchIdLlmReal").value.trim();
+    }
+    const r = await call(payload);
     el("outMensagem").textContent = JSON.stringify(r.data, null, 2);
     if (r.data && r.data.respostaValeria && r.data.respostaValeria.text) {
       logMsg("valeria", r.data.respostaValeria.text);
