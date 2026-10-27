@@ -52,24 +52,23 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 8W (2026-10-27) — TERCEIRA TENTATIVA REAL, CONTROLADA.
- * Após a Etapa 8U corrigir `FIRESTORE_TARGET_UNCONFIRMED` (commit `64bbbcc`)
- * reaproveitando o MESMO parâmetro explícito já validado na Etapa 8R
- * (`bypassAllowCallsFlagForCentralPilot`/`centralPilotAuthorizedCall`) e após
- * a Etapa 8V publicar essa correção com o LLM ainda desativado (versão 17,
- * buildId a1ad64f0-f5ff-4626-b2fb-d259be2385c0), e após um pré-voo imediato
- * contra o Firestore Emulator (17/17 testes, suítes etapa8u+etapa8r)
- * reconfirmar que nem `FLAG_NOT_SET` nem `FIRESTORE_TARGET_UNCONFIRMED`
- * bloqueiam mais o caminho autorizado da Central, esta etapa ativa `true`
- * para uma terceira tentativa real com bateria nova, dedicada e exclusiva
- * (`maxConversations:2`, `maxCostUsdPerBatch:0.25`, expiração de 30min),
- * distinta das duas anteriores (`piloto_2026-10-27_001`/`_002`, ambas já
- * revogadas). Nenhum parâmetro de request pode flipar isto — só esta
- * mudança de código, revisada, com deploy dedicado. Revogação da bateria e
- * rollback desta constante para `false` (com deploy dedicado) são
- * obrigatórios ao final da tentativa, com sucesso ou falha.
+ * ETAPA 8W (2026-10-27) — ROLLBACK APÓS SUCESSO DA 3ª TENTATIVA REAL.
+ * A ativação temporária (commit anterior, versão 18) foi usada para a
+ * bateria `piloto_2026-10-27_003` (maxConversations:2, maxCostUsdPerBatch:0.25,
+ * expiração de 30min), que completou as 2 mensagens autorizadas COM SUCESSO
+ * (modelo confirmado `gpt-5-mini`, mesmo `sessionId`, continuidade de
+ * histórico, nenhum preço inventado, nenhum efeito externo —
+ * `entregaReal:false`/`handoffHumanoSimulado.aplicado:false` em ambas as
+ * respostas). Custo real total incorrido: US$0.0081655 (2 chamadas), muito
+ * abaixo do teto de US$0.25; `pendingReservedUsd:0` ao final (reserva
+ * sempre liberada via `finally`). A bateria `piloto_2026-10-27_003` foi
+ * revogada administrativamente (conversationsUsed:2/2) imediatamente após
+ * a 2ª mensagem, antes deste rollback. Mesmo com sucesso total, esta etapa
+ * reverte a constante para `false` por desenho (nunca permanece ativada
+ * entre tentativas) — nenhum parâmetro de request pode flipar isto, só
+ * uma mudança de código revisada, com deploy dedicado, como esta.
  */
-export const LLM_REAL_MODE_AUTHORIZED = true as const;
+export const LLM_REAL_MODE_AUTHORIZED = false as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
