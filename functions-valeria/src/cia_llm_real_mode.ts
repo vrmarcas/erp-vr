@@ -52,21 +52,18 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 8Q (2026-10-27) — ROLLBACK IMEDIATO após o primeiro piloto real.
- * A ativação temporária (commit 7b52ba4, versão 12) foi revertida para
- * `false` assim que a 1ª mensagem do piloto falhou com erro real (500,
- * "functions/internal") — achado: uma camada de defesa adicional e
- * pré-existente, não contabilizada nas Etapas 8A-8P, bloqueou a chamada
- * ANTES de qualquer requisição real à OpenAI (`VALERIA_ALLOW_REAL_LLM_CALLS`
- * nunca setada no ambiente de deploy desta Function — ver
- * meta_webhook_local_integration.ts). Confirmado sem custo real incorrido
- * (`costUsdAccumulated:0` no contador da bateria) e sem reserva presa
- * (`pendingReservedUsd:0`, liberada via `finally`). A bateria
- * `piloto_2026-10-27_001` foi revogada administrativamente antes deste
- * rollback. Nenhum parâmetro de request pode flipar isto — só uma mudança
- * de código revisada, com deploy dedicado, como esta.
+ * ETAPA 8T (2026-10-27) — SEGUNDA TENTATIVA CONTROLADA, após a correção do
+ * `FLAG_NOT_SET` (Etapa 8R, bypass estruturado de `VALERIA_ALLOW_REAL_LLM_CALLS`
+ * exclusivo ao caminho autorizado da Central, nunca um env var, nunca os 3
+ * CLIs). A 1ª tentativa (Etapa 8Q, commit 7b52ba4) falhou antes de qualquer
+ * chamada real à OpenAI por essa checagem genérica — corrigida e publicada
+ * na Etapa 8S (versão 14). Ativação autorizada para 1 sessão sintética, até
+ * 2 mensagens, `maxConversations:2`, `maxCostUsdPerBatch:0.25`, expiração de
+ * 30 min, revogação administrativa imediata após. Todas as demais camadas
+ * permanecem intactas e obrigatórias. Reversão para `false` prevista em
+ * commit dedicado logo após o piloto (seção 6 da Etapa 8T).
  */
-export const LLM_REAL_MODE_AUTHORIZED = false as const;
+export const LLM_REAL_MODE_AUTHORIZED = true as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
