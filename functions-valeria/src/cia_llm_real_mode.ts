@@ -52,17 +52,22 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 9A (2026-10-27) — DOIS CENÁRIOS COMERCIAIS REAIS (caixa
- * personalizada + pedido de desconto), até 4 chamadas no total, 2
- * baterias independentes (`maxCostUsdPerBatch:0.25` cada, expiração de
- * 30min). Continua sob o vínculo atômico de UID+sessionId da Etapa 8X
- * (primeira vez provado em produção na Etapa 8Z). Revogação de AMBAS as
- * baterias e rollback desta constante para `false` (com deploy dedicado)
- * são obrigatórios ao final, com sucesso ou falha. Nenhum parâmetro de
- * request pode flipar isto — só esta mudança de código, revisada, com
- * deploy dedicado.
+ * ETAPA 9A (2026-10-27) — ROLLBACK IMEDIATO após erro no Cenário A (caixa
+ * personalizada). A 3ª mensagem da bateria `piloto_2026-10-27_005_caixa`
+ * ("É para guardar joias.") falhou com `outcome:"no_reply_TRUNCATED_RESPONSE"`
+ * — causa raiz real (confirmada via log): `finish_reason:"length"` do
+ * GPT-5-mini, que esgotou o orçamento de tokens de saída antes de
+ * produzir um texto final utilizável (`meta_brain_llm.ts:458`). Slot
+ * consumido (3/3, decisão de design já documentada — slot não é
+ * devolvido numa falha), mas `pendingReservedUsd:0` (reserva liberada via
+ * `finally`, custo real registrado US$0.01141075 para as 3 chamadas). A
+ * bateria foi revogada administrativamente. O Cenário B (pedido de
+ * desconto) NUNCA chegou a ser autorizado/criado, por instrução explícita
+ * de interromper execuções seguintes diante de qualquer erro. Nenhum
+ * parâmetro de request pode flipar isto — só uma mudança de código
+ * revisada, com deploy dedicado, como esta.
  */
-export const LLM_REAL_MODE_AUTHORIZED = true as const;
+export const LLM_REAL_MODE_AUTHORIZED = false as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
