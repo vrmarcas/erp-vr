@@ -1,0 +1,104 @@
+<!doctype html>
+<!--
+  proposta_modo_llm_real_etapa8f.html — Etapa 8F (2026-10-27).
+
+  Evolução da proposta da Etapa 8C (proposta_modo_llm_real_etapa8c.html,
+  preservada intacta como registro histórico) — PROPOSTA MÍNIMA, apenas
+  local. NUNCA publicada, NUNCA referenciada por nenhum outro arquivo do
+  projeto, NUNCA parte do bundle do Hosting real
+  (hosting-cia-interna/index.html permanece INTOCADO nesta etapa também —
+  "preserve o comportamento existente do simulador").
+
+  Novidades desta etapa (seção 6 do pedido):
+   - exibição de modelo e consumo (campos preparados, zerados/exemplo);
+   - histórico separado por modo (nunca mistura roteirizado com llm_real);
+   - reafirma: não altera nenhuma sessão/conversa existente.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Proposta — seletor de modo + consumo (Etapa 8F)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; color: #222; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .aviso { background: #fff3cd; border: 1px solid #e0b000; border-radius: 6px; padding: 10px 14px; font-size: 0.85rem; margin-top: 8px; }
+  select:disabled, button:disabled { opacity: 0.6; cursor: not-allowed; }
+  code { background: #f2f2f2; padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin-top: 8px; }
+  td, th { border: 1px solid #ddd; padding: 6px 8px; text-align: left; }
+  .tab { display: inline-block; padding: 6px 14px; border: 1px solid #ccc; border-bottom: none; border-radius: 6px 6px 0 0; margin-right: 4px; font-size: 0.85rem; }
+  .tab.ativa { background: #eef; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>Proposta — seletor de modo + consumo (Etapa 8F)</h1>
+  <p>Trecho a inserir no topo do <code>&lt;section class="view" id="view-simulador"&gt;</code> do <code>index.html</code> real — NUNCA implementado/publicado nesta etapa. Evolução da proposta da Etapa 8C (preservada em <code>proposta_modo_llm_real_etapa8c.html</code>).</p>
+
+  <div class="card">
+    <label for="modoSimulador"><strong>Modo do simulador</strong></label><br/>
+    <select id="modoSimulador" style="margin-top:6px;">
+      <option value="roteirizado" selected>Simulador roteirizado (padrão — sem custo, sem IA externa)</option>
+      <option value="llm_real" disabled>IA real — experimental (indisponível: modo não autorizado nesta instalação)</option>
+    </select>
+    <div class="aviso" id="avisoLlmReal" style="display:none;">
+      ⚠️ <strong>Modo experimental com IA real (API PAGA).</strong> Cada mensagem enviada neste modo gera uma chamada PAGA a um provedor externo de IA — nunca disponível sem autorização explícita de uma etapa dedicada e sem a credencial dedicada de homologação configurada (ver <code>scripts/VALERIA_CREDENCIAL_HOMOLOG_PROCEDIMENTO.md</code>).
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>Modelo e consumo desta sessão simulada</strong> — campos preparados (exemplo/zerado; a Function já devolve os dados reais via <code>CostGuardSessionState</code>/<code>BatchCostGuardState</code> — ver <code>cia_llm_real_mode.ts</code>).
+    <table>
+      <tr><th>Campo</th><th>Exemplo</th></tr>
+      <tr><td>Modo ativo</td><td><code>roteirizado</code></td></tr>
+      <tr><td>Modelo (quando llm_real)</td><td><code>gpt-5-mini</code> (exemplo — nunca fixado na UI, sempre o que a Function reportar)</td></tr>
+      <tr><td>Chamadas nesta bateria</td><td>0 / — (preenchido só quando modo=llm_real)</td></tr>
+      <tr><td>Custo acumulado da bateria</td><td>US$ 0,000000 / US$ 0,25 (teto planejado)</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <strong>Histórico — SEPARADO por modo</strong><br/>
+    <div class="tab ativa">Roteirizado</div><div class="tab">IA real (experimental)</div>
+    <p style="font-size:0.8rem;color:#666;margin-top:8px;">Nunca a mesma lista — uma conversa simulada em modo roteirizado e uma conversa (futura) em modo llm_real NUNCA aparecem misturadas na mesma aba, mesmo que usem o mesmo <code>sessionId</code> textual: o identificador real do atendimento já inclui o modo na raiz da simulação (<code>LOCAL_SIM_PHONE_NUMBER_ID</code> fixo + <code>from</code> derivado do <code>sessionId</code> — como o <code>modo</code> SEMPRE decide qual caminho de ferramentas/efeitos é usado por trás, a UI só precisa filtrar a listagem por um campo "modo" gravado junto do resultado, nunca inferir do texto).</p>
+  </div>
+
+  <h2>Comportamento (JS ilustrativo — nunca executado nesta etapa)</h2>
+  <pre style="background:#f7f7f7;padding:12px;border-radius:6px;font-size:0.8rem;overflow:auto;">
+// A opção "llm_real" do &lt;select&gt; é SEMPRE renderizada como disabled no HTML
+// estático (nunca habilitada por JS do lado do cliente) — a Function
+// (ciaSimularMensagemValeria) é a ÚNICA fonte de verdade sobre disponibilidade,
+// via assertLlmRealModeAuthorized (cia_llm_real_mode.ts). Mesmo que alguém
+// remova o atributo "disabled" via DevTools, a chamada seria rejeitada no
+// backend com LlmRealModeNotAuthorizedError — o front-end nunca é a
+// proteção real, só uma conveniência de UX.
+
+document.getElementById("modoSimulador").addEventListener("change", (e) => {
+  const aviso = document.getElementById("avisoLlmReal");
+  aviso.style.display = e.target.value === "llm_real" ? "block" : "none";
+});
+
+// Histórico separado (ilustrativo): a listagem de conversas simuladas já
+// existente no index.html real NUNCA muda sua fonte de dados hoje
+// (nenhuma sessão existente é alterada por esta proposta) — só ganharia
+// um filtro adicional client-side por um campo "modo" que a Function já
+// devolveria junto do resultado de cada execução.
+  </pre>
+
+  <h2>Mudança mínima no envio (ilustrativa)</h2>
+  <pre style="background:#f7f7f7;padding:12px;border-radius:6px;font-size:0.8rem;overflow:auto;">
+// dentro do handler de "Enviar mensagem" (btnEnviarMensagem), hoje:
+//   const r = await ciaSimularMensagemValeria({ requestId, sessionId, texto });
+// passaria a ser:
+//   const modo = document.getElementById("modoSimulador").value; // "roteirizado" (padrão) | "llm_real"
+//   const r = await ciaSimularMensagemValeria({
+//     requestId, sessionId, texto, modo,
+//     // só quando modo === "llm_real" (Etapa 8F, seção 4 — teto agregado):
+//     batchId, maxCostUsdPerBatch: 0.25,
+//   });
+// — nunca ativa nada por si só: o backend decide, sempre fail-closed
+// (LLM_REAL_MODE_AUTHORIZED=false hoje — ver cia_llm_real_mode.ts).
+  </pre>
+
+  <p style="font-size:0.8rem;color:#666;">Nenhuma parte deste arquivo é carregada pelo index.html real nem por nenhum script do projeto — é só uma referência visual para uma implementação futura autorizada. Nenhuma sessão/conversa existente é alterada por esta proposta.</p>
+</body>
+</html>

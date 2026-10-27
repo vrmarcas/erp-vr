@@ -162,6 +162,40 @@ export async function recordBatchCost(batchId: string, costUsd: number): Promise
  */
 export const GOOGLE_CLOUD_BUDGET_ALERT_IS_NOT_A_SPENDING_LIMIT = true as const;
 
+/**
+ * NOTA DE GOVERNANÇA (Etapa 8F, seção 4 do pedido: "documente a diferença
+ * entre limite interno da aplicação e cobrança efetiva do provedor — não
+ * apresente o teto interno como garantia absoluta de faturamento
+ * externo"):
+ *
+ *  - O que ESTE módulo garante (limite INTERNO da aplicação): nenhuma
+ *    chamada nova ao provedor é INICIADA por este código quando o pior
+ *    caso projetado (gasto já registrado + reservas pendentes + pior caso
+ *    desta chamada) ultrapassaria `maxCostUsdPerBatch` — ver
+ *    `reserveBatchBudget` abaixo. Isso é uma trava real e preventiva,
+ *    testada (Etapa 8C), mas só sobre chamadas que PASSAM por este
+ *    código.
+ *  - O que ESTE módulo NUNCA pode garantir (cobrança efetiva do
+ *    provedor): (1) uma chamada iniciada por qualquer OUTRO caminho (ex.:
+ *    outro script, outra credencial, uso manual do painel da OpenAI) nunca
+ *    passa por este contador — o teto é por BATERIA desta Central, nunca
+ *    um teto de conta inteira; (2) o preço efetivamente cobrado pela
+ *    OpenAI pode divergir da tabela usada para o "pior caso" (mudança de
+ *    preço não refletida em `KNOWN_MODEL_PRICING`, cobrança mínima por
+ *    chamada, taxas/impostos locais) — o valor projetado aqui é uma
+ *    ESTIMATIVA de engenharia, nunca o valor exato da fatura; (3) uma
+ *    falha de rede DEPOIS da OpenAI já ter processado a requisição (mas
+ *    antes da resposta chegar a este código) pode gerar cobrança real sem
+ *    que `settleBatchReservation` jamais seja chamado com o custo real
+ *    correspondente — ver "LACUNA RESIDUAL DECLARADA" abaixo.
+ *
+ *  Confirmação de gasto real SEMPRE vem do painel de uso/faturamento do
+ *  provedor (platform.openai.com/usage) — nunca deste contador interno.
+ *  Este módulo é uma trava de ENGENHARIA (impedir a aplicação de iniciar
+ *  gasto descontrolado), não uma garantia FINANCEIRA/contábil.
+ */
+export const INTERNAL_LIMIT_IS_NOT_A_GUARANTEE_OF_ACTUAL_PROVIDER_BILLING = true as const;
+
 // ── Reserva de orçamento por bateria (Etapa 8C, seção 2) ───────────────────
 
 /**

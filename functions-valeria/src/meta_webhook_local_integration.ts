@@ -95,6 +95,7 @@ import { assertRealCallPreconditions, RECOMMENDED_MODEL } from "./local_shadow_h
 import { OpenAiToolCallingClient } from "./llm_provider_openai";
 import { CostGuardedLlmClient, MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 import { detectHumanHandoff } from "./handoff_detector";
+import { executeToolInShadowMode } from "./meta_brain_shadow_tools";
 
 /**
  * Guard HISTÓRICO (Fase 3.7C) — mantido INTACTO, nunca removido, porque
@@ -748,12 +749,25 @@ export function getOpenAiCostGuardSessionStateForReport(): Readonly<CostGuardSes
   return openAiCostGuardSessionState;
 }
 
-function resolveLlmProviderMode(): "scripted" | "openai_real" {
+/**
+ * Etapa 8F (2026-10-27) — terceiro valor, `"openai_real_shadow_tools"`:
+ * MESMO provedor OpenAI real que `"openai_real"` já usa (mesmas
+ * precondições, mesmo modelo, mesmo cost guard), mas com
+ * `executeToolInShadowMode` (meta_brain_shadow_tools.ts) no lugar de
+ * `executeTool` — nenhum efeito comercial real, nunca um orçamento real,
+ * nunca um handoff real, mesmo com uma chamada OpenAI de verdade.
+ * EXCLUSIVO da Central (`cia_local_simulation.ts`, único chamador que o
+ * define) — `run_integrated_pilot_cli.ts` continua usando só "scripted"/
+ * "openai_real" (tools reais), porque os pilotos pagos históricos operam
+ * sobre um atendimento isolado próprio, nunca o namespace da Central.
+ */
+function resolveLlmProviderMode(): "scripted" | "openai_real" | "openai_real_shadow_tools" {
   const raw = process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
   if (!raw || raw === "scripted") return "scripted";
   if (raw === "openai_real") return "openai_real";
+  if (raw === "openai_real_shadow_tools") return "openai_real_shadow_tools";
   throw new Error(
-    `[meta_webhook_local_integration] ${LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR}="${raw}" desconhecido — use "scripted" (padrão, nunca chama a OpenAI) ou "openai_real" (opt-in explícito).`
+    `[meta_webhook_local_integration] ${LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR}="${raw}" desconhecido — use "scripted" (padrão, nunca chama a OpenAI), "openai_real" (opt-in explícito, tools reais) ou "openai_real_shadow_tools" (opt-in explícito, tools SIMULADAS — exclusivo da Central).`
   );
 }
 
@@ -766,10 +780,18 @@ function buildLocalIntegrationBrain(): ValeriaLlmBrain {
     model = "scripted-local-model";
   } else {
     model = process.env.VALERIA_MODEL_OVERRIDE || RECOMMENDED_MODEL;
-    const precondition = assertRealCallPreconditions({ model, requireEmulatorOnly: true });
+    // Etapa 8F — `requireEmulatorOnly:false` para "openai_real_shadow_tools":
+    // a Central roda legitimamente contra o Firestore REAL do projeto
+    // `erp-vrmarcas-cia-interna` (nunca o emulador) quando publicada — a
+    // mesma guarda de projeto (`assertSimulacaoCentralAutorizada`, já
+    // reconfirmada em `handleMetaWebhookLocalIntegrationPost` antes de
+    // chegar aqui) já impede qualquer outro projeto. "openai_real" (uso
+    // exclusivo do CLI de pilotos pagos) continua exigindo o emulador —
+    // comportamento intocado.
+    const precondition = assertRealCallPreconditions({ model, requireEmulatorOnly: mode === "openai_real" });
     if (!precondition.ok) {
       throw new Error(
-        `[meta_webhook_local_integration] opt-in "openai_real" pedido, mas BLOQUEADO antes de qualquer chamada real (${precondition.reason}): ${precondition.message}`
+        `[meta_webhook_local_integration] opt-in "${mode}" pedido, mas BLOQUEADO antes de qualquer chamada real (${precondition.reason}): ${precondition.message}`
       );
     }
     if (!openAiCostGuardSessionState) openAiCostGuardSessionState = newCostGuardSessionState();
@@ -797,11 +819,20 @@ function buildLocalIntegrationBrain(): ValeriaLlmBrain {
     // alterado por esta fase (permanece US$1,00).
     client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), MULTI_TURN_TEST_COST_GUARD_LIMITS, openAiCostGuardSessionState);
   }
+  // Etapa 8F — ÚNICA diferença de ferramentas entre os dois modos reais:
+  // "openai_real" (CLI de pilotos pagos, atendimento isolado próprio) usa
+  // `executeTool` real; "openai_real_shadow_tools" (exclusivo da Central)
+  // usa `executeToolInShadowMode` — nunca um orçamento real, nunca um
+  // handoff real, mesmo com uma chamada OpenAI de verdade. "scripted"
+  // sempre usou `executeTool` real também (nenhuma mudança ali — o cliente
+  // é que é roteirizado, as ferramentas sempre foram reais nesse modo,
+  // comportamento intocado desde a Fase 3.7D).
+  const toolExecutor = mode === "openai_real_shadow_tools" ? executeToolInShadowMode : executeTool;
   return new ValeriaLlmBrain(
     client,
     model,
     DEFAULT_BRAIN_LIMITS,
-    executeTool, // REAL — mesmos deps (REAL_ATUALIZAR_QUALIFICACAO_DEPS) que qualquer chamador de produção usaria
+    toolExecutor,
     loadRealAtendimentoHistoryForBrain,
     authorizeAutomaticSend, // GATE FINAL real (seção 6 do pedido)
     allocateBriefingEventSeq // ordenação real (seção 4/5 do pedido)

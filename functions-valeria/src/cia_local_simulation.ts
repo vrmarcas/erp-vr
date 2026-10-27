@@ -50,7 +50,9 @@ import * as crypto from "crypto";
 import { requireMasterCaller, acquireLocalIdem, enforceRateLimit, writeLocalAudit } from "./cia_local_auth";
 import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { assertLlmRealModeAuthorized } from "./cia_llm_real_mode";
-import { handleMetaWebhookLocalIntegrationPost } from "./meta_webhook_local_integration";
+import { handleMetaWebhookLocalIntegrationPost, LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR, getOpenAiCostGuardSessionStateForReport } from "./meta_webhook_local_integration";
+import { reserveBatchBudget, settleBatchReservation, type BatchReservation } from "./cia_llm_real_mode";
+import { MULTI_TURN_TEST_COST_GUARD_LIMITS } from "./meta_brain_cost_guard";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
 import { detectHumanHandoff } from "./handoff_detector";
@@ -81,6 +83,16 @@ const LOCAL_SIM_PHONE_NUMBER_ID = "cia_simulacao_local_3_7k";
 const MAX_TEXTO_CHARS = 1000;
 const MAX_SIMULACOES_POR_MINUTO = 20;
 const MAX_EXECUCOES_REGRESSAO_POR_MINUTO = 20;
+
+/**
+ * Etapa 8C/8F — teto PADRÃO planejado para a bateria experimental de 5
+ * conversas sintéticas (seção 4 do pedido da Etapa 8F); sempre
+ * overridable por `data.maxCostUsdPerBatch`, nunca um valor fixo demais
+ * para uma bateria futura maior — mas nunca sem teto algum.
+ */
+const DEFAULT_MAX_COST_USD_PER_BATCH = 0.25;
+/** Pior caso de UMA chamada real, reservado antes dela — mesmo teto técnico já usado por `buildLocalIntegrationBrain()` para os modos reais (`MULTI_TURN_TEST_COST_GUARD_LIMITS`), nunca um número novo/arbitrário. */
+const WORST_CASE_COST_USD_PER_TURN = MULTI_TURN_TEST_COST_GUARD_LIMITS.maxCostUsdPerExecution;
 
 /**
  * Assinatura interna — nunca um segredo real da Meta, só o plumbing para
@@ -202,6 +214,18 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
       throw new functions.https.HttpsError("failed-precondition", (e as Error).message);
     }
   }
+  // Etapa 8F (seção 4 do pedido) — teto financeiro agregado por BATERIA,
+  // exigido SÓ para "llm_real" (o modo roteirizado nunca custa nada,
+  // nenhuma mudança de comportamento para ele). `batchId` é obrigatório
+  // (nunca um valor adivinhado/implícito) para que o operador decida
+  // explicitamente qual bateria esta chamada pertence — mesmo contador
+  // durável da Etapa 8B/8C (`valeria_meta_homolog_batch_cost_guard`),
+  // nunca um novo mecanismo.
+  const batchId = typeof data?.batchId === "string" ? data.batchId.trim() : "";
+  const maxCostUsdPerBatch = typeof data?.maxCostUsdPerBatch === "number" && data.maxCostUsdPerBatch > 0 ? data.maxCostUsdPerBatch : DEFAULT_MAX_COST_USD_PER_BATCH;
+  if (modo === "llm_real" && !batchId) {
+    throw new functions.https.HttpsError("invalid-argument", "batchId obrigatório quando modo=\"llm_real\" (teto financeiro agregado por bateria, Etapa 8F).");
+  }
 
   const requestId = String(data?.requestId || "").trim();
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório (idempotência).");
@@ -251,7 +275,53 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   };
 
   const { req, res, result } = buildFakeExpressReqRes(payload);
-  await handleMetaWebhookLocalIntegrationPost(req, res);
+
+  // Etapa 8F (seção 2 do pedido) — "fiação" do modo "llm_real": SÓ
+  // alcançável quando `assertLlmRealModeAuthorized` acima NÃO lançou (hoje
+  // SEMPRE lança — `LLM_REAL_MODE_AUTHORIZED=false`, ver cia_llm_real_mode.ts
+  // — este bloco é código morto nesta etapa, nunca executado, mas
+  // preparado e testável isoladamente para quando uma etapa futura
+  // autorizar). Direciona `buildLocalIntegrationBrain()`
+  // (meta_webhook_local_integration.ts) para "openai_real_shadow_tools" —
+  // OpenAI real + ferramentas SIMULADAS (`executeToolInShadowMode`,
+  // nunca `executeTool`) — reaproveitando TODA a orquestração existente
+  // (`processEventLocally`, identidade/histórico/guards/handoff), nunca um
+  // segundo motor. A troca de `process.env` é restaurada sempre em
+  // `finally` (nunca vaza para a próxima invocação desta instância —
+  // Cloud Functions v1 `onCall` processa uma requisição por vez por
+  // instância, nunca concorrente dentro da mesma instância).
+  const previousLlmProviderEnv = process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
+  let reservation: BatchReservation | null = null;
+  if (modo === "llm_real") {
+    process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR] = "openai_real_shadow_tools";
+    // Reserva PREVENTIVA (Etapa 8C) do pior caso ANTES de qualquer chamada
+    // — nunca depois (ver cia_llm_real_mode.ts). Fail-closed: se a reserva
+    // lançar (teto da bateria já comprometido, ou o Firestore não puder
+    // ser consultado), a chamada ao provedor NUNCA é iniciada.
+    try {
+      reservation = await reserveBatchBudget(batchId, maxCostUsdPerBatch, WORST_CASE_COST_USD_PER_TURN);
+    } catch (e) {
+      throw new functions.https.HttpsError("resource-exhausted", (e as Error).message);
+    }
+  }
+  const costUsdBeforeCall = modo === "llm_real" ? (getOpenAiCostGuardSessionStateForReport()?.costUsd ?? 0) : 0;
+  try {
+    await handleMetaWebhookLocalIntegrationPost(req, res);
+  } finally {
+    if (modo === "llm_real") {
+      if (previousLlmProviderEnv === undefined) delete process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
+      else process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR] = previousLlmProviderEnv;
+    }
+    // Liquidação SEMPRE em `finally` (nunca só no caminho de sucesso) —
+    // custo real = delta do estado de sessão do cost guard (0 se a
+    // chamada falhou antes de qualquer resposta com `usage`), nunca o
+    // pior caso reservado (que seria superestimar o gasto real).
+    if (reservation) {
+      const costUsdAfterCall = getOpenAiCostGuardSessionStateForReport()?.costUsd ?? costUsdBeforeCall;
+      const actualCostUsd = Math.max(0, costUsdAfterCall - costUsdBeforeCall);
+      await settleBatchReservation(reservation, actualCostUsd);
+    }
+  }
   if (result.statusCode !== 200) {
     throw new functions.https.HttpsError("internal", `Falha ao processar simulação (status ${result.statusCode}).`);
   }
