@@ -52,18 +52,23 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 8T (2026-10-27) — SEGUNDA TENTATIVA CONTROLADA, após a correção do
- * `FLAG_NOT_SET` (Etapa 8R, bypass estruturado de `VALERIA_ALLOW_REAL_LLM_CALLS`
- * exclusivo ao caminho autorizado da Central, nunca um env var, nunca os 3
- * CLIs). A 1ª tentativa (Etapa 8Q, commit 7b52ba4) falhou antes de qualquer
- * chamada real à OpenAI por essa checagem genérica — corrigida e publicada
- * na Etapa 8S (versão 14). Ativação autorizada para 1 sessão sintética, até
- * 2 mensagens, `maxConversations:2`, `maxCostUsdPerBatch:0.25`, expiração de
- * 30 min, revogação administrativa imediata após. Todas as demais camadas
- * permanecem intactas e obrigatórias. Reversão para `false` prevista em
- * commit dedicado logo após o piloto (seção 6 da Etapa 8T).
+ * ETAPA 8T (2026-10-27) — ROLLBACK IMEDIATO após a 2ª tentativa real.
+ * A ativação temporária (commit 03c36f3, versão 15) foi revertida para
+ * `false` assim que a 1ª mensagem da bateria `piloto_2026-10-27_002` falhou
+ * com erro real (500, "functions/internal") — achado: uma TERCEIRA camada
+ * de defesa, pré-existente e nunca contabilizada nas Etapas 8A-8S, bloqueou
+ * a chamada ANTES de qualquer requisição real à OpenAI
+ * (`FIRESTORE_TARGET_UNCONFIRMED`: exige `FIRESTORE_EMULATOR_HOST` OU
+ * `GCLOUD_PROJECT=erp-vrmarcas-homolog` — um projeto de homologação
+ * DIFERENTE do da Central, `erp-vrmarcas-cia-interna` — ver
+ * meta_webhook_local_integration.ts). Confirmado sem custo real incorrido
+ * (`costUsdAccumulated:0`) e sem reserva presa (`pendingReservedUsd:0`,
+ * liberada via `finally`). A bateria `piloto_2026-10-27_002` foi revogada
+ * administrativamente antes deste rollback (1/2 slots consumidos). Nenhum
+ * parâmetro de request pode flipar isto — só uma mudança de código
+ * revisada, com deploy dedicado, como esta.
  */
-export const LLM_REAL_MODE_AUTHORIZED = true as const;
+export const LLM_REAL_MODE_AUTHORIZED = false as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
