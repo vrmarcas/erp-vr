@@ -400,6 +400,18 @@ export interface PilotAuthorization {
   expiresAt: number;
   active: boolean;
   revokedAt: number | null;
+  /**
+   * ETAPA 8X (2026-10-27) — vínculo de sessão. `null` até a 1ª chamada
+   * válida consumir um slot; a partir daí, FIXO para o resto da vida da
+   * bateria (nunca "liberado" entre chamadas, nunca reatribuível a outra
+   * conversa). Documentos criados ANTES desta etapa não têm este campo —
+   * tratado como `null` (nunca lido como já vinculado) só para fins de
+   * COMPATIBILIDADE DE LEITURA de registros históricos; isto nunca
+   * reativa uma bateria já revogada/expirada/exaurida, que continuam
+   * bloqueadas pelas checagens já existentes, sempre avaliadas ANTES do
+   * vínculo de sessão.
+   */
+  boundSessionId: string | null;
 }
 
 export class PilotAuthorizationNotFoundError extends Error {
@@ -438,6 +450,39 @@ export class PilotAuthorizationInvalidParamsError extends Error {
 }
 
 /**
+ * ETAPA 8X — a bateria foi criada para outro UID Master. `authorizedByUid`
+ * nunca é alterado por esta checagem; a rejeição é definitiva para este
+ * chamador, nunca uma reatribuição implícita de titularidade.
+ */
+export class PilotAuthorizationCallerMismatchError extends Error {
+  constructor(batchId: string) {
+    super(`BLOQUEADO: autorização de piloto da bateria "${batchId}" pertence a outro UID Master — modo llm_real recusado para este chamador.`);
+    this.name = "PilotAuthorizationCallerMismatchError";
+  }
+}
+
+/**
+ * ETAPA 8X — a bateria já está vinculada a OUTRA conversa (`sessionId`
+ * diferente). Uma vez vinculada pela 1ª chamada válida, o vínculo é fixo
+ * — nenhum `sessionId` diferente pode consumir slots desta bateria, nunca
+ * mesmo após o `sessionId` original "esfriar" ou expirar localmente no
+ * cliente.
+ */
+export class PilotAuthorizationSessionMismatchError extends Error {
+  constructor(batchId: string) {
+    super(`BLOQUEADO: autorização de piloto da bateria "${batchId}" já está vinculada a outra conversa (sessionId diferente) — modo llm_real recusado para esta sessão.`);
+    this.name = "PilotAuthorizationSessionMismatchError";
+  }
+}
+
+export class PilotAuthorizationInvalidSessionIdError extends Error {
+  constructor(reason: string) {
+    super(`BLOQUEADO: sessionId inválido/ausente para consumo de slot de piloto (${reason}) — fail-closed, nunca um vínculo de sessão vazio/implícito.`);
+    this.name = "PilotAuthorizationInvalidSessionIdError";
+  }
+}
+
+/**
  * Cria o registro de autorização de piloto — SÓ chamável pelo backend com um
  * `authorizedByUid` já confirmado Master pelo call site (`requireMasterCaller`,
  * nunca verificado aqui de novo com dados do cliente). Fail-closed em
@@ -470,6 +515,7 @@ export async function createPilotAuthorization(params: {
     expiresAt: now + expiresInMs,
     active: true,
     revokedAt: null,
+    boundSessionId: null,
   };
   await admin.firestore().collection(PILOT_AUTHORIZATION_COL).doc(batchId).set(authorization);
   return authorization;
@@ -494,14 +540,41 @@ export async function revokePilotAuthorization(batchId: string): Promise<void> {
 /**
  * Porta ÚNICA de verificação+consumo — chamada para CADA conversa que
  * tentaria usar o modo llm_real. Nunca lê nada do `data` do cliente além do
- * que o call site já passa como `batchId`/`callerUid` (ambos já resolvidos
- * pelo backend antes desta chamada — `callerUid` vem de `requireMasterCaller`,
- * nunca de um campo livre do request). Transacional: duas conversas
- * concorrentes da MESMA bateria nunca conseguem, juntas, consumir mais que
- * `maxConversations` (prova de corrida nos testes desta etapa) — mesmo
- * padrão transacional já usado por `reserveBatchBudget`.
+ * que o call site já passa como `batchId`/`callerUid`/`sessionId` (todos já
+ * resolvidos pelo backend antes desta chamada — `callerUid` vem de
+ * `requireMasterCaller`, nunca de um campo livre do request; `sessionId`
+ * já passou pela validação de formato do call site, nunca um valor cru).
+ * Transacional: duas conversas concorrentes da MESMA bateria nunca
+ * conseguem, juntas, consumir mais que `maxConversations` (prova de corrida
+ * nos testes desta etapa) — mesmo padrão transacional já usado por
+ * `reserveBatchBudget`.
+ *
+ * ETAPA 8X (2026-10-27) — ACHADO REAL da Etapa 8W: esta porta aceitava
+ * `callerUid` sem jamais compará-lo a nada, e nunca vinculava o consumo de
+ * slot a uma conversa específica — qualquer chamador Master que soubesse o
+ * `batchId` podia consumir qualquer slot restante, de qualquer `sessionId`.
+ * Duas correções, nesta ordem (ambas ANTES de qualquer consumo de slot):
+ *  1. `callerUid` precisa ser EXATAMENTE `authorizedByUid` — a bateria
+ *     pertence a um único UID Master, nunca "qualquer Master".
+ *  2. A 1ª chamada válida desta bateria FIXA `boundSessionId` no próprio
+ *     documento, dentro da MESMA transação que consome o slot — nenhuma
+ *     chamada posterior com `sessionId` diferente consegue consumir outro
+ *     slot (rejeitada ANTES de incrementar `conversationsUsed`, nunca
+ *     "gasta" um slot por engano). Como a checagem e a escrita do vínculo
+ *     ocorrem na mesma transação Firestore, duas primeiras chamadas
+ *     concorrentes com `sessionId` diferentes NUNCA conseguem, as duas,
+ *     vincular a bateria: a 2ª a commitar sempre re-lê o documento já
+ *     vinculado pela 1ª (retry automático do SDK em conflito de escrita) e
+ *     é rejeitada.
+ * Documentos históricos sem `boundSessionId` são lidos como não vinculados
+ * (`?? null`) só para não quebrar a leitura — isto nunca reativa uma
+ * bateria revogada/expirada/exaurida, cujas checagens continuam rodando
+ * ANTES do vínculo de sessão, na mesma ordem de sempre.
  */
-export async function assertPilotAuthorizationValidAndConsumeSlot(batchId: string, callerUid: string): Promise<PilotAuthorization> {
+export async function assertPilotAuthorizationValidAndConsumeSlot(batchId: string, callerUid: string, sessionId: string): Promise<PilotAuthorization> {
+  if (!sessionId || !/^[a-zA-Z0-9_-]{1,80}$/.test(sessionId)) {
+    throw new PilotAuthorizationInvalidSessionIdError("formato inválido ou ausente");
+  }
   const ref = admin.firestore().collection(PILOT_AUTHORIZATION_COL).doc(batchId);
   return admin.firestore().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -510,7 +583,10 @@ export async function assertPilotAuthorizationValidAndConsumeSlot(batchId: strin
     if (!current.active || current.revokedAt !== null) throw new PilotAuthorizationRevokedError(batchId);
     if (Date.now() > current.expiresAt) throw new PilotAuthorizationExpiredError(batchId, current.expiresAt);
     if (current.conversationsUsed >= current.maxConversations) throw new PilotAuthorizationExhaustedError(batchId, current.maxConversations);
-    const next: PilotAuthorization = { ...current, conversationsUsed: current.conversationsUsed + 1 };
+    if (current.authorizedByUid !== callerUid) throw new PilotAuthorizationCallerMismatchError(batchId);
+    const boundSessionId = current.boundSessionId ?? null;
+    if (boundSessionId !== null && boundSessionId !== sessionId) throw new PilotAuthorizationSessionMismatchError(batchId);
+    const next: PilotAuthorization = { ...current, conversationsUsed: current.conversationsUsed + 1, boundSessionId: boundSessionId ?? sessionId };
     tx.set(ref, next);
     return next;
   });

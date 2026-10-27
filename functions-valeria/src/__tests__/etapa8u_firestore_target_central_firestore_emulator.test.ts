@@ -185,9 +185,11 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const from = uniqEtapa8u("5511");
 
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 2, maxCostUsdPerBatch: 0.25, expiresInMs: 120_000 });
+      const sessionId8u = uniqEtapa8u("sess_8u_duas_msgs");
 
-      // Mensagem 1.
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      // Mensagem 1. Etapa 8X — terceiro parâmetro (sessionId) obrigatório;
+      // esta 1ª chamada vincula a bateria a `sessionId8u`.
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessionId8u);
       const reservation1 = await reserveBatchBudget(batchId, 0.25, 0.1);
       const fetchSpy1 = mockOpenAiFetchOnce("Pode me passar a largura e a altura (em cm)?");
       const session1 = newCostGuardSessionState();
@@ -205,7 +207,8 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
 
       // Mensagem 2 — MESMO sessionId (mesmo `from`/phoneNumberId), espera-se que
       // o histórico da mensagem 1 já esteja persistido e seja lido pelo brain real.
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      // Etapa 8X — mesmo sessionId8u da 1ª chamada; já está vinculado.
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessionId8u);
       const reservation2 = await reserveBatchBudget(batchId, 0.25, 0.1);
       const fetchSpy2 = mockOpenAiFetchOnce("Anotado! Você já tem uma arte pronta?");
       const session2 = newCostGuardSessionState();
@@ -237,9 +240,10 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const batchId = uniqEtapa8u("batch_8u_esgotada");
       const uid = uniqEtapa8u("uid_master_8u_esg");
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 2, maxCostUsdPerBatch: 0.25, expiresInMs: 60_000 });
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
-      await expect(assertPilotAuthorizationValidAndConsumeSlot(batchId, uid)).rejects.toThrow(/Exhausted|esgotad/i);
+      const sessEsgot = uniqEtapa8u("sess_8u_esgotada");
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessEsgot);
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessEsgot);
+      await expect(assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessEsgot)).rejects.toThrow(/Exhausted|esgotad/i);
     });
 
     test("8. bateria revogada bloqueia continuação, nunca alcança o provedor", async () => {
@@ -247,9 +251,10 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const batchId = uniqEtapa8u("batch_8u_revogada");
       const uid = uniqEtapa8u("uid_master_8u_rev");
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 2, maxCostUsdPerBatch: 0.25, expiresInMs: 60_000 });
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      const sessRev = uniqEtapa8u("sess_8u_revogada");
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessRev);
       await revokePilotAuthorization(batchId);
-      await expect(assertPilotAuthorizationValidAndConsumeSlot(batchId, uid)).rejects.toThrow(/Revoked|revogad/i);
+      await expect(assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessRev)).rejects.toThrow(/Revoked|revogad/i);
     });
 
     test("9. nenhuma ferramenta externa é executada — fetch nunca alcança host de produção/Meta/Chatvolt mesmo no caminho corrigido", async () => {
@@ -258,7 +263,7 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const batchId = uniqEtapa8u("batch_8u_sombra");
       const uid = uniqEtapa8u("uid_master_8u_sombra");
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 1, maxCostUsdPerBatch: 0.25, expiresInMs: 60_000 });
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, uniqEtapa8u("sess_8u_sombra"));
       await reserveBatchBudget(batchId, 0.25, 0.1);
 
       const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input: unknown) => {
@@ -306,7 +311,7 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const batchId = uniqEtapa8u("batch_8u_falha_provedor");
       const uid = uniqEtapa8u("uid_master_8u_falha");
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 1, maxCostUsdPerBatch: 0.25, expiresInMs: 60_000 });
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, uniqEtapa8u("sess_8u_falha_provedor"));
       const reservation = await reserveBatchBudget(batchId, 0.25, 0.1);
       const session = newCostGuardSessionState();
       const fetchSpy = mockOpenAiFetchFail();
@@ -330,10 +335,16 @@ dEtapa8u("Etapa 8U — FIRESTORE_TARGET_UNCONFIRMED reconhece erp-vrmarcas-cia-i
       const batchId = uniqEtapa8u("batch_8u_concorrencia");
       const uid = uniqEtapa8u("uid_master_8u_conc");
       await createPilotAuthorization({ batchId, authorizedByUid: uid, maxConversations: 2, maxCostUsdPerBatch: 0.25, expiresInMs: 60_000 });
+      // Etapa 8X — MESMA sessão nas 3 tentativas concorrentes (simula 3
+      // mensagens rápidas da mesma conversa): a 3ª é rejeitada por
+      // esgotamento, nunca por divergência de sessão. O teste dedicado de
+      // SESSÕES diferentes concorrentes está em
+      // etapa8x_vinculo_sessao_firestore_emulator.test.ts.
+      const sessConc = uniqEtapa8u("sess_8u_concorrencia");
       const results = await Promise.allSettled([
-        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid),
-        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid),
-        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid),
+        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessConc),
+        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessConc),
+        assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, sessConc),
       ]);
       const fulfilled = results.filter((r) => r.status === "fulfilled").length;
       const rejected = results.filter((r) => r.status === "rejected").length;

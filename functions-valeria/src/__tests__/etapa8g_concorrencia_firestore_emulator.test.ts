@@ -120,6 +120,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
       const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
         batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
         maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+        boundSessionId: "fake_session",
       });
       const reserveSpy = jest.spyOn(ciaLlmRealMode, "reserveBatchBudget").mockImplementation(async (batchId: string, _max: number, reservedUsd: number) => {
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -197,6 +198,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
       const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
         batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
         maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+        boundSessionId: "fake_session",
       });
       const reserveSpy = jest.spyOn(ciaLlmRealMode, "reserveBatchBudget").mockImplementation(async (batchId: string, _max: number, reservedUsd: number) => {
         reservas.push(batchId);
@@ -295,6 +297,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
       const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
         batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
         maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+        boundSessionId: "fake_session",
       });
       const reserveSpy = jest
         .spyOn(ciaLlmRealMode, "reserveBatchBudget")

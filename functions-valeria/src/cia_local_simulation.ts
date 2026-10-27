@@ -236,6 +236,15 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   if (modo === "llm_real" && !batchId) {
     throw new functions.https.HttpsError("invalid-argument", "batchId obrigatório quando modo=\"llm_real\" (teto financeiro agregado por bateria, Etapa 8F).");
   }
+  // `sessionId` é só um handle de correlação (continuar a MESMA conversa
+  // simulada em turnos seguintes) — NUNCA tratado como autoridade de
+  // atendimentoId/organizationId; o servidor sempre deriva os dois.
+  // Etapa 8X (2026-10-27) — resolvido AQUI, ANTES da checagem de
+  // autorização de piloto logo abaixo, porque esta precisa do `sessionId`
+  // já validado para vincular/conferir a bateria à conversa.
+  const sessionIdBruto = typeof data?.sessionId === "string" ? data.sessionId.trim() : "";
+  const sessionId = /^[a-zA-Z0-9_-]{1,80}$/.test(sessionIdBruto) ? sessionIdBruto : crypto.randomUUID();
+
   // Etapa 8K (seção 2 do pedido) — TERCEIRA camada, independente e adicional
   // às duas acima (ambiente + LLM_REAL_MODE_AUTHORIZED): autorização de
   // piloto por bateria, validada e CONSUMIDA (um slot por conversa) no
@@ -246,15 +255,17 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   // exclusivo de usuário Master autenticado" já é garantido pelo próprio
   // guard que abre esta Function, reconfirmado aqui apenas como o UID que
   // consome o slot (nunca revalidado a partir de dados do cliente).
-  // Código hoje INALCANÇÁVEL em produção — `assertLlmRealModeAuthorized`
-  // acima SEMPRE lança primeiro, então nenhuma autorização de piloto chega
-  // a ser consultada ou consumida enquanto LLM_REAL_MODE_AUTHORIZED=false
-  // (mesmo padrão de "fiação preparada, nunca executada" já usado desde a
-  // Etapa 8F/8G/8I) — nenhuma mudança de comportamento no código já
-  // publicado na Etapa 8J.
+  // Etapa 8X (2026-10-27) — agora também passa o `sessionId` já validado
+  // acima: a 1ª chamada válida desta bateria vincula `boundSessionId` a
+  // ele; chamadas posteriores com outro `sessionId` são recusadas sem
+  // consumir slot (ver cia_llm_real_mode.ts). Código hoje INALCANÇÁVEL em
+  // produção — `assertLlmRealModeAuthorized` acima SEMPRE lança primeiro,
+  // então nenhuma autorização de piloto chega a ser consultada ou
+  // consumida enquanto LLM_REAL_MODE_AUTHORIZED=false (mesmo padrão de
+  // "fiação preparada, nunca executada" já usado desde a Etapa 8F/8G/8I).
   if (modo === "llm_real") {
     try {
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, caller.uid);
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, caller.uid, sessionId);
     } catch (e) {
       throw new functions.https.HttpsError("failed-precondition", (e as Error).message);
     }
@@ -267,11 +278,6 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   if (textoBruto.length > MAX_TEXTO_CHARS) {
     throw new functions.https.HttpsError("invalid-argument", `texto excede o limite de ${MAX_TEXTO_CHARS} caracteres.`);
   }
-  // `sessionId` é só um handle de correlação (continuar a MESMA conversa
-  // simulada em turnos seguintes) — NUNCA tratado como autoridade de
-  // atendimentoId/organizationId; o servidor sempre deriva os dois.
-  const sessionIdBruto = typeof data?.sessionId === "string" ? data.sessionId.trim() : "";
-  const sessionId = /^[a-zA-Z0-9_-]{1,80}$/.test(sessionIdBruto) ? sessionIdBruto : crypto.randomUUID();
 
   await enforceRateLimit(caller.uid, "simular_mensagem", MAX_SIMULACOES_POR_MINUTO);
   const novaIdem = await acquireLocalIdem("valeria_cia_sim_idem", requestId);

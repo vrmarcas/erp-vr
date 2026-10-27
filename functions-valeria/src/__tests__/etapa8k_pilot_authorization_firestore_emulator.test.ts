@@ -61,7 +61,7 @@ dEtapa8k("Etapa 8K — autorização de piloto (terceira camada, independente de
     const batchId = uniqEtapa8k("etapa8k_expired");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 5, maxCostUsdPerBatch: 0.25, expiresInMs: 1 });
     await new Promise((r) => setTimeout(r, 30)); // garante que já expirou
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1")).rejects.toThrow(mod.PilotAuthorizationExpiredError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_1")).rejects.toThrow(mod.PilotAuthorizationExpiredError);
   });
 
   test("2. Usuário não Master nunca alcança a autorização de piloto — requireMasterCaller é a PRIMEIRA linha de ciaSimularMensagemValeria (prova estrutural por leitura de código)", () => {
@@ -80,14 +80,14 @@ dEtapa8k("Etapa 8K — autorização de piloto (terceira camada, independente de
 
   test("3. Bateria inexistente — PilotAuthorizationNotFoundError", async () => {
     const batchId = uniqEtapa8k("etapa8k_naoexiste");
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1")).rejects.toThrow(mod.PilotAuthorizationNotFoundError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_3")).rejects.toThrow(mod.PilotAuthorizationNotFoundError);
   });
 
   test("4. Orçamento insuficiente — autorização de piloto válida NUNCA dispensa a reserva preventiva de orçamento (camadas independentes)", async () => {
     const batchId = uniqEtapa8k("etapa8k_orcamento");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 5, maxCostUsdPerBatch: 0.0001, expiresInMs: 60000 });
     // Autorização de piloto passa normalmente...
-    const auth = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1");
+    const auth = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_4");
     expect(auth.conversationsUsed).toBe(1);
     // ...mas a reserva de orçamento (camada já existente desde a Etapa 8C,
     // nunca substituída por esta) ainda bloqueia porque o teto é ínfimo —
@@ -95,11 +95,11 @@ dEtapa8k("Etapa 8K — autorização de piloto (terceira camada, independente de
     await expect(mod.reserveBatchBudget(batchId, 0.0001, 0.05)).rejects.toThrow(mod.BatchBudgetWouldExceedError);
   });
 
-  test("5. Duas execuções concorrentes da MESMA bateria nunca consomem, juntas, mais que maxConversations (prova de corrida real)", async () => {
+  test("5. Dez execuções concorrentes da MESMA bateria/MESMA sessão nunca consomem, juntas, mais que maxConversations (prova de corrida real)", async () => {
     const batchId = uniqEtapa8k("etapa8k_concorrencia");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 3, maxCostUsdPerBatch: 0.25, expiresInMs: 60000 });
     const attempts = await Promise.allSettled(
-      Array.from({ length: 10 }, () => mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1"))
+      Array.from({ length: 10 }, () => mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_5"))
     );
     const sucesso = attempts.filter((a) => a.status === "fulfilled");
     const falha = attempts.filter((a) => a.status === "rejected");
@@ -113,14 +113,14 @@ dEtapa8k("Etapa 8K — autorização de piloto (terceira camada, independente de
   test("6. Falha do provedor simulada — consumo do slot é definitivo (uma tentativa autorizada e executada conta, mesmo que a chamada ao provedor falhe depois) — decisão explícita documentada", async () => {
     const batchId = uniqEtapa8k("etapa8k_falhaprovedor");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 1, maxCostUsdPerBatch: 0.25, expiresInMs: 60000 });
-    const auth = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1");
+    const auth = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_6");
     expect(auth.conversationsUsed).toBe(1);
     // Simula: a chamada ao provedor "falhou" depois (não há settle/release
     // de slot — ao contrário da reserva financeira, que É liquidada em
     // finally, o slot de conversa não é devolvido numa falha, porque
     // representa "uma tentativa já autorizada e de fato iniciada", não um
     // valor monetário reservado preventivamente).
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1")).rejects.toThrow(mod.PilotAuthorizationExhaustedError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_6")).rejects.toThrow(mod.PilotAuthorizationExhaustedError);
   });
 
   test("7. Secret ausente — camada de autorização de piloto é independente da checagem de Secret (ambas bloqueiam, nenhuma supre a outra)", () => {
@@ -175,25 +175,26 @@ dEtapa8k("Etapa 8K — autorização de piloto (terceira camada, independente de
     // Mesmo que algum código futuro repassasse ingenuamente `fakeRequestData`
     // como se fosse a autorização, a função real sempre vai ao Firestore —
     // nunca confia em nada vindo do chamador além do batchId/uid.
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(fakeRequestData.batchId, fakeRequestData.authorizedByUid)).rejects.toThrow(mod.PilotAuthorizationNotFoundError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(fakeRequestData.batchId, fakeRequestData.authorizedByUid, "sess_etapa8k_10")).rejects.toThrow(mod.PilotAuthorizationNotFoundError);
   });
 
   test("Revogação imediata (seção 2: 'possibilidade de desativação imediata') bloqueia a autorização antes mesmo de expirar", async () => {
     const batchId = uniqEtapa8k("etapa8k_revogada");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 5, maxCostUsdPerBatch: 0.25, expiresInMs: 600000 });
     await mod.revokePilotAuthorization(batchId);
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1")).rejects.toThrow(mod.PilotAuthorizationRevokedError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_revogada")).rejects.toThrow(mod.PilotAuthorizationRevokedError);
     // Idempotência: revogar de novo nunca lança.
     await expect(mod.revokePilotAuthorization(batchId)).resolves.not.toThrow();
   });
 
-  test("Caminho feliz: autorização válida, dentro do limite, consome exatamente 1 slot por chamada", async () => {
+  test("Caminho feliz: autorização válida, dentro do limite, consome exatamente 1 slot por chamada, MESMA sessão nas duas mensagens", async () => {
     const batchId = uniqEtapa8k("etapa8k_feliz");
     await mod.createPilotAuthorization({ batchId, authorizedByUid: "uid_master_1", maxConversations: 2, maxCostUsdPerBatch: 0.25, expiresInMs: 600000 });
-    const a1 = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1");
+    const a1 = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_feliz");
     expect(a1.conversationsUsed).toBe(1);
-    const a2 = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1");
+    expect(a1.boundSessionId).toBe("sess_etapa8k_feliz");
+    const a2 = await mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_feliz");
     expect(a2.conversationsUsed).toBe(2);
-    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1")).rejects.toThrow(mod.PilotAuthorizationExhaustedError);
+    await expect(mod.assertPilotAuthorizationValidAndConsumeSlot(batchId, "uid_master_1", "sess_etapa8k_feliz")).rejects.toThrow(mod.PilotAuthorizationExhaustedError);
   });
 });

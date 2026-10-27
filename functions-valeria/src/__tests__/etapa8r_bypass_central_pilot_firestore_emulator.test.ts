@@ -156,7 +156,8 @@ dEtapa8r("Etapa 8R — bypass estruturado de VALERIA_ALLOW_REAL_LLM_CALLS para o
       expect(auth.conversationsUsed).toBe(0);
 
       // 2) Bateria — slot consumido (transacional, mesma função usada por ciaSimularMensagemValeria).
-      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid);
+      // Etapa 8X — terceiro parâmetro (sessionId) agora obrigatório.
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, uid, uniqEtapa8r("sess_8r_prevoo"));
 
       // 3) Reserva preventiva de orçamento ANTES de qualquer chamada.
       const reservation = await reserveBatchBudget(batchId, 0.25, 0.1);
