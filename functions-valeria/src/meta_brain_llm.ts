@@ -131,6 +131,41 @@ export interface BrainLimits {
   maxWallClockMs: number;
   maxTotalTokens: number;
   maxResponseChars: number;
+  /**
+   * ETAPA 9B (2026-10-27) — ACHADO REAL (Etapa 9A): antes desta etapa,
+   * `maxOutputTokens` (o teto enviado ao provedor por CHAMADA) nunca
+   * existia como campo próprio — derivava de `maxResponseChars`
+   * (`Math.max(256, maxResponseChars)`), que é na verdade o teto de
+   * CARACTERES da resposta final enviada ao cliente, não de tokens.
+   * `maxResponseChars:1_000` virava `maxOutputTokens:1000` — insuficiente
+   * para o GPT-5-mini (modelo de RACIOCÍNIO: tokens de raciocínio interno
+   * consomem o MESMO orçamento de `max_completion_tokens` antes de
+   * qualquer texto visível ser gerado), causando `finish_reason:"length"`
+   * com `respostaValeria:null` (reproduzido na Etapa 9A, 3ª mensagem do
+   * cenário "caixa personalizada"). As ferramentas CLI de piloto
+   * (`run_real_shadow_test_cli.ts`/`run_real_pilot_cli.ts`) já tinham
+   * corrigido isto na Fase 3.5F, usando um orçamento de 4.000 tokens —
+   * mas só para si mesmas (`{ ...DEFAULT_BRAIN_LIMITS, maxResponseChars:
+   * outputTokenBudget }`), nunca propagado ao caminho da Central. Esta
+   * etapa separa as duas preocupações: `maxOutputTokens` (tokens, novo
+   * campo, 4.000 — mesmo valor já comprovado seguro na Fase 3.5F) nunca
+   * mais compartilha o mesmo número que `maxResponseChars` (caracteres,
+   * continua 1.000 — nenhuma mudança no comportamento comercial/tom
+   * "WhatsApp de verdade: 1-2 frases" do prompt).
+   *
+   * Compatibilidade financeira comprovada (nunca presumida): preço de
+   * saída do gpt-5-mini = US$2,00/1M tokens. Pior caso por CHAMADA:
+   * 4.000 tokens × US$0,000002 = US$0,008. Pior caso por TURNO (ainda
+   * limitado por `maxTotalTokens:8_000`, tratando TODOS os 8.000 tokens
+   * do turno como saída, cota superior deliberadamente exagerada):
+   * 8.000 × US$0,000002 = US$0,016 — < 16% do teto de reserva preventiva
+   * por chamada (`WORST_CASE_COST_USD_PER_TURN = MULTI_TURN_TEST_COST_
+   * GUARD_LIMITS.maxCostUsdPerExecution = US$0,10`, cia_local_simulation.ts)
+   * e < 7% do teto de bateria (US$0,25). `maxTotalTokens`/`WORST_CASE_
+   * COST_USD_PER_TURN`/teto de bateria permanecem INALTERADOS — nenhum
+   * outro limite foi ampliado.
+   */
+  maxOutputTokens: number;
   /** Máximo de chamadas de ferramenta aceitas numa ÚNICA resposta do modelo — nunca processa uma lista arbitrariamente grande. */
   maxToolCallsPerResponse: number;
   historyLimit: number;
@@ -141,6 +176,7 @@ export const DEFAULT_BRAIN_LIMITS: BrainLimits = {
   maxWallClockMs: 20_000,
   maxTotalTokens: 8_000,
   maxResponseChars: 1_000,
+  maxOutputTokens: 4_000,
   maxToolCallsPerResponse: 3,
   historyLimit: 20,
 };
@@ -397,7 +433,10 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         messages,
         tools: effectToolFiredThisTurn ? [] : this.tools,
         toolChoice: effectToolFiredThisTurn ? "none" : "auto",
-        maxOutputTokens: Math.max(256, this.limits.maxResponseChars),
+        // ETAPA 9B — lê `maxOutputTokens` (tokens, campo próprio), nunca
+        // mais `maxResponseChars` (caracteres) — ver comentário completo
+        // em `BrainLimits.maxOutputTokens`.
+        maxOutputTokens: Math.max(256, this.limits.maxOutputTokens),
       };
 
       const result = await this.client.chat(request);

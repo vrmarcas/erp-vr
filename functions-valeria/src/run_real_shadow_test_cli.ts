@@ -97,8 +97,7 @@ async function main(): Promise<void> {
   // Fase 3.5F — teto de saída configurável para este teste (achado da
   // Fase 3.5D/E: modelos de raciocínio podem esgotar o orçamento de
   // max_completion_tokens só em raciocínio interno; 4000 dá margem real
-  // para texto visível). `maxOutputTokens` deriva de `maxResponseChars`
-  // (meta_brain_llm.ts) — nenhum outro limite é alterado (maxToolIterations/
+  // para texto visível). Nenhum outro limite é alterado (maxToolIterations/
   // maxWallClockMs/maxTotalTokens/maxToolCallsPerResponse/historyLimit
   // continuam os padrões, "não aumente outros limites sem necessidade").
   // `reasoning_effort` NÃO foi enviado nesta rodada: a documentação oficial
@@ -106,8 +105,16 @@ async function main(): Promise<void> {
   // de gpt-5-mini confirma quais valores de esforço ele aceita — decisão
   // consciente de não enviar um parâmetro não confirmado para este modelo
   // específico (ver relatório da Fase 3.5F).
+  //
+  // ETAPA 9B — ACHADO REAL: até esta etapa, `maxOutputTokens` derivava de
+  // `maxResponseChars` (meta_brain_llm.ts), que é o teto de CARACTERES da
+  // resposta final — sobrescrever `maxResponseChars` aqui para subir o
+  // orçamento de TOKENS também inflava, sem necessidade, o teto de
+  // caracteres do texto final (efeito colateral nunca intencional deste
+  // script). `BrainLimits.maxOutputTokens` agora é um campo próprio,
+  // desacoplado — sobrescrito aqui, `maxResponseChars` nunca muda.
   const outputTokenBudget = Number(process.env.VALERIA_MAX_OUTPUT_TOKENS || 4000);
-  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxResponseChars: outputTokenBudget };
+  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxOutputTokens: outputTokenBudget };
   console.log(`[run_real_shadow_test_cli] orçamento de tokens de saída (maxOutputTokens): ${outputTokenBudget} | teto total do turno (maxTotalTokens, inalterado): ${limits.maxTotalTokens}`);
 
   const estadoAntes = await loadCatalogDraftShadow(evt.message.from);

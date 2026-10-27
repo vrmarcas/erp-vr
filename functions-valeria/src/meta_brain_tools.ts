@@ -59,7 +59,7 @@ import {
   type ApplyBriefingPatchOutcome,
 } from "./technical_briefing_store";
 import { aplicarProtecaoDeCamposConfirmados } from "./confirmed_field_guard";
-import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
+import { computeQualificationGaps, resolveMaterialId, materiaisParaResolucao, technicalBriefingFingerprint, parseFlexibleLength, type CategoriaComercial, type TechnicalBriefing } from "./technical_briefing";
 import { loadErpConfig } from "./pricing";
 import type { CategoryQualificationSignals } from "./custom_briefing_patch";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
@@ -792,6 +792,12 @@ export async function executeAtualizarQualificacao(
 
   let technicalNextField: string | null = null;
   let technicalCategoryAtual: CategoriaComercial | null = null;
+  // ETAPA 9B — declarados no escopo EXTERNO (mesmo padrão de
+  // technicalNextField/technicalCategoryAtual acima) porque são
+  // preenchidos dentro de um bloco interno, mas consumidos só mais
+  // adiante, na chamada de computeNextAction já no escopo externo.
+  let materialResolutionAttemptedText: string | null = null;
+  let availableMaterialNamesForQuestion: string[] | null = null;
   let customBriefingReady = false;
   let fieldGuardReport: AtualizarQualificacaoOutput["fieldGuardReport"] = null;
   let productCategoryConflict: AtualizarQualificacaoOutput["productCategoryConflict"] = null;
@@ -995,10 +1001,40 @@ export async function executeAtualizarQualificacao(
     // categoria ANTIGA, ainda não resetada neste ponto do código —, um
     // segundo vazamento de contexto independente do primeiro.
     let materialIdResolvido: string | null = null;
+    // ETAPA 9B (2026-10-27) — ACHADO REAL (Etapa 9A, cenário "caixa
+    // personalizada"): quando `resolveMaterialId` falha (ambíguo ou
+    // material inexistente nesta configuração — nunca aproxima), o
+    // chamador anterior simplesmente seguia para `ASK_MATERIAL` sem
+    // nenhum dado real sobre a falha, e o LLM tratou "MDF de 6 mm" como
+    // se tivesse sido aceito ("Você confirma MDF 6 mm?"), quando na
+    // verdade o backend nunca resolveu nenhum material. Mesmo princípio
+    // já usado para `availableModelNames` (Fase 3.6H.2): captura o texto
+    // que falhou e os nomes REAIS de material desta configuração, para a
+    // próxima pergunta ser honesta/concreta — nunca uma correção só no
+    // prompt, a causa (falta de sinal) é corrigida aqui.
     if (!resetPatchTrocaDeProduto && aplicarDadosTecnicosDestaChamada && input.categoryQualificationSignals?.materialTexto) {
       const cfg = await loadErpConfig();
       const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
-      materialIdResolvido = resolveMaterialId(input.categoryQualificationSignals.materialTexto, materiaisReais, atual.thicknessMm ?? null);
+      // ETAPA 9B — ACHADO REAL adicional (descoberto escrevendo os testes
+      // desta etapa): quando material E espessura chegam na MESMA
+      // mensagem (ex.: "MDF de 6 mm", igual ao incidente real da Etapa
+      // 9A), `atual.thicknessMm` ainda reflete o estado ANTES desta
+      // chamada (a espessura desta própria mensagem só é mesclada no
+      // patch DEPOIS deste bloco) — então o desempate entre variantes
+      // ambíguas (ex.: "MDF 3mm"/"MDF 6mm"/"MDF 9mm") nunca usava o dado
+      // que o cliente acabou de fornecer. Corrigido dando prioridade à
+      // espessura DESTA chamada (mesmo parser, `parseFlexibleLength`, já
+      // usado por `custom_briefing_patch.ts` para o campo real) — nunca
+      // mistura com a ressalva de troca de produto acima (guardada por
+      // `!resetPatchTrocaDeProduto`, que já bloqueia esta resolução
+      // inteira durante uma troca).
+      const espessuraDestaChamadaMm = input.categoryQualificationSignals?.espessura != null ? parseFlexibleLength(input.categoryQualificationSignals.espessura) : null;
+      const espMmParaDesempate = espessuraDestaChamadaMm ?? atual.thicknessMm ?? null;
+      materialIdResolvido = resolveMaterialId(input.categoryQualificationSignals.materialTexto, materiaisReais, espMmParaDesempate);
+      if (materialIdResolvido === null) {
+        materialResolutionAttemptedText = input.categoryQualificationSignals.materialTexto;
+        availableMaterialNamesForQuestion = materiaisReais.length > 0 ? Array.from(new Set(materiaisReais.map((m) => m.nome))).slice(0, 10) : null;
+      }
     }
 
     // Etapa 7E, achado real (descoberto escrevendo os testes 7/8/9 desta
@@ -1289,6 +1325,11 @@ export async function executeAtualizarQualificacao(
     technicalNextField,
     technicalCategory: technicalCategoryAtual,
     availableModelNames,
+    // ETAPA 9B — só relevante quando `technicalNextField === "materialId"`
+    // (ver mapTechnicalFieldToNextAction); `null` nos demais casos, nunca
+    // afeta nenhum outro nextAction.
+    attemptedMaterialText: materialResolutionAttemptedText,
+    availableMaterialNames: availableMaterialNamesForQuestion,
     // FASE 3.6K/3.6L — handoff/rascunho/revisão-por-mudança já acionados
     // (nesta chamada OU numa anterior, via draftAtualizado.promovido) —
     // nunca mais deixa o LLM sem orientação concreta quando não há mais

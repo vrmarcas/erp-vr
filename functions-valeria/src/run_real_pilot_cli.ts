@@ -168,8 +168,12 @@ async function main(): Promise<void> {
   );
   const session = newCostGuardSessionState();
   const client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), costGuardLimits, session);
+  // ETAPA 9B — `maxOutputTokens` é um campo próprio de `BrainLimits`
+  // (desacoplado de `maxResponseChars`, o teto de CARACTERES do texto
+  // final) — ver meta_brain_llm.ts. Sobrescrever `maxResponseChars` aqui
+  // inflaria, sem necessidade, o teto de caracteres da resposta.
   const outputTokenBudget = Number(process.env.VALERIA_MAX_OUTPUT_TOKENS || 4000);
-  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxResponseChars: outputTokenBudget };
+  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxOutputTokens: outputTokenBudget };
 
   const phoneNumberId = "local_harness_phone";
   const from = `pilot_${scenario.id}_${Date.now()}`;

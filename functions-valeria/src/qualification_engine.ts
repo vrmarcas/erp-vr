@@ -204,6 +204,31 @@ export interface NextActionContext {
    */
   availableModelNames?: string[] | null;
   /**
+   * ETAPA 9B (2026-10-27) — achado real (Etapa 9A, cenário "caixa
+   * personalizada"): o cliente informou um material (ex.: "MDF de 6 mm")
+   * que `resolveMaterialId` (technical_briefing.ts) não conseguiu
+   * resolver a NENHUM material real do catálogo (ambíguo, ou
+   * simplesmente inexistente nesta configuração — fail-closed por
+   * desenho, nunca aproxima). Antes desta etapa, `ASK_MATERIAL` sempre
+   * devolvia `questionContext: {}`, então o LLM não tinha nenhum sinal
+   * de que o material citado NÃO foi aceito — mesma classe de problema já
+   * corrigida para `ASK_MODEL` na Fase 3.6H.2 (ver `availableModelNames`
+   * acima), agora aplicada a material: `attemptedMaterialText` expõe o
+   * texto exato que falhou a resolver (nunca null quando a falha é desta
+   * chamada), para o prompt instruir a Valéria a NUNCA tratá-lo como
+   * aceito/confirmado.
+   */
+  attemptedMaterialText?: string | null;
+  /**
+   * ETAPA 9B — mesma ideia de `availableModelNames`: nomes REAIS de
+   * material (até 10, sem filtro de categoria — o catálogo de materiais
+   * não é segmentado por categoria comercial) para a Valéria oferecer
+   * como opção concreta em vez de uma pergunta vaga. `null`/vazio = nenhum
+   * material cadastrado nesta configuração — o prompt instrui pergunta
+   * aberta, nunca inventar nomes.
+   */
+  availableMaterialNames?: string[] | null;
+  /**
    * FASE 3.6L — substitui o antigo `customQuoteReadyForHandoff` booleano
    * (Fase 3.6K) por um estado explícito de 3 valores — ver os 3 novos
    * `NextAction` (`CUSTOM_QUOTE_*`) e seus comentários para a distinção
@@ -226,7 +251,8 @@ export interface NextActionContext {
  */
 export function mapTechnicalFieldToNextAction(
   fieldKey: string,
-  category: CategoriaComercial
+  category: CategoriaComercial,
+  materialContext?: { attemptedMaterialText?: string | null; availableMaterialNames?: string[] | null }
 ): { nextAction: NextAction; questionContext: QuestionContext } {
   switch (fieldKey) {
     case "larguraMm":
@@ -240,7 +266,18 @@ export function mapTechnicalFieldToNextAction(
     case "thicknessMm":
       return { nextAction: "ASK_THICKNESS", questionContext: {} };
     case "materialId":
-      return { nextAction: "ASK_MATERIAL", questionContext: {} };
+      // ETAPA 9B — achado real: sem isto, `questionContext` era sempre
+      // `{}`, mesmo quando o cliente JÁ tinha citado um material que o
+      // backend não conseguiu resolver — o LLM não tinha como saber que
+      // precisava tratar aquele texto como NÃO aceito (ver
+      // NextActionContext.attemptedMaterialText acima).
+      return {
+        nextAction: "ASK_MATERIAL",
+        questionContext: {
+          attemptedMaterialText: materialContext?.attemptedMaterialText ?? null,
+          availableMaterialNames: materialContext?.availableMaterialNames ?? null,
+        },
+      };
     case "temTampa":
       return { nextAction: "ASK_LID", questionContext: {} };
     case "tampaModelo":
@@ -298,7 +335,10 @@ export function computeNextAction(
       // substitui o CONTINUE_CUSTOM_TECHNICAL_BRIEFING genérico por uma
       // pergunta concreta, uma de cada vez, nunca a lista inteira.
       if (context.technicalNextField) {
-        const mapped = mapTechnicalFieldToNextAction(context.technicalNextField, context.technicalCategory ?? "caixa");
+        const mapped = mapTechnicalFieldToNextAction(context.technicalNextField, context.technicalCategory ?? "caixa", {
+          attemptedMaterialText: context.attemptedMaterialText,
+          availableMaterialNames: context.availableMaterialNames,
+        });
         return { nextAction: mapped.nextAction, questionContext: { ...mapped.questionContext, groupName: context.groupName ?? null } };
       }
       // FASE 3.6K/3.6L — nenhum campo técnico pendente E o backend já
