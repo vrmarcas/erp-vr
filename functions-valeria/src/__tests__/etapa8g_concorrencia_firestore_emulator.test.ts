@@ -112,6 +112,15 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
       // FORÇA a janela de corrida a ser observada de forma determinística
       // — nunca uma mudança de comportamento real.
       const authSpy = jest.spyOn(ciaLlmRealMode, "assertLlmRealModeAuthorized").mockImplementation(() => {});
+      // Etapa 8K — nova TERCEIRA camada (autorização de piloto); mesmo
+      // racional de bypass TESTE-ONLY do authSpy acima, nunca uma mudança
+      // de comportamento real: este teste prova concorrência do wiring
+      // llm_real (Etapa 8G), não a autorização de piloto (testada à parte
+      // em etapa8k_pilot_authorization_firestore_emulator.test.ts).
+      const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
+        batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
+        maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+      });
       const reserveSpy = jest.spyOn(ciaLlmRealMode, "reserveBatchBudget").mockImplementation(async (batchId: string, _max: number, reservedUsd: number) => {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         return { reservationId: `${batchId}_fake`, batchId, reservedUsd, createdAt: Date.now() };
@@ -171,6 +180,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
         authSpy.mockRestore();
         reserveSpy.mockRestore();
         settleSpy.mockRestore();
+        pilotAuthSpy.mockRestore();
       }
     });
   });
@@ -179,6 +189,15 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
     test("ambas alcançam o provedor (2 chamadas), cada uma com seu próprio batchId, nenhum rascunho real criado por nenhuma", async () => {
       const reservas: string[] = [];
       const authSpy = jest.spyOn(ciaLlmRealMode, "assertLlmRealModeAuthorized").mockImplementation(() => {});
+      // Etapa 8K — nova TERCEIRA camada (autorização de piloto); mesmo
+      // racional de bypass TESTE-ONLY do authSpy acima, nunca uma mudança
+      // de comportamento real: este teste prova concorrência do wiring
+      // llm_real (Etapa 8G), não a autorização de piloto (testada à parte
+      // em etapa8k_pilot_authorization_firestore_emulator.test.ts).
+      const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
+        batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
+        maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+      });
       const reserveSpy = jest.spyOn(ciaLlmRealMode, "reserveBatchBudget").mockImplementation(async (batchId: string, _max: number, reservedUsd: number) => {
         reservas.push(batchId);
         await new Promise((resolve) => setTimeout(resolve, 200));
@@ -228,6 +247,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
         authSpy.mockRestore();
         reserveSpy.mockRestore();
         settleSpy.mockRestore();
+        pilotAuthSpy.mockRestore();
       }
     });
   });
@@ -267,6 +287,15 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
     test("a chamada que falha (provedor rejeita) nunca afeta o sucesso nem a contabilidade da chamada válida concorrente", async () => {
       const settled: Array<{ batchId: string; actualCostUsd: number }> = [];
       const authSpy = jest.spyOn(ciaLlmRealMode, "assertLlmRealModeAuthorized").mockImplementation(() => {});
+      // Etapa 8K — nova TERCEIRA camada (autorização de piloto); mesmo
+      // racional de bypass TESTE-ONLY do authSpy acima, nunca uma mudança
+      // de comportamento real: este teste prova concorrência do wiring
+      // llm_real (Etapa 8G), não a autorização de piloto (testada à parte
+      // em etapa8k_pilot_authorization_firestore_emulator.test.ts).
+      const pilotAuthSpy = jest.spyOn(ciaLlmRealMode, "assertPilotAuthorizationValidAndConsumeSlot").mockResolvedValue({
+        batchId: "fake", authorizedByUid: "fake", maxConversations: 999, conversationsUsed: 1,
+        maxCostUsdPerBatch: 999, createdAt: 0, expiresAt: Date.now() + 999999, active: true, revokedAt: null,
+      });
       const reserveSpy = jest
         .spyOn(ciaLlmRealMode, "reserveBatchBudget")
         .mockImplementation(async (batchId: string, _max: number, reservedUsd: number) => ({ reservationId: `${batchId}_fake`, batchId, reservedUsd, createdAt: Date.now() }));
@@ -341,6 +370,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
         authSpy.mockRestore();
         reserveSpy.mockRestore();
         settleSpy.mockRestore();
+        pilotAuthSpy.mockRestore();
       }
     });
   });

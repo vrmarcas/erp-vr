@@ -1,0 +1,100 @@
+<!doctype html>
+<!--
+  proposta_modo_llm_real_etapa8k.html — Etapa 8K (2026-10-27).
+
+  Evolução da proposta da Etapa 8F (proposta_modo_llm_real_etapa8f.html,
+  preservada intacta como registro histórico) — PROPOSTA MÍNIMA, apenas
+  local. NUNCA publicada, NUNCA referenciada por nenhum outro arquivo do
+  projeto, NUNCA parte do bundle do Hosting real
+  (hosting-cia-interna/index.html permanece INTOCADO nesta etapa também).
+
+  Novidade desta etapa (seção 5 do pedido): a opção "IA real — experimental"
+  só fica DISPONÍVEL quando o BACKEND autorizar a bateria (PilotAuthorization,
+  cia_llm_real_mode.ts) — não é mais só "sempre desabilitada", é condicional
+  a uma autorização real registrada no Firestore (mesmo que hoje nenhuma
+  exista e LLM_REAL_MODE_AUTHORIZED continue false). Mostra identificador da
+  bateria, consumo acumulado estimado, resultado da execução e falhas de
+  autorização/orçamento/credencial — NUNCA nenhuma chave ou dado sensível.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Proposta — ativação controlada do piloto (Etapa 8K)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 780px; margin: 40px auto; color: #222; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .aviso { background: #fff3cd; border: 1px solid #e0b000; border-radius: 6px; padding: 10px 14px; font-size: 0.85rem; margin-top: 8px; }
+  .erro { background: #fde2e2; border: 1px solid #c62828; border-radius: 6px; padding: 10px 14px; font-size: 0.85rem; margin-top: 8px; }
+  select:disabled, button:disabled { opacity: 0.6; cursor: not-allowed; }
+  code { background: #f2f2f2; padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin-top: 8px; }
+  td, th { border: 1px solid #ddd; padding: 6px 8px; text-align: left; }
+</style>
+</head>
+<body>
+  <h1>Proposta — ativação controlada do piloto (Etapa 8K)</h1>
+  <p>Trecho a inserir no topo do <code>&lt;section class="view" id="view-simulador"&gt;</code> do <code>index.html</code> real — NUNCA implementado/publicado nesta etapa. Evolução da proposta da Etapa 8F (preservada em <code>proposta_modo_llm_real_etapa8f.html</code>).</p>
+
+  <div class="card">
+    <label for="modoSimulador"><strong>Modo do simulador</strong></label><br/>
+    <select id="modoSimulador" style="margin-top:6px;">
+      <option value="roteirizado" selected>Simulador roteirizado (padrão — sem custo, sem IA externa)</option>
+      <option value="llm_real" disabled>IA real — experimental (indisponível: nenhuma autorização de piloto ativa para este usuário)</option>
+    </select>
+    <div class="aviso" id="avisoLlmReal" style="display:none;">
+      ⚠️ <strong>Modo experimental com IA real (API PAGA, modelo <code>gpt-5-mini</code>).</strong> Só habilitado quando existir uma <code>PilotAuthorization</code> válida, não expirada e não revogada para a bateria escolhida (ver <code>cia_llm_real_mode.ts::assertPilotAuthorizationValidAndConsumeSlot</code>) — a opção do &lt;select&gt; continua <code>disabled</code> no HTML estático até o backend confirmar isso; o front-end nunca decide sozinho.
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>Bateria experimental (quando houver autorização)</strong>
+    <table>
+      <tr><th>Campo</th><th>Exemplo</th></tr>
+      <tr><td>Identificador da bateria (<code>batchId</code>)</td><td><code>piloto_2026_10_27_01</code> (opaco — nunca decide nada sozinho, só correlação)</td></tr>
+      <tr><td>Conversas autorizadas / usadas</td><td>5 / 1</td></tr>
+      <tr><td>Expira em</td><td>2026-10-27T18:00:00Z</td></tr>
+      <tr><td>Status</td><td><code>ativa</code> | <code>expirada</code> | <code>revogada</code> | <code>esgotada</code></td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <strong>Modelo e consumo desta execução</strong>
+    <table>
+      <tr><th>Campo</th><th>Exemplo</th></tr>
+      <tr><td>Modo ativo</td><td><code>roteirizado</code></td></tr>
+      <tr><td>Modelo (quando llm_real)</td><td><code>gpt-5-mini</code> (nunca fixado na UI, sempre o que a Function reportar)</td></tr>
+      <tr><td>Custo acumulado da bateria</td><td>US$ 0,000000 / US$ 0,25 (teto planejado)</td></tr>
+      <tr><td>Resultado da execução</td><td>texto da resposta simulada, ou a mensagem de erro abaixo</td></tr>
+    </table>
+    <div class="erro" id="erroAutorizacao" style="display:none;">
+      Exemplo de falha exibida (nunca uma chave/segredo): <code>BLOQUEADO: autorização de piloto da bateria "..." expirou em ...</code> ou <code>BLOQUEADO (preventivo): bateria "..." ... ultrapassaria o teto ...</code> ou <code>Secret VALERIA_CIA_INTERNA_OPENAI_API_KEY ausente/vazio em runtime ...</code> — sempre a mensagem já estruturada da Function, nunca um stack trace bruto nem nenhum valor de credencial.
+    </div>
+  </div>
+
+  <h2>Comportamento (JS ilustrativo — nunca executado nesta etapa)</h2>
+  <pre style="background:#f7f7f7;padding:12px;border-radius:6px;font-size:0.8rem;overflow:auto;">
+// A opção "llm_real" do &lt;select&gt; continua SEMPRE renderizada como disabled
+// no HTML estático. Uma implementação futura poderia consultar (via uma nova
+// Function de leitura, fora do escopo desta etapa) se existe uma
+// PilotAuthorization ativa para o usuário Master logado e, só então, habilitar
+// a opção via JS — mas a Function de simulação (ciaSimularMensagemValeria)
+// continua sendo a ÚNICA fonte de verdade: mesmo que alguém remova o
+// "disabled" via DevTools, o backend rejeita com
+// PilotAuthorizationNotFoundError/Expired/Revoked/Exhausted, OU com
+// LlmRealModeNotAuthorizedError (LLM_REAL_MODE_AUTHORIZED=false hoje) —
+// a UI nunca é a proteção real, só uma conveniência de UX.
+
+document.getElementById("modoSimulador").addEventListener("change", (e) => {
+  const aviso = document.getElementById("avisoLlmReal");
+  aviso.style.display = e.target.value === "llm_real" ? "block" : "none";
+});
+
+// Nenhuma chave, Secret ou credencial é lida, armazenada ou exibida em
+// nenhum momento por este arquivo — os únicos dados mostrados vêm de campos
+// já públicos por natureza (contadores, timestamps, mensagens de erro
+// estruturadas da própria Function).
+  </pre>
+
+  <p style="font-size:0.8rem;color:#666;">Nenhuma parte deste arquivo é carregada pelo index.html real nem por nenhum script do projeto — é só uma referência visual para uma implementação futura autorizada. Nenhuma sessão/conversa existente é alterada por esta proposta. Nenhuma chave ou dado sensível aparece em nenhum lugar deste arquivo.</p>
+</body>
+</html>

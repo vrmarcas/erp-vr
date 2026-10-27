@@ -355,3 +355,152 @@ export async function releaseStaleReservation(batchId: string, reservedUsdToRele
     return next;
   });
 }
+
+// ── Autorização de piloto (Etapa 8K, seção 2) ───────────────────────────────
+
+/**
+ * ACHADO/DECISÃO EXPLÍCITA (Etapa 8K): o usuário rejeitou explicitamente uma
+ * simples troca de `LLM_REAL_MODE_AUTHORIZED` por `true` sem controles
+ * adicionais. Esta seção adiciona uma TERCEIRA camada, independente e
+ * ADICIONAL às duas já existentes (`assertSimulacaoCentralAutorizada` —
+ * ambiente — e `assertLlmRealModeAuthorized` — constante de código) — nunca
+ * uma substituição de nenhuma delas. Mesmo com uma `PilotAuthorization`
+ * válida, se `LLM_REAL_MODE_AUTHORIZED` continuar `false` (como está agora),
+ * o modo `llm_real` continua bloqueado — as três camadas precisam estar
+ * simultaneamente satisfeitas.
+ *
+ * O registro de autorização é criado só por um Master autenticado
+ * (`requireMasterCaller`, reaproveitado no call site), nunca aceito como
+ * "já válido" vindo do request — `assertPilotAuthorizationValidAndConsumeSlot`
+ * NUNCA lê nenhum campo do `data` do chamador além de `batchId` (um handle
+ * opaco de correlação, igual ao já usado pelo contador de custo desde a
+ * Etapa 8B/8C) — toda autoridade vem exclusivamente do documento Firestore
+ * já existente, nunca de nada que o cliente afirme sobre si mesmo.
+ */
+const PILOT_AUTHORIZATION_COL = "valeria_meta_homolog_pilot_authorization";
+
+export interface PilotAuthorization {
+  batchId: string;
+  authorizedByUid: string;
+  maxConversations: number;
+  conversationsUsed: number;
+  maxCostUsdPerBatch: number;
+  createdAt: number;
+  expiresAt: number;
+  active: boolean;
+  revokedAt: number | null;
+}
+
+export class PilotAuthorizationNotFoundError extends Error {
+  constructor(batchId: string) {
+    super(`BLOQUEADO: nenhuma autorização de piloto encontrada para a bateria "${batchId}" — modo llm_real recusado (fail-closed; nenhum parâmetro de request pode suprir uma autorização ausente).`);
+    this.name = "PilotAuthorizationNotFoundError";
+  }
+}
+
+export class PilotAuthorizationExpiredError extends Error {
+  constructor(batchId: string, expiresAt: number) {
+    super(`BLOQUEADO: autorização de piloto da bateria "${batchId}" expirou em ${new Date(expiresAt).toISOString()} — modo llm_real recusado.`);
+    this.name = "PilotAuthorizationExpiredError";
+  }
+}
+
+export class PilotAuthorizationRevokedError extends Error {
+  constructor(batchId: string) {
+    super(`BLOQUEADO: autorização de piloto da bateria "${batchId}" foi revogada (desativação imediata) — modo llm_real recusado.`);
+    this.name = "PilotAuthorizationRevokedError";
+  }
+}
+
+export class PilotAuthorizationExhaustedError extends Error {
+  constructor(batchId: string, maxConversations: number) {
+    super(`BLOQUEADO: autorização de piloto da bateria "${batchId}" já usou as ${maxConversations} conversas autorizadas — modo llm_real recusado para novas conversas nesta bateria.`);
+    this.name = "PilotAuthorizationExhaustedError";
+  }
+}
+
+export class PilotAuthorizationInvalidParamsError extends Error {
+  constructor(reason: string) {
+    super(`BLOQUEADO: parâmetros de autorização de piloto inválidos/incompletos (${reason}) — fail-closed, nenhuma autorização parcial é aceita.`);
+    this.name = "PilotAuthorizationInvalidParamsError";
+  }
+}
+
+/**
+ * Cria o registro de autorização de piloto — SÓ chamável pelo backend com um
+ * `authorizedByUid` já confirmado Master pelo call site (`requireMasterCaller`,
+ * nunca verificado aqui de novo com dados do cliente). Fail-closed em
+ * QUALQUER parâmetro ausente/inválido (seção 2: "bloqueio por padrão quando
+ * qualquer configuração estiver ausente") — nunca cria uma autorização
+ * "parcial" com um valor-padrão improvisado.
+ */
+export async function createPilotAuthorization(params: {
+  batchId: string;
+  authorizedByUid: string;
+  maxConversations: number;
+  maxCostUsdPerBatch: number;
+  expiresInMs: number;
+}): Promise<PilotAuthorization> {
+  const { batchId, authorizedByUid, maxConversations, maxCostUsdPerBatch, expiresInMs } = params;
+  if (!batchId) throw new PilotAuthorizationInvalidParamsError("batchId ausente");
+  if (!authorizedByUid) throw new PilotAuthorizationInvalidParamsError("authorizedByUid ausente");
+  if (!Number.isFinite(maxConversations) || maxConversations <= 0) throw new PilotAuthorizationInvalidParamsError("maxConversations deve ser > 0");
+  if (!Number.isFinite(maxCostUsdPerBatch) || maxCostUsdPerBatch <= 0) throw new PilotAuthorizationInvalidParamsError("maxCostUsdPerBatch deve ser > 0");
+  if (!Number.isFinite(expiresInMs) || expiresInMs <= 0) throw new PilotAuthorizationInvalidParamsError("expiresInMs deve ser > 0 (autorização permanente nunca é aceita)");
+
+  const now = Date.now();
+  const authorization: PilotAuthorization = {
+    batchId,
+    authorizedByUid,
+    maxConversations,
+    conversationsUsed: 0,
+    maxCostUsdPerBatch,
+    createdAt: now,
+    expiresAt: now + expiresInMs,
+    active: true,
+    revokedAt: null,
+  };
+  await admin.firestore().collection(PILOT_AUTHORIZATION_COL).doc(batchId).set(authorization);
+  return authorization;
+}
+
+/**
+ * Desativação imediata (seção 2: "possibilidade de desativação imediata") —
+ * nunca espera a expiração natural. Idempotente: revogar duas vezes nunca
+ * lança, nunca "reativa" por engano.
+ */
+export async function revokePilotAuthorization(batchId: string): Promise<void> {
+  const ref = admin.firestore().collection(PILOT_AUTHORIZATION_COL).doc(batchId);
+  await admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const current = snap.data() as PilotAuthorization;
+    if (!current.active) return;
+    tx.set(ref, { ...current, active: false, revokedAt: Date.now() });
+  });
+}
+
+/**
+ * Porta ÚNICA de verificação+consumo — chamada para CADA conversa que
+ * tentaria usar o modo llm_real. Nunca lê nada do `data` do cliente além do
+ * que o call site já passa como `batchId`/`callerUid` (ambos já resolvidos
+ * pelo backend antes desta chamada — `callerUid` vem de `requireMasterCaller`,
+ * nunca de um campo livre do request). Transacional: duas conversas
+ * concorrentes da MESMA bateria nunca conseguem, juntas, consumir mais que
+ * `maxConversations` (prova de corrida nos testes desta etapa) — mesmo
+ * padrão transacional já usado por `reserveBatchBudget`.
+ */
+export async function assertPilotAuthorizationValidAndConsumeSlot(batchId: string, callerUid: string): Promise<PilotAuthorization> {
+  const ref = admin.firestore().collection(PILOT_AUTHORIZATION_COL).doc(batchId);
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new PilotAuthorizationNotFoundError(batchId);
+    const current = snap.data() as PilotAuthorization;
+    if (!current.active || current.revokedAt !== null) throw new PilotAuthorizationRevokedError(batchId);
+    if (Date.now() > current.expiresAt) throw new PilotAuthorizationExpiredError(batchId, current.expiresAt);
+    if (current.conversationsUsed >= current.maxConversations) throw new PilotAuthorizationExhaustedError(batchId, current.maxConversations);
+    const next: PilotAuthorization = { ...current, conversationsUsed: current.conversationsUsed + 1 };
+    tx.set(ref, next);
+    return next;
+  });
+}

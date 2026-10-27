@@ -53,6 +53,7 @@ import { assertLlmRealModeAuthorized } from "./cia_llm_real_mode";
 import { handleMetaWebhookLocalIntegrationPost, type LocalIntegrationLlmProviderMode } from "./meta_webhook_local_integration";
 import { reserveBatchBudget, settleBatchReservation, type BatchReservation } from "./cia_llm_real_mode";
 import { CIA_INTERNA_OPENAI_API_KEY_SECRET } from "./cia_llm_real_mode";
+import { assertPilotAuthorizationValidAndConsumeSlot } from "./cia_llm_real_mode";
 import { MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
@@ -234,6 +235,29 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   const maxCostUsdPerBatch = typeof data?.maxCostUsdPerBatch === "number" && data.maxCostUsdPerBatch > 0 ? data.maxCostUsdPerBatch : DEFAULT_MAX_COST_USD_PER_BATCH;
   if (modo === "llm_real" && !batchId) {
     throw new functions.https.HttpsError("invalid-argument", "batchId obrigatório quando modo=\"llm_real\" (teto financeiro agregado por bateria, Etapa 8F).");
+  }
+  // Etapa 8K (seção 2 do pedido) — TERCEIRA camada, independente e adicional
+  // às duas acima (ambiente + LLM_REAL_MODE_AUTHORIZED): autorização de
+  // piloto por bateria, validada e CONSUMIDA (um slot por conversa) no
+  // backend, nunca aceita de nenhum campo do request além do `batchId`
+  // (handle opaco já resolvido acima — nunca uma afirmação do cliente de
+  // que "esta conversa está autorizada"). `caller.uid` já vem de
+  // `requireMasterCaller`, nunca de um campo livre do request — "acesso
+  // exclusivo de usuário Master autenticado" já é garantido pelo próprio
+  // guard que abre esta Function, reconfirmado aqui apenas como o UID que
+  // consome o slot (nunca revalidado a partir de dados do cliente).
+  // Código hoje INALCANÇÁVEL em produção — `assertLlmRealModeAuthorized`
+  // acima SEMPRE lança primeiro, então nenhuma autorização de piloto chega
+  // a ser consultada ou consumida enquanto LLM_REAL_MODE_AUTHORIZED=false
+  // (mesmo padrão de "fiação preparada, nunca executada" já usado desde a
+  // Etapa 8F/8G/8I) — nenhuma mudança de comportamento no código já
+  // publicado na Etapa 8J.
+  if (modo === "llm_real") {
+    try {
+      await assertPilotAuthorizationValidAndConsumeSlot(batchId, caller.uid);
+    } catch (e) {
+      throw new functions.https.HttpsError("failed-precondition", (e as Error).message);
+    }
   }
 
   const requestId = String(data?.requestId || "").trim();
