@@ -52,6 +52,7 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { assertLlmRealModeAuthorized } from "./cia_llm_real_mode";
 import { handleMetaWebhookLocalIntegrationPost, type LocalIntegrationLlmProviderMode } from "./meta_webhook_local_integration";
 import { reserveBatchBudget, settleBatchReservation, type BatchReservation } from "./cia_llm_real_mode";
+import { CIA_INTERNA_OPENAI_API_KEY_SECRET } from "./cia_llm_real_mode";
 import { MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
@@ -74,7 +75,15 @@ import {
  * um timeout maior que o default; `ciaExecutarCasoRegressaoLocal` é
  * puramente determinístico em memória, mantém o default de 60s.
  */
-const CENTRAL_SIMULACAO_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 120, memory: "256MB" });
+/**
+ * Etapa 8I (2026-10-27) — `secrets: [CIA_INTERNA_OPENAI_API_KEY_SECRET]`
+ * declara que esta Function PODE acessar o Secret dedicado (nunca o lê
+ * incondicionalmente — `.value()` só é chamado dentro do handler, e só
+ * quando `modo==="llm_real"`, que hoje é SEMPRE bloqueado por
+ * `assertLlmRealModeAuthorized`). `ciaExecutarCasoRegressaoLocal` nunca
+ * declara este Secret — é puramente determinístico, nunca chama LLM.
+ */
+const CENTRAL_SIMULACAO_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 120, memory: "256MB", secrets: [CIA_INTERNA_OPENAI_API_KEY_SECRET] });
 const CENTRAL_REGRESSAO_RUN_OPTS = functions.runWith({ maxInstances: 3, timeoutSeconds: 60, memory: "256MB" });
 
 /** Nunca numérico — um `phone_number_id` real da Meta é SEMPRE uma sequência de dígitos; esta constante nunca pode colidir com uma identidade de cliente real, mesmo que `from` coincida por acaso. */
@@ -316,6 +325,25 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   // modo==="llm_real" — propagado pelo mesmo parâmetro explícito, nunca
   // lido de volta de um estado compartilhado.
   const costGuardSessionStateOverride: CostGuardSessionState | undefined = modo === "llm_real" ? newCostGuardSessionState() : undefined;
+  // Etapa 8I (2026-10-27) — credencial dedicada da Central, lida do Secret
+  // Manager via `defineSecret().value()` (mecanismo nativo v2, nunca
+  // `process.env` direto) SOMENTE quando modo==="llm_real" — nunca em
+  // qualquer outro caminho, nunca hardcoded. Propagada por PARÂMETRO
+  // explícito (mesmo princípio da correção de concorrência da Etapa 8G) —
+  // nunca lida de volta de uma variável global em outro ponto do código.
+  // Fail-closed: Secret ausente/vazio em runtime bloqueia explicitamente
+  // aqui, antes mesmo de tentar reservar orçamento ou chamar o provedor —
+  // nunca cai silenciosamente para a credencial de produção.
+  let apiKeyOverride: string | undefined;
+  if (modo === "llm_real") {
+    apiKeyOverride = CIA_INTERNA_OPENAI_API_KEY_SECRET.value();
+    if (!apiKeyOverride) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Secret VALERIA_CIA_INTERNA_OPENAI_API_KEY ausente/vazio em runtime — modo llm_real bloqueado (fail-closed, nunca cai para outra credencial)."
+      );
+    }
+  }
   let reservation: BatchReservation | null = null;
   if (modo === "llm_real") {
     // Reserva PREVENTIVA (Etapa 8C) do pior caso ANTES de qualquer chamada
@@ -329,7 +357,7 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
     }
   }
   try {
-    await handleMetaWebhookLocalIntegrationPost(req, res, providerModeOverride, costGuardSessionStateOverride);
+    await handleMetaWebhookLocalIntegrationPost(req, res, providerModeOverride, costGuardSessionStateOverride, apiKeyOverride);
   } finally {
     // Liquidação SEMPRE em `finally` (nunca só no caminho de sucesso) —
     // custo real = o próprio estado de sessão EXCLUSIVO desta chamada

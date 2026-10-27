@@ -30,7 +30,26 @@
  * em `cia_local_simulation.ts` — é uma TERCEIRA camada, adicional.
  */
 import * as admin from "firebase-admin";
+import { defineSecret } from "firebase-functions/params";
 import { assertSimulacaoCentralAutorizada } from "./environment_guard";
+
+/**
+ * Etapa 8I (2026-10-27) — credencial OpenAI EXCLUSIVA de homologação da
+ * Central, criada manualmente pelo usuário fora desta automação (Secret
+ * Manager, projeto `erp-vrmarcas-cia-interna`, `roles/secretmanager.secretAccessor`
+ * limitado a este Secret, concedido só à conta de serviço de execução das
+ * 2 Functions `cia_valeria`). Mecanismo nativo do Firebase Functions v2
+ * (`firebase-functions/params`) — nunca lido via `process.env` direto,
+ * nunca hardcoded, nunca a mesma constante/Secret da credencial de
+ * PRODUÇÃO (`VALERIA_META_BRAIN_OPENAI_API_KEY`, usada só pelo harness
+ * local de pilotos pagos — `local_shadow_harness.ts`). Declarar este
+ * parâmetro aqui NUNCA concede acesso por si só: o acesso de execução real
+ * só existe porque o IAM binding já foi concedido manualmente (fora desta
+ * automação) à conta de serviço exata que roda a Function — esta etapa não
+ * cria nem altera nenhum IAM. `.value()` só pode ser chamado em RUNTIME
+ * (dentro do corpo de uma Function), nunca no escopo de módulo.
+ */
+export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
  * Nunca true nesta etapa — ver cabeçalho do arquivo. Mantido como

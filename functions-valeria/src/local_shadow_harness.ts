@@ -76,15 +76,47 @@ export type RealCallPreconditionResult = { ok: true; apiKey: string } | { ok: fa
  * sozinho (aceito pela Fase 3.5 para fases futuras) é explicitamente
  * recusado. Default `false` preserva o comportamento da Fase 3.5.
  */
-export function assertRealCallPreconditions(opts: { model: string; limits?: CostGuardLimits; requireEmulatorOnly?: boolean }): RealCallPreconditionResult {
+/**
+ * Etapa 8I (2026-10-27) — `apiKeyOverride`: permite a um chamador (hoje,
+ * EXCLUSIVAMENTE `cia_local_simulation.ts` no modo "openai_real_shadow_tools")
+ * fornecer a credencial por PARÂMETRO explícito — lida, nesse caso, de um
+ * Secret dedicado da Central (`VALERIA_CIA_INTERNA_OPENAI_API_KEY`, via
+ * `defineSecret().value()`), NUNCA de `OPENAI_API_KEY_ENV_VAR`
+ * (`VALERIA_META_BRAIN_OPENAI_API_KEY`, a credencial de PRODUÇÃO deste
+ * mesmo harness). Quando ausente (todos os chamadores pré-existentes —
+ * `local_shadow_harness.ts`'s `buildLlmClientForLocalHarness`, os CLIs de
+ * pilotos pagos), o comportamento é IDÊNTICO ao de antes: lê
+ * `process.env[OPENAI_API_KEY_ENV_VAR]`, nenhuma regressão.
+ */
+export function assertRealCallPreconditions(opts: {
+  model: string;
+  limits?: CostGuardLimits;
+  requireEmulatorOnly?: boolean;
+  apiKeyOverride?: string;
+  /**
+   * Etapa 8I — quando `true`, a credencial vem EXCLUSIVAMENTE de
+   * `apiKeyOverride` (mesmo que ausente/vazio) — nunca lê
+   * `process.env[OPENAI_API_KEY_ENV_VAR]` (a credencial de PRODUÇÃO) como
+   * fallback. Usado pelo caminho "openai_real_shadow_tools" (exclusivo da
+   * Central), onde cair para a credencial de produção, mesmo por engano,
+   * seria exatamente o que a Etapa 8I existe para impedir.
+   */
+  requireApiKeyOverride?: boolean;
+}): RealCallPreconditionResult {
   const limits = opts.limits ?? DEFAULT_COST_GUARD_LIMITS;
 
   if (process.env[ALLOW_REAL_CALLS_ENV_VAR] !== "true") {
     return { ok: false, reason: "FLAG_NOT_SET", message: `defina ${ALLOW_REAL_CALLS_ENV_VAR}=true explicitamente para autorizar uma chamada real — nunca o padrão.` };
   }
-  const apiKey = process.env[OPENAI_API_KEY_ENV_VAR];
+  const apiKey = opts.requireApiKeyOverride ? opts.apiKeyOverride : (opts.apiKeyOverride || process.env[OPENAI_API_KEY_ENV_VAR]);
   if (!apiKey) {
-    return { ok: false, reason: "CREDENTIAL_MISSING", message: `variável de ambiente ${OPENAI_API_KEY_ENV_VAR} ausente — nunca solicitada/exibida por este harness, só lida do ambiente local.` };
+    return {
+      ok: false,
+      reason: "CREDENTIAL_MISSING",
+      message: opts.requireApiKeyOverride
+        ? "credencial dedicada (apiKeyOverride) ausente/vazia — Secret VALERIA_CIA_INTERNA_OPENAI_API_KEY ausente/vazio em runtime, bloqueado (fail-closed, nunca cai para a credencial de produção)."
+        : `variável de ambiente ${OPENAI_API_KEY_ENV_VAR} ausente — nunca solicitada/exibida por este harness, só lida do ambiente local.`,
+    };
   }
   if (!limits.allowedModels.includes(opts.model)) {
     return { ok: false, reason: "MODEL_NOT_ALLOWED", message: `modelo "${opts.model}" fora da allowlist (${limits.allowedModels.join(", ")}).` };

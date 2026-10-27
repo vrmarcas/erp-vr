@@ -121,6 +121,11 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
         .mockResolvedValue({ batchId: "fake", costUsdAccumulated: 0, callsAccumulated: 1, createdAt: 0, updatedAt: 0 });
       process.env.VALERIA_ALLOW_REAL_LLM_CALLS = "true";
       process.env.VALERIA_META_BRAIN_OPENAI_API_KEY = "sk-fake-etapa8g";
+      // Etapa 8I — o caminho "openai_real_shadow_tools" (llm_real da Central)
+      // agora exige a credencial DEDICADA (requireApiKeyOverride:true, nunca
+      // cai para VALERIA_META_BRAIN_OPENAI_API_KEY acima) — necessário para
+      // este teste continuar alcançando o caminho real mockado via `cia_local_simulation.ts`.
+      process.env.VALERIA_CIA_INTERNA_OPENAI_API_KEY = "sk-fake-dedicada-etapa8g";
       delete process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER;
 
       const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
@@ -184,6 +189,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
         .mockResolvedValue({ batchId: "fake", costUsdAccumulated: 0, callsAccumulated: 1, createdAt: 0, updatedAt: 0 });
       process.env.VALERIA_ALLOW_REAL_LLM_CALLS = "true";
       process.env.VALERIA_META_BRAIN_OPENAI_API_KEY = "sk-fake-etapa8g-3";
+      process.env.VALERIA_CIA_INTERNA_OPENAI_API_KEY = "sk-fake-dedicada-etapa8g-3"; // Etapa 8I — ver nota no 1º cenário acima.
       delete process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER;
 
       const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
@@ -270,6 +276,7 @@ dEtapa8g("Etapa 8G — isolamento de concorrência entre execuções (sem proces
       });
       process.env.VALERIA_ALLOW_REAL_LLM_CALLS = "true";
       process.env.VALERIA_META_BRAIN_OPENAI_API_KEY = "sk-fake-etapa8g-5";
+      process.env.VALERIA_CIA_INTERNA_OPENAI_API_KEY = "sk-fake-dedicada-etapa8g-5"; // Etapa 8I — ver nota no 1º cenário acima.
       delete process.env.VALERIA_LOCAL_INTEGRATION_LLM_PROVIDER;
 
       let callCount = 0;
