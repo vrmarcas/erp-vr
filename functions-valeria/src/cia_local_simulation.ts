@@ -50,9 +50,9 @@ import * as crypto from "crypto";
 import { requireMasterCaller, acquireLocalIdem, enforceRateLimit, writeLocalAudit } from "./cia_local_auth";
 import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 import { assertLlmRealModeAuthorized } from "./cia_llm_real_mode";
-import { handleMetaWebhookLocalIntegrationPost, LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR, getOpenAiCostGuardSessionStateForReport } from "./meta_webhook_local_integration";
+import { handleMetaWebhookLocalIntegrationPost, type LocalIntegrationLlmProviderMode } from "./meta_webhook_local_integration";
 import { reserveBatchBudget, settleBatchReservation, type BatchReservation } from "./cia_llm_real_mode";
-import { MULTI_TURN_TEST_COST_GUARD_LIMITS } from "./meta_brain_cost_guard";
+import { MULTI_TURN_TEST_COST_GUARD_LIMITS, newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL, MENSAGENS_SUBCOL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
 import { detectHumanHandoff } from "./handoff_detector";
@@ -286,14 +286,38 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
   // OpenAI real + ferramentas SIMULADAS (`executeToolInShadowMode`,
   // nunca `executeTool`) — reaproveitando TODA a orquestração existente
   // (`processEventLocally`, identidade/histórico/guards/handoff), nunca um
-  // segundo motor. A troca de `process.env` é restaurada sempre em
-  // `finally` (nunca vaza para a próxima invocação desta instância —
-  // Cloud Functions v1 `onCall` processa uma requisição por vez por
-  // instância, nunca concorrente dentro da mesma instância).
-  const previousLlmProviderEnv = process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
+  // segundo motor.
+  //
+  // Etapa 8G (2026-10-27) — ACHADO REAL corrigido: a versão anterior
+  // deste bloco selecionava o modo mutando `process.env[...]` antes da
+  // chamada e restaurando em `finally`. `process.env` é estado GLOBAL do
+  // processo Node — compartilhado por qualquer invocação concorrente no
+  // mesmo processo; `finally` só restaura DEPOIS, nunca impede uma
+  // invocação concorrente de observar o valor DURANTE a janela em que
+  // está mutado (provado por teste de corrida real nesta etapa). Corrigido
+  // passando `providerModeOverride` por PARÂMETRO explícito, decidido
+  // aqui mesmo pelo backend a partir de `modo` (nunca repassado cru do
+  // cliente, nunca lido de uma variável global) — cada invocação carrega
+  // sua própria configuração isolada, do início ao fim, sem nenhum estado
+  // mutável compartilhado entre chamadas concorrentes.
+  const providerModeOverride: LocalIntegrationLlmProviderMode | undefined = modo === "llm_real" ? "openai_real_shadow_tools" : undefined;
+  // Etapa 8G (2026-10-27) — SEGUNDO achado real de concorrência, encontrado
+  // ao escrever os testes desta etapa: `getOpenAiCostGuardSessionStateForReport()`
+  // lia um singleton de MÓDULO compartilhado por QUALQUER invocação
+  // concorrente — duas chamadas "llm_real" concorrentes (baterias
+  // diferentes) somavam o custo UMA DA OUTRA ao delta usado para liquidar
+  // sua própria reserva (confirmado por teste real: `actualCostUsd` da
+  // chamada que falhou incluía o custo da chamada válida concorrente).
+  // Isto NUNCA permitia gastar MAIS do que o teto (o bloqueio preventivo
+  // usa o valor FIXO reservado, nunca este delta — ver `reserveBatchBudget`),
+  // mas distorcia a contabilidade (`costUsdAccumulated`) de uma bateria com
+  // o gasto de outra. Corrigido com um `CostGuardSessionState` NOVO e
+  // exclusivo desta invocação (nunca o singleton de módulo) quando
+  // modo==="llm_real" — propagado pelo mesmo parâmetro explícito, nunca
+  // lido de volta de um estado compartilhado.
+  const costGuardSessionStateOverride: CostGuardSessionState | undefined = modo === "llm_real" ? newCostGuardSessionState() : undefined;
   let reservation: BatchReservation | null = null;
   if (modo === "llm_real") {
-    process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR] = "openai_real_shadow_tools";
     // Reserva PREVENTIVA (Etapa 8C) do pior caso ANTES de qualquer chamada
     // — nunca depois (ver cia_llm_real_mode.ts). Fail-closed: se a reserva
     // lançar (teto da bateria já comprometido, ou o Firestore não puder
@@ -304,21 +328,17 @@ export const ciaSimularMensagemValeria = CENTRAL_SIMULACAO_RUN_OPTS.https.onCall
       throw new functions.https.HttpsError("resource-exhausted", (e as Error).message);
     }
   }
-  const costUsdBeforeCall = modo === "llm_real" ? (getOpenAiCostGuardSessionStateForReport()?.costUsd ?? 0) : 0;
   try {
-    await handleMetaWebhookLocalIntegrationPost(req, res);
+    await handleMetaWebhookLocalIntegrationPost(req, res, providerModeOverride, costGuardSessionStateOverride);
   } finally {
-    if (modo === "llm_real") {
-      if (previousLlmProviderEnv === undefined) delete process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
-      else process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR] = previousLlmProviderEnv;
-    }
     // Liquidação SEMPRE em `finally` (nunca só no caminho de sucesso) —
-    // custo real = delta do estado de sessão do cost guard (0 se a
-    // chamada falhou antes de qualquer resposta com `usage`), nunca o
-    // pior caso reservado (que seria superestimar o gasto real).
+    // custo real = o próprio estado de sessão EXCLUSIVO desta chamada
+    // (0 se a chamada falhou antes de qualquer resposta com `usage` — um
+    // `CostGuardSessionState` novo sempre começa em 0, nunca precisa de
+    // "antes/depois" porque nunca é compartilhado), nunca o pior caso
+    // reservado (que seria superestimar o gasto real).
     if (reservation) {
-      const costUsdAfterCall = getOpenAiCostGuardSessionStateForReport()?.costUsd ?? costUsdBeforeCall;
-      const actualCostUsd = Math.max(0, costUsdAfterCall - costUsdBeforeCall);
+      const actualCostUsd = costGuardSessionStateOverride?.costUsd ?? 0;
       await settleBatchReservation(reservation, actualCostUsd);
     }
   }

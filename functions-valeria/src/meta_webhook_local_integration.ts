@@ -761,7 +761,37 @@ export function getOpenAiCostGuardSessionStateForReport(): Readonly<CostGuardSes
  * "openai_real" (tools reais), porque os pilotos pagos históricos operam
  * sobre um atendimento isolado próprio, nunca o namespace da Central.
  */
-function resolveLlmProviderMode(): "scripted" | "openai_real" | "openai_real_shadow_tools" {
+export type LocalIntegrationLlmProviderMode = "scripted" | "openai_real" | "openai_real_shadow_tools";
+
+/**
+ * Etapa 8G (2026-10-27) — ACHADO REAL (auditoria de concorrência): até
+ * aqui, `cia_local_simulation.ts` selecionava o modo "llm_real" MUTANDO
+ * `process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR]` antes de chamar
+ * `handleMetaWebhookLocalIntegrationPost` e restaurando em `finally`.
+ * `process.env` é estado GLOBAL do processo Node — compartilhado por
+ * QUALQUER invocação concorrente que rode no mesmo processo (confirmado
+ * por teste de corrida real: duas chamadas de `ciaSimularMensagemValeria`
+ * disparadas com `Promise.all`, uma com `modo:"llm_real"` e outra sem,
+ * resultam na SEGUNDA observar o valor que a PRIMEIRA setou, mesmo com
+ * `finally` restaurando corretamente ao final de cada uma — a janela
+ * entre o `set` e o `await` de dentro já é suficiente para a interleaving
+ * ocorrer). `finally` só garante que o valor volta ao normal DEPOIS; não
+ * impede uma leitura concorrente DURANTE a janela em que está mutado.
+ *
+ * Correção: `resolveLlmProviderMode` aceita agora um `override` explícito,
+ * passado por PARÂMETRO (nunca por variável global) desde
+ * `handleMetaWebhookLocalIntegrationPost` → `processEventLocally` →
+ * `buildLocalIntegrationBrain`. Quando presente, o override decide
+ * sozinho o modo desta chamada — a leitura de `process.env` nunca ocorre
+ * nesse caso, eliminando qualquer possibilidade de uma invocação ler o
+ * valor setado por outra. Quando ausente (padrão — webhook real,
+ * `run_integrated_pilot_cli.ts`, testes existentes), o comportamento é
+ * IDÊNTICO ao de antes: lê `process.env` uma vez, como sempre fez —
+ * nenhuma regressão para os chamadores que nunca mutam essa env var em
+ * paralelo.
+ */
+function resolveLlmProviderMode(override?: LocalIntegrationLlmProviderMode): LocalIntegrationLlmProviderMode {
+  if (override) return override;
   const raw = process.env[LOCAL_INTEGRATION_LLM_PROVIDER_ENV_VAR];
   if (!raw || raw === "scripted") return "scripted";
   if (raw === "openai_real") return "openai_real";
@@ -771,8 +801,31 @@ function resolveLlmProviderMode(): "scripted" | "openai_real" | "openai_real_sha
   );
 }
 
-function buildLocalIntegrationBrain(): ValeriaLlmBrain {
-  const mode = resolveLlmProviderMode();
+/**
+ * Etapa 8G (2026-10-27) — segundo ACHADO REAL de concorrência, encontrado
+ * ao escrever os testes de isolamento desta mesma etapa (nunca hipotético
+ * — reproduzido com teste real): `openAiCostGuardSessionState` é um
+ * singleton de MÓDULO, compartilhado por QUALQUER chamada concorrente
+ * que passe por `buildLocalIntegrationBrain()` no modo real. Duas
+ * execuções "llm_real" concorrentes (cada uma de uma bateria/batchId
+ * diferente) viam o custo UMA DA OUTRA somado ao seu próprio delta
+ * (`costUsdAfterCall - costUsdBeforeCall` lido do mesmo objeto
+ * compartilhado) — nunca permite gastar MAIS do que o teto real (o
+ * bloqueio preventivo em `cia_llm_real_mode.ts::reserveBatchBudget` usa
+ * o valor FIXO reservado por chamada, nunca este delta), mas contaminava
+ * a CONTABILIDADE (`costUsdAccumulated`) de uma bateria com o gasto de
+ * OUTRA bateria concorrente — sempre para MAIS nunca para menos (bloqueio
+ * prematuro/conservador, nunca um furo de segurança, mas uma distorção
+ * real de contabilidade). Corrigido com `costGuardSessionStateOverride`
+ * — quando presente (sempre o caso para o caminho "llm_real" da Central,
+ * ver `cia_local_simulation.ts`), um `CostGuardSessionState` NOVO e
+ * exclusivo desta invocação é usado, nunca o singleton compartilhado.
+ * `run_integrated_pilot_cli.ts` (nunca concorrente, roda sequencialmente
+ * num único processo de CLI) continua usando o singleton por padrão —
+ * nenhuma mudança de comportamento para ele.
+ */
+function buildLocalIntegrationBrain(providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState): ValeriaLlmBrain {
+  const mode = resolveLlmProviderMode(providerModeOverride);
   let client: LlmToolCallingClient;
   let model: string;
   if (mode === "scripted") {
@@ -795,6 +848,7 @@ function buildLocalIntegrationBrain(): ValeriaLlmBrain {
       );
     }
     if (!openAiCostGuardSessionState) openAiCostGuardSessionState = newCostGuardSessionState();
+    const costGuardSessionState = costGuardSessionStateOverride ?? openAiCostGuardSessionState;
     console.warn(
       `[meta_webhook_local_integration] opt-in ATIVO — usando OpenAI REAL (modelo=${model}) no fluxo integrado local. CADA turno de uma conversa real é uma CHAMADA PAGA. Nunca o padrão.`
     );
@@ -817,7 +871,7 @@ function buildLocalIntegrationBrain(): ValeriaLlmBrain {
     // `maxCostUsdPerSession` (via `openAiCostGuardSessionState`,
     // compartilhado entre chamadas desta função) — nunca resetado, nunca
     // alterado por esta fase (permanece US$1,00).
-    client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), MULTI_TURN_TEST_COST_GUARD_LIMITS, openAiCostGuardSessionState);
+    client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), MULTI_TURN_TEST_COST_GUARD_LIMITS, costGuardSessionState);
   }
   // Etapa 8F — ÚNICA diferença de ferramentas entre os dois modos reais:
   // "openai_real" (CLI de pilotos pagos, atendimento isolado próprio) usa
@@ -851,7 +905,7 @@ export interface LocalWebhookProcessResult {
   outcome: string;
 }
 
-async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhookProcessResult> {
+async function processEventLocally(evt: MetaCanonicalEvent, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState): Promise<LocalWebhookProcessResult> {
   if (evt.kind !== "inbound_message") {
     return { eventKind: evt.kind, atendimentoId: null, outcome: "ignored_non_inbound" };
   }
@@ -888,7 +942,7 @@ async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhoo
   // `phoneNumberId__from`); adquiri-lo aqui TAMBÉM faria a 2ª aquisição
   // (a de dentro do brain) falhar sempre com `LOCK_NOT_ACQUIRED` —
   // achado real desta fase, corrigido removendo a aquisição duplicada.
-  const brain = buildLocalIntegrationBrain();
+  const brain = buildLocalIntegrationBrain(providerModeOverride, costGuardSessionStateOverride);
   const { reply, trace } = await brain.handleInboundEventWithTrace({
     message: {
       kind: "inbound_message", provider: "meta_whatsapp", phoneNumberId: inbound.phoneNumberId, wabaId: inbound.wabaId,
@@ -934,7 +988,7 @@ async function processEventLocally(evt: MetaCanonicalEvent): Promise<LocalWebhoo
   return { eventKind: evt.kind, atendimentoId, outcome: "sent" };
 }
 
-export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse): Promise<void> {
+export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res: FnResponse, providerModeOverride?: LocalIntegrationLlmProviderMode, costGuardSessionStateOverride?: CostGuardSessionState): Promise<void> {
   assertLocalIntegrationAuthorizedEnvironment("handleMetaWebhookLocalIntegrationPost");
 
   const appSecret = process.env.META_APP_SECRET || process.env.META_LOCAL_INTEGRATION_TEST_SECRET || "";
@@ -968,7 +1022,7 @@ export async function handleMetaWebhookLocalIntegrationPost(req: FnRequest, res:
     }
 
     try {
-      const r = await processEventLocally(evt);
+      const r = await processEventLocally(evt, providerModeOverride, costGuardSessionStateOverride);
       results.push(r);
     } catch (e) {
       await releaseInboundEventReservation(dedupeKey);
