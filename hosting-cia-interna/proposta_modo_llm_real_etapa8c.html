@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+  proposta_modo_llm_real_etapa8c.html — Etapa 8C (2026-10-26).
+
+  PROPOSTA MÍNIMA, apenas local — NUNCA publicada, NUNCA referenciada por
+  nenhum outro arquivo do projeto, NUNCA parte do bundle do Hosting real
+  (hosting-cia-interna/index.html permanece INTOCADO nesta etapa — seção 5
+  do pedido: "preserve o comportamento existente do simulador").
+
+  Mostra só o trecho NOVO que seria inserido dentro da seção
+  "view-simulador" do index.html real, numa etapa futura de implementação
+  (com autorização explícita de deploy) — um seletor de modo com aviso de
+  consumo pago, desabilitado por padrão.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Proposta — seletor de modo (Etapa 8C)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; color: #222; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .aviso { background: #fff3cd; border: 1px solid #e0b000; border-radius: 6px; padding: 10px 14px; font-size: 0.85rem; margin-top: 8px; }
+  select:disabled, button:disabled { opacity: 0.6; cursor: not-allowed; }
+  code { background: #f2f2f2; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>Proposta — seletor de modo do Simulador (Etapa 8C)</h1>
+  <p>Trecho a inserir no topo do <code>&lt;section class="view" id="view-simulador"&gt;</code> do <code>index.html</code> real — NUNCA implementado/publicado nesta etapa.</p>
+
+  <div class="card">
+    <label for="modoSimulador"><strong>Modo do simulador</strong></label><br/>
+    <select id="modoSimulador" style="margin-top:6px;">
+      <option value="roteirizado" selected>Simulador roteirizado (padrão — sem custo, sem IA externa)</option>
+      <option value="llm_real" disabled>IA real — experimental (indisponível: modo não autorizado nesta instalação)</option>
+    </select>
+    <div class="aviso" id="avisoLlmReal" style="display:none;">
+      ⚠️ <strong>Modo experimental com IA real.</strong> Cada mensagem enviada neste modo gera uma chamada PAGA a um provedor externo de IA (custo estimado por bateria sob teto técnico — ver <code>cia_llm_real_mode.ts</code>). Nunca disponível sem autorização explícita de uma etapa dedicada e sem credencial dedicada de homologação configurada.
+    </div>
+  </div>
+
+  <h2>Comportamento (JS ilustrativo — nunca executado nesta etapa)</h2>
+  <pre style="background:#f7f7f7;padding:12px;border-radius:6px;font-size:0.8rem;overflow:auto;">
+// A opção "llm_real" do &lt;select&gt; é SEMPRE renderizada como disabled no HTML
+// estático (nunca habilitada por JS do lado do cliente) — a Function
+// (ciaSimularMensagemValeria) é a ÚNICA fonte de verdade sobre disponibilidade,
+// via assertLlmRealModeAuthorized (cia_llm_real_mode.ts). Mesmo que alguém
+// remova o atributo "disabled" via DevTools, a chamada seria rejeitada no
+// backend com LlmRealModeNotAuthorizedError — o front-end nunca é a
+// proteção real, só uma conveniência de UX.
+
+document.getElementById("modoSimulador").addEventListener("change", (e) => {
+  const aviso = document.getElementById("avisoLlmReal");
+  aviso.style.display = e.target.value === "llm_real" ? "block" : "none";
+});
+  </pre>
+
+  <h2>Mudança mínima no envio (ilustrativa)</h2>
+  <pre style="background:#f7f7f7;padding:12px;border-radius:6px;font-size:0.8rem;overflow:auto;">
+// dentro do handler de "Enviar mensagem" (btnEnviarMensagem), hoje:
+//   const r = await ciaSimularMensagemValeria({ requestId, sessionId, texto });
+// passaria a ser:
+//   const modo = document.getElementById("modoSimulador").value; // "roteirizado" (padrão) | "llm_real"
+//   const r = await ciaSimularMensagemValeria({ requestId, sessionId, texto, modo });
+// — nunca ativa nada por si só: o backend decide, sempre fail-closed.
+  </pre>
+
+  <p style="font-size:0.8rem;color:#666;">Nenhuma parte deste arquivo é carregada pelo index.html real nem por nenhum script do projeto — é só uma referência visual para uma implementação futura autorizada.</p>
+</body>
+</html>

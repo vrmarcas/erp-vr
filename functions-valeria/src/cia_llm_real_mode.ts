@@ -156,7 +156,149 @@ export async function recordBatchCost(batchId: string, costUsd: number): Promise
  * não é lido por nenhum código deste projeto, e nunca deve ser apresentado
  * como proteção técnica. As únicas travas técnicas reais deste
  * sistema são: (1) `CostGuardedLlmClient` (por execução/sessão em
- * memória), (2) `assertBatchCostGuardNotExceeded` acima (por bateria,
- * durável), ambas verificadas ANTES de qualquer chamada, nunca depois.
+ * memória), (2) `assertBatchCostGuardNotExceeded`/a reserva abaixo (por
+ * bateria, durável), ambas verificadas ANTES de qualquer chamada, nunca
+ * depois.
  */
 export const GOOGLE_CLOUD_BUDGET_ALERT_IS_NOT_A_SPENDING_LIMIT = true as const;
+
+// ── Reserva de orçamento por bateria (Etapa 8C, seção 2) ───────────────────
+
+/**
+ * ACHADO HONESTO (Etapa 8C, seção 2 — "avalie explicitamente se o limite é
+ * preventivo ou apenas contabiliza custos depois da resposta"):
+ * `assertBatchCostGuardNotExceeded`/`recordBatchCost` (acima, Etapa 8B)
+ * checam o acumulado ANTES da próxima chamada, mas só REGISTRAM o custo
+ * real DEPOIS que a chamada já terminou — o custo da chamada EM ANDAMENTO
+ * nunca é descontado do saldo antes de ela acontecer. Isso significa que,
+ * sozinho, aquele mecanismo só bloqueia a chamada SEGUINTE depois que o
+ * teto já foi ultrapassado — nunca impede que UMA chamada individual
+ * ultrapasse o teto (contabilização pós-fato, não reserva preventiva).
+ * Prova disto: teste "reserva: sem reserva, uma única chamada pode
+ * ultrapassar o teto" abaixo, usando só as funções da Etapa 8B.
+ *
+ * CORREÇÃO (torna o teto genuinamente preventivo): antes de qualquer
+ * chamada, reservar o PIOR CASO conhecido de custo de uma execução
+ * (`CostGuardLimits.maxCostUsdPerExecution`, já um teto técnico real de
+ * `meta_brain_cost_guard.ts` — nunca um número novo e arbitrário) contra o
+ * saldo restante da bateria. Se `acumulado + reservasPendentes + pior_caso
+ * > teto`, BLOQUEIA antes mesmo de iniciar a chamada — nenhuma chamada
+ * nova pode, sozinha, ultrapassar o teto, porque o pior caso dela já foi
+ * descontado do saldo disponível para TODAS as chamadas concorrentes.
+ * Depois que a chamada termina (sucesso, falha ou timeout), a reserva é
+ * SEMPRE liquidada (`settleBatchReservation`, chamar em `finally`, nunca
+ * só no caminho de sucesso) — o custo real (podendo ser zero, numa falha
+ * antes de qualqur resposta) substitui a reserva, nunca a soma às duas.
+ * Uma reserva nunca liquidada (processo morto entre a reserva e o
+ * `finally`) ficaria presa como "pendente" para sempre — ver
+ * `releaseStaleReservations` abaixo para o reconhecimento explícito dessa
+ * lacuna residual.
+ */
+export interface BatchReservation {
+  reservationId: string;
+  batchId: string;
+  reservedUsd: number;
+  createdAt: number;
+}
+
+export class BatchBudgetWouldExceedError extends Error {
+  constructor(batchId: string, costUsdAccumulated: number, pendingReservedUsd: number, reservationUsd: number, maxCostUsdPerBatch: number) {
+    super(
+      `BLOQUEADO (preventivo): bateria "${batchId}" já tem US$ ${costUsdAccumulated.toFixed(6)} gastos + US$ ${pendingReservedUsd.toFixed(6)} reservados em chamadas em andamento; reservar mais US$ ${reservationUsd.toFixed(6)} (pior caso desta chamada) ultrapassaria o teto de US$ ${maxCostUsdPerBatch.toFixed(6)}. A chamada NUNCA é iniciada.`
+    );
+    this.name = "BatchBudgetWouldExceedError";
+  }
+}
+
+interface BatchCostGuardStateWithReservation extends BatchCostGuardState {
+  pendingReservedUsd?: number;
+}
+
+/**
+ * Reserva, de forma transacional e ANTES de qualquer chamada ao provedor, o
+ * pior caso de custo desta execução. Lança `BatchBudgetWouldExceedError`
+ * (fail-closed) se a reserva faria o total projetado (gasto real +
+ * reservas pendentes de OUTRAS chamadas concorrentes + esta reserva)
+ * ultrapassar o teto da bateria. Também fail-closed se o Firestore não
+ * puder ser consultado (a transação relança, nunca engole o erro e segue
+ * como se houvesse saldo).
+ */
+export async function reserveBatchBudget(batchId: string, maxCostUsdPerBatch: number, reservationUsd: number): Promise<BatchReservation> {
+  const ref = admin.firestore().collection(BATCH_COST_GUARD_COL).doc(batchId);
+  const reservationId = `${batchId}_res_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  await admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const current: BatchCostGuardStateWithReservation = snap.exists
+      ? (snap.data() as BatchCostGuardStateWithReservation)
+      : { batchId, costUsdAccumulated: 0, callsAccumulated: 0, createdAt: now, updatedAt: now, pendingReservedUsd: 0 };
+    const pendingReservedUsd = current.pendingReservedUsd ?? 0;
+    const projected = current.costUsdAccumulated + pendingReservedUsd + reservationUsd;
+    if (projected > maxCostUsdPerBatch) {
+      // Lança DENTRO da transação (nenhuma escrita acontece) — a chamada ao
+      // provedor nunca é liberada quando o pior caso projetado excede o teto.
+      throw new BatchBudgetWouldExceedError(batchId, current.costUsdAccumulated, pendingReservedUsd, reservationUsd, maxCostUsdPerBatch);
+    }
+    const next: BatchCostGuardStateWithReservation = { ...current, pendingReservedUsd: pendingReservedUsd + reservationUsd, updatedAt: now };
+    tx.set(ref, next);
+  });
+  return { reservationId, batchId, reservedUsd: reservationUsd, createdAt: Date.now() };
+}
+
+/**
+ * Liquida uma reserva: remove o valor reservado do "pendente" e soma o
+ * custo REAL (que pode ser 0, se a chamada falhou antes de qualquer
+ * resposta com `usage`) ao acumulado gasto. Idempotente quanto ao
+ * `pendingReservedUsd` nunca ficar negativo (clamp em 0 — uma liquidação
+ * duplicada ou fora de ordem nunca gera saldo "a mais" artificial).
+ * DEVE ser chamada em `finally` por quem reservou — nunca só no caminho de
+ * sucesso (ver nota de "execução parcial/falha de rede" no cabeçalho).
+ */
+export async function settleBatchReservation(reservation: BatchReservation, actualCostUsd: number): Promise<BatchCostGuardState> {
+  const ref = admin.firestore().collection(BATCH_COST_GUARD_COL).doc(reservation.batchId);
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const current: BatchCostGuardStateWithReservation = snap.exists
+      ? (snap.data() as BatchCostGuardStateWithReservation)
+      : { batchId: reservation.batchId, costUsdAccumulated: 0, callsAccumulated: 0, createdAt: now, updatedAt: now, pendingReservedUsd: 0 };
+    const pendingReservedUsd = Math.max(0, (current.pendingReservedUsd ?? 0) - reservation.reservedUsd);
+    const next: BatchCostGuardStateWithReservation = {
+      ...current,
+      costUsdAccumulated: current.costUsdAccumulated + actualCostUsd,
+      callsAccumulated: current.callsAccumulated + 1,
+      pendingReservedUsd,
+      updatedAt: now,
+    };
+    tx.set(ref, next);
+    return next;
+  });
+}
+
+/**
+ * LACUNA RESIDUAL DECLARADA (nunca escondida): se o processo morrer entre
+ * `reserveBatchBudget` e o `finally` que chamaria `settleBatchReservation`
+ * (ex.: a própria Function ser encerrada à força pelo runtime), a reserva
+ * fica presa em `pendingReservedUsd` para sempre, reduzindo o saldo
+ * disponível da bateria sem nenhum gasto real correspondente — um
+ * "falso bloqueio" (mais seguro, nunca um furo de segurança), mas ainda
+ * assim uma lacuna operacional. Esta função NÃO foi chamada
+ * automaticamente por nenhum fluxo nesta etapa (exigiria um processo de
+ * limpeza agendado, fora do escopo autorizado aqui) — existe só como
+ * reconhecimento explícito + ferramenta manual de correção, nunca como
+ * afirmação de que o problema já está resolvido.
+ */
+export async function releaseStaleReservation(batchId: string, reservedUsdToRelease: number): Promise<BatchCostGuardState> {
+  const ref = admin.firestore().collection(BATCH_COST_GUARD_COL).doc(batchId);
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const current: BatchCostGuardStateWithReservation = snap.exists
+      ? (snap.data() as BatchCostGuardStateWithReservation)
+      : { batchId, costUsdAccumulated: 0, callsAccumulated: 0, createdAt: now, updatedAt: now, pendingReservedUsd: 0 };
+    const pendingReservedUsd = Math.max(0, (current.pendingReservedUsd ?? 0) - reservedUsdToRelease);
+    const next: BatchCostGuardStateWithReservation = { ...current, pendingReservedUsd, updatedAt: now };
+    tx.set(ref, next);
+    return next;
+  });
+}
