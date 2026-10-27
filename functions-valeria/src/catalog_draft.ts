@@ -243,7 +243,48 @@ export interface MergeSignalsOptions {
    * basta por si só — ver `resolveProductMatch`, prioridade de match).
    */
   customerExplicitlyRequestsCatalogInstead?: boolean;
+  /**
+   * Etapa 8D (2026-10-26) — ACHADO REAL (bateria sintética da Etapa 8C,
+   * cenário "informações fora de ordem"): "Preciso de 10 unidades..."
+   * (turno 1) seguido de "Ah, é pra uma caixa de acrílico." (turno 2,
+   * SEM repetir número) perdia a quantidade 10 — o mock
+   * (`extractScriptedSignals`) falso-positiva "uma caixa" como
+   * quantity=1 (numeral por extenso "uma" + palavra de unidade "caixa",
+   * mesma ambiguidade artigo/numeral já documentada e confirmada
+   * genuína/não resolvível por regex na Etapa 7K), e este merge
+   * sobrescrevia incondicionalmente o valor já confirmado (10) com esse
+   * sinal fraco. `undefined` (chamador não informou o texto da mensagem
+   * atual — ex.: os testes puros deste módulo) NUNCA ativa a proteção,
+   * preservando o comportamento anterior; só quando o chamador real
+   * (`executeAtualizarQualificacao`) passa o texto é que uma quantidade
+   * JÁ confirmada exige evidência forte (dígito, numeral por extenso
+   * != "um"/"uma", ou a palavra "quantidade") nesta MESMA mensagem antes
+   * de ser sobrescrita — exatamente a mesma disciplina que
+   * `confirmed_field_guard.ts` já aplica ao TechnicalBriefing, nunca
+   * duplicada aqui (reaproveita `mensagemTemEvidenciaPara`). Nunca afeta
+   * uma troca EXPLÍCITA de produto: nesse caminho (`resetPatchTrocaDeProduto`
+   * em `meta_brain_tools.ts`) o rascunho é resetado à parte, e o
+   * TechnicalBriefing usa `input.quantity` bruto desta própria chamada,
+   * nunca o valor deste rascunho — ver testes da Etapa 7F (reconfirmados
+   * aqui, nenhuma regressão).
+   */
+  currentMessageText?: string | null;
 }
+
+/**
+ * Etapa 8D — ver nota em `MergeSignalsOptions.currentMessageText`.
+ * Deliberadamente mais estrita que `confirmed_field_guard.ts::RE_QUANTIDADE`
+ * (que inclui "um"/"uma" — correto para aquele uso, onde até uma troca
+ * explícita de produto precisa reconhecer "uma caixa" como quantidade
+ * NOVA do produto novo, Etapa 7F). Aqui o problema é o oposto: decidir se
+ * uma quantidade JÁ confirmada deve ser SOBRESCRITA por um sinal chegado
+ * numa mensagem que não fala de quantidade de verdade — "um"/"uma" sozinho
+ * ao lado de um nome de categoria é ambíguo demais pra isso (artigo
+ * indefinido, não numeral — mesma conclusão da Etapa 7K), nunca usado
+ * aqui como evidência de CORREÇÃO. Um valor AINDA NÃO confirmado continua
+ * aceitando o primeiro sinal normalmente, ambíguo ou não.
+ */
+const RE_QUANTIDADE_EVIDENCIA_FORTE_PARA_SOBRESCRITA = /\b\d+\b|\b(dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez)\b|\bquantidade\b/i;
 
 export function mergeSignalsIntoDraft(
   draft: CatalogDraft,
@@ -331,15 +372,31 @@ export function mergeSignalsIntoDraft(
     next.fieldSources.category = source;
   }
   if (fieldUpdate.quantity !== undefined && fieldUpdate.quantity !== null) {
-    next.fields.quantity = fieldUpdate.quantity;
-    next.fieldSources.quantity = source;
-    // Etapa 7H/7I — ver CatalogDraftFields.quantityConfirmedForCategory/
-    // quantityConfirmedForProductId. Sempre os valores JÁ ATUALIZADOS
-    // nesta mesma chamada (os blocos acima, que processam
-    // `resolution`/`fieldUpdate.category`, rodam ANTES deste — nunca o
-    // valor antigo, mesmo quando tudo muda na mesma mensagem).
-    next.fields.quantityConfirmedForCategory = next.category;
-    next.fields.quantityConfirmedForProductId = next.matchedProductId;
+    // Etapa 8D — ver nota em MergeSignalsOptions.currentMessageText: uma
+    // quantidade JÁ confirmada só é sobrescrita por um valor DIFERENTE
+    // quando o chamador opinou sobre o texto (`currentMessageText !==
+    // undefined`) E esse texto tem evidência forte de quantidade — nunca
+    // quando o sinal desta chamada é só o falso-positivo "um"/"uma" ao
+    // lado de um nome de categoria. `undefined` preserva o comportamento
+    // anterior (testes puros deste módulo, que não opinam sobre texto).
+    const quantidadeJaConfirmada = draft.fields.quantity != null;
+    const quantidadeMudou = quantidadeJaConfirmada && fieldUpdate.quantity !== draft.fields.quantity;
+    const protecaoDesativada = opts.currentMessageText === undefined;
+    const temEvidenciaForte = protecaoDesativada || RE_QUANTIDADE_EVIDENCIA_FORTE_PARA_SOBRESCRITA.test(opts.currentMessageText ?? "");
+    if (quantidadeMudou && !temEvidenciaForte) {
+      // Mantém o valor já confirmado — nunca perde o dado original do
+      // cliente por causa de um sinal fraco/ambíguo chegado depois.
+    } else {
+      next.fields.quantity = fieldUpdate.quantity;
+      next.fieldSources.quantity = source;
+      // Etapa 7H/7I — ver CatalogDraftFields.quantityConfirmedForCategory/
+      // quantityConfirmedForProductId. Sempre os valores JÁ ATUALIZADOS
+      // nesta mesma chamada (os blocos acima, que processam
+      // `resolution`/`fieldUpdate.category`, rodam ANTES deste — nunca o
+      // valor antigo, mesmo quando tudo muda na mesma mensagem).
+      next.fields.quantityConfirmedForCategory = next.category;
+      next.fields.quantityConfirmedForProductId = next.matchedProductId;
+    }
   }
   if (fieldUpdate.customDimensions !== undefined && fieldUpdate.customDimensions !== null) {
     next.fields.customDimensions = fieldUpdate.customDimensions;

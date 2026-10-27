@@ -724,6 +724,9 @@ export async function executeAtualizarQualificacao(
   const fieldUpdate: FieldUpdate = { category: categoria, quantity: input.quantity, customDimensions: input.customDimensions, personalization: undefined, desiredDeadline: null, deliveryData: null };
   const draftAtualizado = mergeSignalsIntoDraft(draftAtual, resolution, fieldUpdate, "CUSTOMER", {
     customerExplicitlyRequestsCatalogInstead: input.customerExplicitlyRequestsCatalogInstead,
+    // Etapa 8D — ativa a proteção contra sobrescrita de quantity já
+    // confirmado por um sinal fraco (ver MergeSignalsOptions.currentMessageText).
+    currentMessageText: context.currentMessageText ?? null,
   });
   const qualification = computeQualificationState(draftAtualizado);
   draftAtualizado.qualificationStatus = qualification.qualificationStatus;
@@ -928,8 +931,28 @@ export async function executeAtualizarQualificacao(
     // patch — só aqui (meta_brain_tools.ts) tem acesso a Firestore; nunca
     // inventa/aproxima (resolveMaterialId já é fail-closed: devolve null
     // em caso de ambiguidade ou material desconhecido).
+    //
+    // Etapa 8D — ACHADO REAL (reprodução do teste 11 da Etapa 7E): a
+    // mensagem que faz a troca EXPLÍCITA de produto ("Na verdade, prefiro
+    // uma placa de acrílico.") frequentemente nomeia o material como
+    // parte do PRÓPRIO NOME do produto ("placa DE ACRÍLICO"), nunca como
+    // uma confirmação deliberada e isolada de material — diferente de
+    // `customDimensions`/`quantity` (Etapa 7F), que chegam por argumentos
+    // ESTRUTURADOS dedicados da própria chamada (nunca interpretados de
+    // texto livre), `materialTexto` é sempre uma interpretação textual,
+    // mais propensa a casar incidentalmente com o nome do produto do que
+    // a representar uma escolha de material de verdade. Por isso, igual a
+    // `temTampa`/`tampaModelo`/`modeloReferencia` (nenhum dos quais tem
+    // uma exceção "mesma mensagem" no reset de troca), `materialId` NUNCA
+    // é resolvido/reaplicado na própria mensagem de troca — só passa a
+    // valer a partir de uma mensagem SEGUINTE, que então o trata como
+    // "1º seed" normal da categoria nova (fluxo já existente, sem
+    // exceção nenhuma). Resolver aqui também arriscava desambiguar entre
+    // variantes de espessura usando `atual.thicknessMm` — a espessura da
+    // categoria ANTIGA, ainda não resetada neste ponto do código —, um
+    // segundo vazamento de contexto independente do primeiro.
     let materialIdResolvido: string | null = null;
-    if (aplicarDadosTecnicosDestaChamada && input.categoryQualificationSignals?.materialTexto) {
+    if (!resetPatchTrocaDeProduto && aplicarDadosTecnicosDestaChamada && input.categoryQualificationSignals?.materialTexto) {
       const cfg = await loadErpConfig();
       const materiaisReais = materiaisParaResolucao(cfg?.materiais ?? []);
       materialIdResolvido = resolveMaterialId(input.categoryQualificationSignals.materialTexto, materiaisReais, atual.thicknessMm ?? null);

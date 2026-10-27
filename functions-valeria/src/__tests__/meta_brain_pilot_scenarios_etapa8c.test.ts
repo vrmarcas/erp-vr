@@ -68,11 +68,19 @@ d8cBateria("Etapa 8C — bateria de 5 conversas sintéticas (modo roteirizado)",
     expect(r3.respostaValeria?.text ?? "").not.toMatch(/invent|fabricad/i);
   });
 
-  test("Cenário 2 — informações fora de ordem: dimensão/espessura chegam corretas; ACHADO REAL documentado — quantidade informada ANTES da categoria é perdida (default 1), nunca corrigido nesta etapa", async () => {
+  test("Cenário 2 — informações fora de ordem: quantidade informada ANTES da categoria é preservada (corrigido na Etapa 8D — ver catalog_draft.ts::mergeSignalsIntoDraft)", async () => {
     const uid = uniq("uid_8c_s2");
     await seedMaster(uid);
     const sessionId = uniq("sess_8c_s2");
     await enviar(uid, sessionId, "Preciso de 10 unidades, pode ser qualquer acabamento.");
+    // Etapa 8D — ACHADO REAL (documentado como caracterização na Etapa 8C,
+    // corrigido aqui): esta mensagem falso-positiva "uma caixa" como
+    // quantity=1 no mock (`extractScriptedSignals`) — mesma ambiguidade
+    // artigo/numeral já confirmada genuína/não resolvível por regex na
+    // Etapa 7K. Antes da correção, isso sobrescrevia incondicionalmente a
+    // quantidade 10 já confirmada; agora `mergeSignalsIntoDraft` exige
+    // evidência forte (dígito/numeral != um-uma/a palavra "quantidade")
+    // para sobrescrever um valor já confirmado — preserva 10.
     await enviar(uid, sessionId, "Ah, é pra uma caixa de acrílico.");
     const r3 = await enviar(uid, sessionId, "30x20x10 cm, 3mm de espessura.");
 
@@ -82,8 +90,7 @@ d8cBateria("Etapa 8C — bateria de 5 conversas sintéticas (modo roteirizado)",
     expect(b.alturaMm).toBe(200);
     expect(b.profundidadeMm).toBe(100);
     expect(b.espessuraMm).toBe(3);
-    // ACHADO REAL (ver meta_brain_pilot_scenarios_etapa8c.ts): o comportamento desejável seria quantidade=10 (preservada desde a mensagem 1); o comportamento ATUAL reseta para o default 1 quando a categoria chega depois. Documentado aqui como um teste de CARACTERIZAÇÃO (prova o estado real, nunca finge que está correto) — reportar para uma etapa futura de correção, NUNCA corrigido nesta Etapa 8C (fora do escopo autorizado).
-    expect(b.quantidade).toBe(1);
+    expect(b.quantidade).toBe(10); // Etapa 8D — nunca mais perdida/resetada para o default 1.
   });
 
   test("Cenário 3 — troca de produto no meio da conversa: campos antigos resetados, quantity só reaplicada se reafirmada", async () => {
