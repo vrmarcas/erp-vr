@@ -17,8 +17,12 @@
  * Prover requisitos antes de rodar (dois Firebase Emulators já
  * iniciados nesta rodada, processos separados, nunca iniciados por este
  * script):
- *   ERP:     JAVA_HOME=/opt/homebrew/opt/openjdk firebase emulators:start
- *            (em go-live/functions_local_test_9l, portas 8080/9099/5001)
+ *   ERP:     JAVA_HOME=/opt/homebrew/opt/openjdk ERP_BRIDGE_SECRET=e2e_secret_sintetico firebase emulators:start --project demo-erp-homolog
+ *            (em go-live/functions_local_test_9l, portas 8080/9099/5001 —
+ *            ERP_BRIDGE_SECRET precisa estar exportada ANTES do start:
+ *            simula o binding real do Secret Manager, rodada "ajustes
+ *            finais" 2026-10-28 — valor tem que bater com ERP_SECRET
+ *            abaixo)
  *   Central: firebase emulators:start --only firestore
  *            --project demo-erp-vrmarcas-bridge
  *            --config firebase.erp-bridge-local-test.json (porta 8090)
@@ -39,6 +43,15 @@ void admin.firestore();
 
 const RUN = Date.now(); // sufixo único por execução — evita colisão de dedupe (meta_idempotency.ts) entre execuções repetidas deste script contra o mesmo Firestore Emulator de longa duração.
 const ERP_SECRET = "e2e_secret_sintetico";
+// Rodada "ajustes finais" (2026-10-28): o secret da ponte agora vem de
+// Secret Manager (ERP_BRIDGE_SECRET_NAME, erp_bridge_client.ts), nunca
+// mais do Firestore. Neste processo (simula a Central, chamadas em
+// processo) basta a env var. Do lado ERP (processo SEPARADO, o Functions
+// Emulator real), a MESMA env var precisa estar exportada no shell ANTES
+// de `firebase emulators:start` (ver comando no cabeçalho deste arquivo)
+// — é exatamente assim que o binding real do Secret Manager se comporta
+// em produção (o valor chega só via process.env, nunca Firestore).
+process.env.ERP_BRIDGE_SECRET = ERP_SECRET;
 const APP_SECRET = "meta_app_secret_e2e";
 const RUNSUF = String(RUN).slice(-6);
 const PILOT_PHONE_VITRE = "5511900" + RUNSUF;
@@ -189,9 +202,10 @@ async function main() {
     financeiro: { overhead: 41.16, vrml: 20, impostos: 0 },
     materiais: [{ nome: "Acrílico Cristal 3mm", rsm2: 150, comp: 200, larg: 300, custo: 9000 }],
   });
+  // "secret" não é mais lido daqui (rodada "ajustes finais") — só baseUrl
+  // continua no Firestore da Central, nunca sensível.
   await admin.firestore().collection("erp_bridge_config").doc("default").set({
     baseUrl: "http://127.0.0.1:5001/demo-erp-homolog/us-central1",
-    secret: ERP_SECRET,
   });
   await admin.firestore().collection("vitre_produtos").doc("SKU-E2E-1").set({
     sku: "SKU-E2E-1", nome: "Caixa Acrílica E2E", categoria: "caixa", status: "ativo", ativoValeria: true,
@@ -217,14 +231,12 @@ async function main() {
   const erpApp = admin.initializeApp({ projectId: "demo-erp-homolog" }, "erpApp");
   const erpDb = erpApp.firestore();
   await erpDb.collection("erp_vr").doc("valeria_config").set({ data: JSON.stringify({ secret: ERP_SECRET }), ts: Date.now() });
-  // Rodada "fechamento da publicação controlada" (2026-10-28):
-  // valeriaConsultarClientePorTelefone/valeriaPrepararCadastroProvisorio/
-  // valeriaCriarRascunhoPersonalizado agora exigem o secret DEDICADO da
-  // ponte (erp_bridge_auth.ts::checkBridgeAuth), nunca mais o
-  // administrativo acima. Mesmo valor sintético aqui só para não
-  // reescrever o cliente HTTP deste script — não há distinção de
-  // segurança a provar NESTE teste (já coberta por auditoria de código).
-  await erpDb.collection("erp_vr").doc("erp_bridge_config").set({ data: JSON.stringify({ secret: ERP_SECRET }), ts: Date.now() });
+  // Rodada "ajustes finais" (2026-10-28): valeriaConsultarClientePorTelefone/
+  // valeriaPrepararCadastroProvisorio/valeriaCriarRascunhoPersonalizado
+  // agora exigem o secret DEDICADO da ponte via Secret Manager
+  // (erp_bridge_auth.ts::ERP_BRIDGE_SECRET_NAME), nunca mais Firestore —
+  // nenhum seed aqui; a env var precisa estar exportada no shell ANTES
+  // de iniciar o Functions Emulator do ERP (ver cabeçalho deste arquivo).
   await erpDb.collection("vitre_produtos").doc("SKU-E2E-1").set({
     sku: "SKU-E2E-1", nome: "Caixa Acrílica E2E", categoria: "caixa", status: "ativo", ativoValeria: true,
     precoVenda: 150, custo: 60, prazoDias: 5, descricaoCurta: "Caixa acrílica E2E", fotos: ["f.jpg"],
@@ -451,7 +463,7 @@ async function main() {
     // Aponta a ponte para uma porta sem NADA escutando — simula ERP fora
     // do ar sem tocar o Functions Emulator real (que outros cenários
     // ainda usam depois deste).
-    await admin.firestore().collection("erp_bridge_config").doc("default").set({ baseUrl: "http://127.0.0.1:59999/demo-erp-homolog/us-central1", secret: ERP_SECRET });
+    await admin.firestore().collection("erp_bridge_config").doc("default").set({ baseUrl: "http://127.0.0.1:59999/demo-erp-homolog/us-central1" });
     _resetErpBridgeConfigCacheParaTeste(); // erp_bridge_client.ts cacheia a config em memória no 1º read — sem isto, a mudança acima nunca seria lida de novo.
     const mock = installMockFetch([
       {
@@ -483,7 +495,7 @@ async function main() {
       assertEquals(toolResult.data.customQuoteDraftCreated, false, "...mas customQuoteDraftCreated deveria ser FALSE — o backend nunca reporta sucesso de persistência quando a ponte falhou");
     } finally {
       mock.restore();
-      await admin.firestore().collection("erp_bridge_config").doc("default").set({ baseUrl: "http://127.0.0.1:5001/demo-erp-homolog/us-central1", secret: ERP_SECRET });
+      await admin.firestore().collection("erp_bridge_config").doc("default").set({ baseUrl: "http://127.0.0.1:5001/demo-erp-homolog/us-central1" });
       _resetErpBridgeConfigCacheParaTeste();
     }
   });

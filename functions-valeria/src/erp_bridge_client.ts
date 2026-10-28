@@ -22,26 +22,40 @@ import * as admin from "firebase-admin";
 const CONFIG_COL = "erp_bridge_config";
 const CONFIG_DOC = "default";
 
+/**
+ * Nome do secret no Secret Manager — MESMO nome usado pelo lado ERP
+ * (go-live/functions/src/erp_bridge_auth.ts::ERP_BRIDGE_SECRET_NAME),
+ * o mesmo valor em ambos os projetos. Vinculado via
+ * `functions.runWith({secrets:[ERP_BRIDGE_SECRET_NAME]})` em
+ * `meta_webhook.ts` (rodada "ajustes finais", 2026-10-28) — CORRIGIDO
+ * nesta rodada: antes, o secret vinha de `erp_bridge_config/default.secret`
+ * no Firestore da própria Central, inconsistente com o pedido de usar
+ * Secret Manager. `baseUrl` (nunca sensível) continua no Firestore.
+ */
+export const ERP_BRIDGE_SECRET_NAME = "ERP_BRIDGE_SECRET";
+
 export interface ErpBridgeConfig {
   baseUrl: string; // ex.: "https://us-central1-erp-vrmarcas.cloudfunctions.net" em produção real; local-test aponta para o Functions Emulator do ERP.
-  secret: string;  // mesmo valor de erp_vr/valeria_config.secret no projeto do ERP — NUNCA logado, NUNCA exposto em erro.
+  secret: string;  // lido de process.env[ERP_BRIDGE_SECRET_NAME] (Secret Manager) — NUNCA do Firestore, NUNCA logado, NUNCA exposto em erro.
 }
 
-let cachedConfig: ErpBridgeConfig | null = null;
+let cachedBaseUrl: string | null = null;
 
 export async function loadErpBridgeConfig(): Promise<ErpBridgeConfig> {
-  if (cachedConfig) return cachedConfig;
-  const snap = await admin.firestore().collection(CONFIG_COL).doc(CONFIG_DOC).get();
-  if (!snap.exists) throw new Error("ERP_BRIDGE_NAO_CONFIGURADO: erp_bridge_config/default ausente — a ponte Central→ERP não está configurada neste ambiente.");
-  const data = snap.data() as Partial<ErpBridgeConfig>;
-  if (!data.baseUrl || !data.secret) throw new Error("ERP_BRIDGE_CONFIG_INCOMPLETA: baseUrl e secret são obrigatórios em erp_bridge_config/default.");
-  cachedConfig = { baseUrl: data.baseUrl, secret: data.secret };
-  return cachedConfig;
+  const secret = process.env[ERP_BRIDGE_SECRET_NAME] || "";
+  if (!secret) throw new Error(`ERP_BRIDGE_SECRET_AUSENTE: ${ERP_BRIDGE_SECRET_NAME} não vinculado a esta Function (Secret Manager) — a ponte Central→ERP não está configurada neste ambiente.`);
+  if (!cachedBaseUrl) {
+    const snap = await admin.firestore().collection(CONFIG_COL).doc(CONFIG_DOC).get();
+    const data = snap.exists ? (snap.data() as Partial<ErpBridgeConfig>) : null;
+    if (!data?.baseUrl) throw new Error("ERP_BRIDGE_CONFIG_INCOMPLETA: baseUrl é obrigatório em erp_bridge_config/default (Firestore da Central — nunca sensível, só a URL do ERP).");
+    cachedBaseUrl = data.baseUrl;
+  }
+  return { baseUrl: cachedBaseUrl, secret };
 }
 
 /** Só para testes — nunca chamado em código de produção real. */
 export function _resetErpBridgeConfigCacheParaTeste(): void {
-  cachedConfig = null;
+  cachedBaseUrl = null;
 }
 
 async function chamarErp(path: string, opts: { method: "GET" | "POST"; query?: Record<string, string>; body?: unknown }): Promise<any> {

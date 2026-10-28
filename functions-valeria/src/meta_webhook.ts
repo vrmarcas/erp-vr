@@ -65,6 +65,12 @@ import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./
 import { resolveBrainForEvent } from "./meta_brain_wiring";
 import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
+// Rodada "ajustes finais" (2026-10-28) — o secret da ponte Central→ERP
+// agora vem de Secret Manager (nunca mais do Firestore da própria
+// Central) — ver erp_bridge_client.ts. Precisa estar vinculado a ESTA
+// Function para existir em process.env no momento em que
+// resolveBrainForEvent/executeTool chamarem a ponte.
+import { ERP_BRIDGE_SECRET_NAME } from "./erp_bridge_client";
 
 // ACHADO (rodada "preparação final para publicação", 2026-10-28): a
 // Function hoje publicada em erp-vrmarcas-homolog (deploy de 2026-10-21,
@@ -79,7 +85,7 @@ import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 // nem seu valor exposto). Preparado agora para o próximo deploy — nunca
 // aplicado sozinho a nada em produção (`secrets` só declara o BINDING;
 // o valor em si continua exclusivamente no Secret Manager).
-const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN", OPENAI_API_KEY_SECRET_NAME];
+const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN", OPENAI_API_KEY_SECRET_NAME, ERP_BRIDGE_SECRET_NAME];
 
 const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES });
 

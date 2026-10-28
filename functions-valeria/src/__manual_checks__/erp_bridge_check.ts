@@ -47,6 +47,16 @@ async function main() {
   const { emptyTechnicalBriefing } = await import("../technical_briefing");
   const { fsWrite } = await import("../kv_store");
 
+  // Rodada "ajustes finais" (2026-10-28) — ACHADO: este script nunca
+  // seedava `erp_bridge_config/default` (baseUrl) nem a env var do
+  // secret, dependendo silenciosamente de outro script já ter deixado
+  // esse estado no mesmo Firestore Emulator de longa duração. Corrigido
+  // para ser autossuficiente — mesmo contrato de webhook_e2e_check.ts.
+  process.env.ERP_BRIDGE_SECRET = process.env.ERP_BRIDGE_SECRET || "erp_bridge_check_secret_sintetico";
+  await admin.firestore().collection("erp_bridge_config").doc("default").set({
+    baseUrl: "http://127.0.0.1:5001/demo-erp-homolog/us-central1",
+  });
+
   // Mesmo padrão de seed real já usado por
   // meta_custom_quote_orchestrator_firestore_emulator.test.ts (Fase 3.6D)
   // — preço REAL (pricing.ts/quote_core.ts), nunca inventado aqui.
