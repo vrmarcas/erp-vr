@@ -225,6 +225,26 @@ function sequencedOpenAiFetchMock(responses: Array<Record<string, unknown>>) {
   return calls;
 }
 
+/** Como sequencedOpenAiFetchMock, mas com um atraso REAL (setTimeout) antes de cada resposta da OpenAI — necessário para provar de verdade o teto PILOT_SAFE_MAX_WALL_CLOCK_MS (meta_brain_wiring.ts), que mede tempo de parede real, nunca contagem de chamadas. Graph API sempre instantânea. */
+function sequencedOpenAiFetchMockWithDelay(entries: Array<{ response: Record<string, unknown>; delayMs: number }>) {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  let openAiCallIndex = 0;
+  (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+    calls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+    if (url.includes("api.openai.com")) {
+      const entry = entries[Math.min(openAiCallIndex, entries.length - 1)];
+      openAiCallIndex++;
+      await new Promise((resolve) => setTimeout(resolve, entry.delayMs));
+      return { ok: true, status: 200, json: async () => entry.response };
+    }
+    if (url.includes("graph.facebook.com") || url.includes("/messages")) {
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: `wamid.OUT_${calls.length}` }] }) };
+    }
+    throw new Error(`fetch inesperado nesta prova: ${url}`);
+  });
+  return calls;
+}
+
 function openAiTextResponse(content: string, promptTokens: number, completionTokens: number) {
   return {
     choices: [{ message: { content }, finish_reason: "stop" }],
@@ -416,7 +436,9 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     // os dois caminhos: este é um resultado CONHECIDO (zero tokens
     // cobrados), não incerto, então reconciliar para US$0 é o
     // comportamento correto, não um bug.
-    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string) => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+      calls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
       if (url.includes("api.openai.com")) throw new Error("ETIMEDOUT — simula timeout real de rede");
       return { ok: true, status: 200, json: async () => ({ messages: [{ id: "wamid.OUT" }] }) };
     });
@@ -429,6 +451,13 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // a mensagem contou para a cota do piloto mesmo sem resposta — é uma tentativa real.
     expect(status.costUsdReserved).toBeCloseTo(0, 6); // reconciliado para o custo real (zero tokens cobrados nesta falha de rede) — nunca o pior caso.
+
+    // Mesmo sem resposta real do GPT-5-mini (PROVIDER_ERROR), a
+    // contingência ainda é enviada — cliente nunca em silêncio total.
+    const sendCall = calls.find((c) => c.url.includes("/messages"));
+    expect(sendCall).toBeDefined();
+    const sendBody = sendCall!.body as { text?: { body: string } };
+    expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você.");
   });
 
   describe("achados AO VIVO da 2ª mensagem paga real do piloto (2026-10-28) — MAX_TOKENS e soma de custos", () => {
@@ -519,9 +548,18 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       await handleMetaWebhookPost(req, res as never);
 
       expect(res.statusCode).toBe(200); // MAX_TOKENS é um encerramento limpo, nunca um erro/exceção.
-      expect(calls.some((c) => c.url.includes("/messages"))).toBe(false); // sem texto final, nunca envia nada ao WhatsApp.
       expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(3); // corta ANTES da 4ª chamada (que maxToolIterations ainda permitiria).
       expect(warnSpy.mock.calls.some((args) => String(args[0]).includes("motivo=MAX_TOKENS"))).toBe(true); // confirma que foi ESTE motivo, não MAX_ITERATIONS ou outro.
+
+      // Rodada "correção de latência e conclusão do atendimento"
+      // (2026-10-28) — sem resposta REAL do GPT-5-mini, mas o cliente
+      // NUNCA fica em silêncio total: uma mensagem de contingência fixa
+      // (nunca inventa produto/preço/disponibilidade) é enviada.
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined();
+      const sendBody = sendCall!.body as { to: string; text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você.");
+      expect(sendBody.to).toBe("5562999396135"); // mesmo destinatário normalizado da resposta real.
 
       const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
@@ -536,7 +574,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       // dos 20.000 tokens cumulativos. maxToolIterations=4 limitaria de
       // qualquer forma, mas este teste prova especificamente que o teto
       // FINANCEIRO (independente do de tokens) também segue funcionando.
-      sequencedOpenAiFetchMock([
+      const calls = sequencedOpenAiFetchMock([
         openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
         openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
         openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
@@ -552,6 +590,13 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       // assim, nunca excede o pior caso reservado por mensagem.
       expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_2_BUDGET_CONFIG.perMessageReserveUsd);
       expect(status.messagesCount).toBe(1);
+
+      // Sem FINAL_TEXT (bloqueado pelo cost guard), mas ainda assim a
+      // contingência é enviada — cliente nunca fica em silêncio total.
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined();
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você.");
     });
 
     test("falha de ferramenta (tool não registrada) — tratada graciosamente por meta_brain_tools.ts, nunca derruba o webhook; reconciliação ainda soma corretamente", async () => {
@@ -585,9 +630,9 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
     test("atendimento com histórico antigo de testes (historyLimit) — só as PILOT_SAFE_HISTORY_LIMIT (10) mensagens mais recentes são reenviadas à OpenAI, nunca a conversa inteira", async () => {
       // Semeia 15 mensagens antigas (mais do que o novo historyLimit de 10) na conversa, com timestamps crescentes.
-      const conversaRef = colStore("valeria_meta_homolog_conversas")["1__6135"] ?? {};
-      colStore("valeria_meta_homolog_conversas")["1__6135"] = { ...conversaRef, modoAtendimento: "ia" };
-      const mensagensKey = "valeria_meta_homolog_conversas/1__6135/mensagens";
+      const conversaRef = colStore("valeria_meta_homolog_conversas")["1__556299396135"] ?? {};
+      colStore("valeria_meta_homolog_conversas")["1__556299396135"] = { ...conversaRef, modoAtendimento: "ia" };
+      const mensagensKey = "valeria_meta_homolog_conversas/1__556299396135/mensagens";
       for (let i = 1; i <= 15; i++) {
         colStore(mensagensKey)[`wamid.HIST${i}`] = {
           externalMessageId: `wamid.HIST${i}`,
@@ -614,6 +659,86 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
     test("nenhuma escrita no ERP real em nenhum cenário deste arquivo — erp_bridge_config nunca foi semeado, logo a ponte nunca teria como funcionar mesmo que uma ferramenta tentasse", () => {
       expect(colStore("erp_bridge_config")).toEqual({}); // nunca semeado por nenhum teste — replica o estado real de erp-vrmarcas-homolog hoje.
+    });
+  });
+
+  describe("rodada 'correção de latência e conclusão do atendimento' (2026-10-28) — maxWallClockMs e resposta de contingência", () => {
+    test("variação de latência — o MESMO padrão real observado (2.302ms+3.346ms+13.096ms≈18,7s) que falhava com o teto antigo (20s) agora completa dentro do novo teto (35s) e produz resposta final de verdade", async () => {
+      jest.setTimeout(30000);
+      const calls = sequencedOpenAiFetchMockWithDelay([
+        { response: openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3914, 87), delayMs: 2302 },
+        { response: openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 4064, 218), delayMs: 3346 },
+        { response: openAiTextResponse("Trabalhamos com acrílico e MDF — qual você prefere?", 4151, 300), delayMs: 13096 },
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.LATENCIAREAL1", PILOT_PHONE, "quero uma placa personalizada", 1700002000));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(3);
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined();
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Trabalhamos com acrílico e MDF — qual você prefere?"); // resposta REAL do modelo — nunca a contingência, porque desta vez terminou a tempo.
+    }, 30000);
+
+    test("MAX_WALL_CLOCK genuíno com o novo teto (35s) — 4 chamadas realmente lentas ultrapassam de verdade; contingência enviada, nunca a resposta real (que nunca chegou a existir)", async () => {
+      jest.setTimeout(60000);
+      // 3 chamadas de 12s = 36s > 35s (o novo teto) — o corte precisa
+      // acontecer ANTES da 4ª chamada (que maxToolIterations=4 ainda
+      // permitiria) para provar MAX_WALL_CLOCK especificamente, nunca
+      // MAX_ITERATIONS (achado do próprio desenvolvimento deste teste:
+      // com 4×9s=36s, as 4 chamadas cabiam inteiras ANTES do teto,
+      // porque a checagem só roda no INÍCIO de cada iteração — nunca
+      // durante uma chamada em andamento).
+      const calls = sequencedOpenAiFetchMockWithDelay([
+        { response: openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 80), delayMs: 12000 },
+        { response: openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 3900, 80), delayMs: 12000 },
+        { response: openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3900, 80), delayMs: 12000 },
+        { response: openAiTextResponse("nunca deveria chegar aqui — a 4ª chamada é cortada pelo teto de tempo", 100, 10), delayMs: 12000 },
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.MAXWALLCLOCK1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700002100));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      // 3 chamadas de 12s = 36s > 35s — a checagem no início da 4ª
+      // iteração (maxToolIterations ainda permitiria) encontra o relógio
+      // já estourado e corta ali, sem nunca fazer a 4ª chamada.
+      const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com")).length;
+      expect(openAiCalls).toBe(3);
+
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined(); // contingência sempre enviada quando authorization===AUTHORIZED e não houve resposta real.
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você."); // NUNCA o texto "nunca deveria chegar aqui".
+    }, 60000);
+
+    test("falha de ferramenta + falha de envio da Meta — contingência tenta enviar, mas o próprio envio falha; webhook responde 200 (não é mais um 'resultado incerto' — a reserva já foi reconciliada antes do envio), nunca derruba o processo", async () => {
+      (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+        if (url.includes("api.openai.com")) return { ok: true, status: 200, json: async () => openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3900, 9200) };
+        if (url.includes("graph.facebook.com") || url.includes("/messages")) {
+          return { ok: false, status: 400, json: async () => ({ error: { message: "(#131030) Recipient phone number not in allowed list", code: 131030 } }) };
+        }
+        throw new Error(`fetch inesperado: ${url}${opts ? "" : ""}`);
+      });
+
+      const req = fakePostReq(msgEvent("wamid.FALHAENVIO1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700002200));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200); // a falha de ENVIO da contingência nunca deve virar 500 — a reconciliação do orçamento já aconteceu antes, de propósito.
+      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      expect(status.messagesCount).toBe(1); // cota consumida normalmente — a tentativa de responder foi real, mesmo que o envio final tenha falhado.
+    });
+
+    test("modo humano — NUNCA envia contingência, mesmo que o cérebro real estivesse autorizado (defesa em profundidade, igual ao bloqueio já existente)", async () => {
+      colStore("valeria_meta_homolog_conversas")["1__556299396135"] = { modoAtendimento: "humano" };
+      const calls = okOpenAiFetchMock();
+
+      const req = fakePostReq(msgEvent("wamid.MODOHUMANO1", PILOT_PHONE, "mensagem durante atendimento humano", 1700002300));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false); // nunca chega a chamar o cérebro.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(false); // nunca envia contingência nem resposta real — humano está atendendo.
     });
   });
 });

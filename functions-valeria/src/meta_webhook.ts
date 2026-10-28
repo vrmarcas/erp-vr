@@ -57,6 +57,8 @@ import {
 } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
+import { paraE164BR } from "./telefone";
+import * as crypto from "crypto";
 // Rodada "conexão final do GPT-5-mini ao webhook" (2026-10-28) — ver
 // meta_brain_wiring.ts para as 4 camadas obrigatórias que decidem se
 // `resolveBrainForEvent` devolve um `ValeriaLlmBrain` real ou (padrão,
@@ -214,9 +216,56 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd, ACTIVE_PILOT_BUDGET_CONFIG);
     }
 
-    if (!reply) return; // NoOpBrain, piloto bloqueado pelo orçamento, ou o cérebro real decidindo não responder — nunca envia nada
-
     const accessToken = process.env.META_ACCESS_TOKEN ?? "";
+
+    if (!reply) {
+      // Rodada "correção de latência e conclusão do atendimento"
+      // (2026-10-28) — achado real: antes desta correção, QUALQUER
+      // encerramento sem FINAL_TEXT (MAX_WALL_CLOCK, MAX_TOKENS,
+      // MAX_ITERATIONS, TRUNCATED_RESPONSE, EMPTY_RESPONSE,
+      // PROVIDER_ERROR, COST_GUARD_BLOCKED) deixava o cliente em
+      // silêncio total, mesmo já tendo um atendimento real em
+      // andamento (3 chamadas pagas, 3 ferramentas executadas com
+      // sucesso) — péssima experiência, e silenciosa demais para um
+      // operador perceber sem olhar logs. Só envia esta mensagem de
+      // CONTINGÊNCIA quando `authorization==="AUTHORIZED"` (uma
+      // tentativa REAL de verdade foi feita) e nunca durante
+      // atendimento humano (já checado acima). Nunca para NoOpBrain
+      // (authorization!=="AUTHORIZED") nem para o piloto bloqueado por
+      // orçamento/cota — nesses casos o silêncio continua sendo o
+      // comportamento correto (nada foi genuinamente tentado).
+      //
+      // Texto FIXO, deliberadamente — isto NUNCA substitui o GPT-5-mini
+      // em operação normal (só dispara quando ele JÁ falhou em
+      // terminar a tempo/dentro do orçamento): nunca inventa produto,
+      // preço, disponibilidade, nem confirma qualquer ação comercial
+      // — só reconhece o recebimento, verdadeiro por construção (a
+      // mensagem FOI recebida e persistida antes deste ponto).
+      //
+      // Chave de idempotência PRÓPRIA (nunca a mesma de uma resposta
+      // real) — nunca duplica em retry (mesma garantia de
+      // meta_idempotency.ts::reserveOutboundSend usada por
+      // sendMetaMessage). Destinatário normalizado pelo MESMO
+      // `paraE164BR` da resposta real (revisão 11) — nunca um
+      // passthrough do "from" cru.
+      if (authorization === "AUTHORIZED") {
+        const to = paraE164BR(evt.from)?.replace(/^\+/, "") ?? evt.from;
+        const idempotencyKey = `meta_brain_contingency_${crypto.createHash("sha256").update(evt.externalMessageId).digest("hex").slice(0, 32)}`;
+        await sendMetaMessage(
+          {
+            kind: "text",
+            phoneNumberId: evt.phoneNumberId,
+            to,
+            idempotencyKey,
+            text: "Recebi sua mensagem! Só um instante, já volto com você.",
+            replyToMessageId: evt.externalMessageId,
+          },
+          accessToken
+        );
+      }
+      return; // NoOpBrain, piloto bloqueado pelo orçamento, atendimento humano, ou contingência já enviada acima.
+    }
+
     await sendMetaMessage(
       {
         kind: "text",

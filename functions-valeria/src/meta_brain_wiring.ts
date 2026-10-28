@@ -163,12 +163,43 @@ export async function resolveBrainForEvent(fromNumber: string, session: CostGuar
   // run_real_shadow_test_cli.ts/meta_webhook_local_integration.ts, fora
   // do escopo desta correção).
   const PILOT_SAFE_HISTORY_LIMIT = 10;
+  // Achado real AO VIVO adicional (2ª mensagem paga do segundo piloto,
+  // 2026-10-28): com os dois tetos de tokens já corrigidos, o turno
+  // AINDA terminou sem resposta — desta vez por `maxWallClockMs`
+  // (20.000ms, DEFAULT_BRAIN_LIMITS, nunca tocado até agora). Latências
+  // reais observadas nas 3 chamadas desse turno: 2.302ms + 3.346ms +
+  // 13.096ms = 18.744ms — já perto do teto antigo mesmo sem chegar à 4ª
+  // chamada (`maxToolIterations` permitiria). Dimensionamento do novo
+  // valor, nunca arbitrário:
+  //  - Timeout por chamada à OpenAI: 30.000ms (OpenAiToolCallingClient,
+  //    llm_provider_openai.ts) — pior caso de 1 chamada.
+  //  - Timeout da Function (Gen1, confirmado via `gcloud functions
+  //    describe`): 60.000ms — teto RÍGIDO, controlado pelo GCP, nunca
+  //    alterado por este código (mudar isso é decisão de deploy/infra,
+  //    fora do escopo desta correção).
+  //  - Overhead ANTES do turno começar (assinatura, elegibilidade,
+  //    persistência da mensagem, reserva de orçamento, carregamento de
+  //    histórico, lock) — medido no mesmo log real: ~5.400ms entre o
+  //    início da Function e a 1ª chamada à OpenAI começar.
+  //  - Envio real (Graph API): timeout de 15.000ms por tentativa
+  //    (meta_message_sender.ts) — tipicamente completa em <1s (medido no
+  //    envio real da revisão 11), mas o orçamento precisa reservar
+  //    margem para o pior caso de UMA tentativa.
+  // Novo valor: 35.000ms — cobre com folga real o padrão já observado
+  // (18.744ms) mesmo com uma 4ª chamada adicional de até ~15s, e ainda
+  // deixa ~25.000ms de margem abaixo do teto rígido de 60.000ms da
+  // Function (60.000 - 35.000 = 25.000, cobrindo os ~5.400ms de
+  // overhead inicial + o envio, com folga real) — nunca elevado
+  // "indiscriminadamente": dimensionado para o pior caso já medido, não
+  // para "o máximo possível".
+  const PILOT_SAFE_MAX_WALL_CLOCK_MS = 35_000;
   const limits: BrainLimits = {
     ...DEFAULT_BRAIN_LIMITS,
     maxToolIterations: cfg.maxToolIterations,
     maxOutputTokens: safeMaxOutputTokens,
     maxTotalTokens: PILOT_SAFE_MAX_TOTAL_TOKENS,
     historyLimit: PILOT_SAFE_HISTORY_LIMIT,
+    maxWallClockMs: PILOT_SAFE_MAX_WALL_CLOCK_MS,
   };
   // ACHADO REAL (pego por um teste, nunca em produção): existe um
   // SEGUNDO teto cumulativo de 8.000 tokens, independente do acima —
