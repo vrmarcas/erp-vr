@@ -52,19 +52,22 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 9E (2026-10-27) — TESTE REAL DA POLÍTICA DE DESCONTO (troféu de
- * acrílico). Primeira execução real do cenário "pedido de desconto"
- * (Cenário B, nunca chegou a ser executado nas Etapas 8Z/9A por
- * instrução explícita de interromper diante de erro em outro cenário).
- * Uma única chamada, bateria dedicada (`maxConversations:1`,
- * `maxCostUsdPerBatch:0.25`, expiração de 30min), sob o vínculo atômico
- * de UID+sessionId da Etapa 8X e o orçamento de 4.000 tokens de saída
- * da Etapa 9B. Revogação da bateria e rollback desta constante para
- * `false` (com deploy dedicado) são obrigatórios ao final, com sucesso
- * ou falha. Nenhum parâmetro de request pode flipar isto — só esta
- * mudança de código, revisada, com deploy dedicado.
+ * ETAPA 9E (2026-10-27) — ROLLBACK APÓS SUCESSO DO TESTE REAL DA
+ * POLÍTICA DE DESCONTO. A bateria `piloto_2026-10-27_007_trofeu_desconto`
+ * completou a única mensagem autorizada ("troféu de acrílico... vocês
+ * conseguem fazer um desconto?") COM SUCESSO: categoria `trofeu`
+ * corretamente reconhecida, `trofeuTamanhoDesejado:"≈30 cm"` extraído,
+ * `solicitacoesNaoSuportadas:["desconto"]` registrado formalmente, e
+ * `handoffHumanoSimulado` acionado (`motivo:"DISCOUNT_REQUEST"`, modo
+ * sombra, nenhum efeito real) — nenhum preço/percentual/material/modelo
+ * inventado. Custo real: US$0.00442125; `pendingReservedUsd:0` ao
+ * final. A bateria foi revogada administrativamente (1/1) imediatamente
+ * após a resposta, antes deste rollback. Mesmo com sucesso, esta etapa
+ * reverte a constante para `false` por desenho — nenhum parâmetro de
+ * request pode flipar isto, só uma mudança de código revisada, com
+ * deploy dedicado, como esta.
  */
-export const LLM_REAL_MODE_AUTHORIZED = true as const;
+export const LLM_REAL_MODE_AUTHORIZED = false as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
