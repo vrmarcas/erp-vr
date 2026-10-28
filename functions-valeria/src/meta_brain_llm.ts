@@ -532,6 +532,16 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         // de efeito não contorna nada aqui: quem decide o efeito real é
         // sempre o executor, nunca este loop.
         const toolResult = await this.toolExecutor(call.toolName, call.arguments, executionContext);
+        // Achado real (rodada "piloto real restrito", 2026-10-28) —
+        // `handleInboundEvent` (usado pelo webhook publicado) descarta o
+        // `trace` inteiro (só `handleInboundEventWithTrace`, nunca
+        // chamado pelo webhook hoje, o preserva) — sem isto, não havia
+        // NENHUMA visibilidade de qual ferramenta foi chamada/falhou num
+        // turno real. Nunca loga `call.arguments`/`toolResult.data`
+        // (podem conter texto do cliente) — só nome, sucesso e código de
+        // erro, mesmo padrão de segurança já usado nos logs de erro
+        // existentes deste arquivo.
+        console.log(`[meta_brain_llm] ferramenta chamada: ${call.toolName} — ok=${toolResult.ok}${toolResult.ok ? "" : ` errorCode=${toolResult.errorCode}`}`);
         messages.push({ role: "tool", text: JSON.stringify(toolResult), toolCallId: call.id });
         toolCallTraces.push({
           toolName: call.toolName,

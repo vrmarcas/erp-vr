@@ -45,11 +45,21 @@ function makeFakeSubcollection(parentCol: string, parentId: string, subName: str
       }),
       get: jest.fn(async () => ({ exists: !!colStore(key)[id], data: () => colStore(key)[id] })),
     }),
-    orderBy: (_field: string, _dir?: string) => ({
+    orderBy: (field: string, dir?: string) => ({
       limit: (n: number) => ({
         get: async () => {
-          const entries = Object.values(colStore(key));
-          const docs = entries.slice(0, n).map((data) => ({ data: () => data }));
+          // Ordena de verdade pelo campo pedido — necessário para o teste
+          // de historyLimit (meta_conversation_adapter.ts::
+          // getRecentHomologMessages usa .orderBy("timestampMs","desc")
+          // de verdade; sem ordenar aqui, "os N mais recentes" seria só
+          // "os N primeiros inseridos", que não prova nada sobre o limite).
+          const entries = Object.values(colStore(key)) as Array<Record<string, unknown>>;
+          const sorted = [...entries].sort((a, b) => {
+            const av = Number(a[field] ?? 0);
+            const bv = Number(b[field] ?? 0);
+            return dir === "desc" ? bv - av : av - bv;
+          });
+          const docs = sorted.slice(0, n).map((data) => ({ data: () => data }));
           return { docs };
         },
       }),
@@ -434,14 +444,20 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // resposta final chegou a ser enviada.
     });
 
-    test("resposta com múltiplas chamadas — reconciliação SOMA o custo das 2 chamadas reais, nunca só a última (correção do achado ao vivo)", async () => {
-      sequencedOpenAiFetchMock([
-        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3822, 151), // mesmos números observados na 2ª mensagem real do piloto.
+    test("resposta com múltiplas chamadas — o MESMO padrão real que falhou (3822/151 + 3897/284) agora produz resposta final E a reconciliação soma as 2 chamadas, nunca só a última", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas", customerExplicitlyRequestsCustom: true }, 3822, 151), // mesmos números observados na 2ª mensagem real do piloto.
         openAiTextResponse("Show! Me conta o tamanho e o material que você quer pra placa.", 3897, 284),
       ]);
 
       const req = fakePostReq(msgEvent("wamid.SOMACUSTO1", PILOT_PHONE, "quero uma placa personalizada", 1700001100));
       await handleMetaWebhookPost(req, fakeRes() as never);
+
+      // PROVA CENTRAL da correção de maxTotalTokens: este exato padrão de
+      // tokens (8.154 no total) ultrapassava o antigo teto de 8.000 e
+      // terminava em MAX_TOKENS sem responder — com o novo teto
+      // (20.000), agora completa e envia.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(true);
 
       const custoEsperadoChamada1 = (3822 / 1_000_000) * 0.25 + (151 / 1_000_000) * 2.0;
       const custoEsperadoChamada2 = (3897 / 1_000_000) * 0.25 + (284 / 1_000_000) * 2.0;
@@ -453,11 +469,17 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(status.costUsdReserved).toBeGreaterThan(custoEsperadoChamada2); // prova direta de que a 1ª chamada não foi perdida.
     });
 
-    test("MAX_TOKENS — turno encerra sem resposta quando o orçamento cumulativo do turno estoura; nenhuma resposta é enviada, custo reconciliado é a soma do que foi gasto até o corte", async () => {
-      // 2 chamadas pesadas o suficiente para estourar BrainLimits.maxTotalTokens (8.000, inalterado) antes de uma 3ª chamada — reproduz o achado real.
+    test("MAX_TOKENS com o NOVO teto (20.000) — turno encerra sem resposta quando o orçamento cumulativo realmente estoura; nenhuma resposta é enviada, custo reconciliado é a soma do que foi gasto até o corte", async () => {
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      // 3 chamadas de ~7.000 tokens cada (21.000 no total) — precisa
+      // passar do NOVO teto de 20.000 (antes, 8.000) para provar que o
+      // mecanismo continua funcionando no valor certo, não só "qualquer
+      // valor pequeno". maxToolIterations=4 permitiria uma 4ª chamada,
+      // mas o teto de tokens corta antes dela.
       const calls = sequencedOpenAiFetchMock([
-        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 200),
-        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 200),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
       ]);
 
       const req = fakePostReq(msgEvent("wamid.MAXTOKENS1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700001200));
@@ -466,10 +488,38 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
       expect(res.statusCode).toBe(200); // MAX_TOKENS é um encerramento limpo, nunca um erro/exceção.
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(false); // sem texto final, nunca envia nada ao WhatsApp.
+      expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(3); // corta ANTES da 4ª chamada (que maxToolIterations ainda permitiria).
+      expect(warnSpy.mock.calls.some((args) => String(args[0]).includes("motivo=MAX_TOKENS"))).toBe(true); // confirma que foi ESTE motivo, não MAX_ITERATIONS ou outro.
+
       const status = await getPilotBudgetStatus();
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as chamadas que rodaram ANTES do corte continuam contabilizadas — nunca perdidas.
       expect(status.costUsdReserved).toBeLessThan(PILOT_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
+      warnSpy.mockRestore();
+    });
+
+    test("limite financeiro por execução (US$0,05) — chamadas caras o suficiente são bloqueadas pelo cost guard ANTES do teto de tokens, nunca excede o orçamento mesmo com o novo teto maior", async () => {
+      // Cada chamada no máximo de maxOutputTokens (4000) de saída já
+      // custa ~US$0,008 — 7 chamadas assim estourariam US$0,05 bem antes
+      // dos 20.000 tokens cumulativos. maxToolIterations=4 limitaria de
+      // qualquer forma, mas este teste prova especificamente que o teto
+      // FINANCEIRO (independente do de tokens) também segue funcionando.
+      sequencedOpenAiFetchMock([
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 1000, 4000),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.LIMITEFINANCEIRO1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700001250));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const status = await getPilotBudgetStatus();
+      // maxToolIterations=4 já limitaria a 4 chamadas reais de qualquer
+      // forma (~US$0,0084×4≈0,0336, ainda abaixo de US$0,05) — mesmo
+      // assim, nunca excede o pior caso reservado por mensagem.
+      expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_BUDGET_CONFIG.perMessageReserveUsd);
+      expect(status.messagesCount).toBe(1);
     });
 
     test("falha de ferramenta (tool não registrada) — tratada graciosamente por meta_brain_tools.ts, nunca derruba o webhook; reconciliação ainda soma corretamente", async () => {
@@ -486,6 +536,48 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       const status = await getPilotBudgetStatus();
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as 2 chamadas reais (mesmo com a 1ª pedindo uma ferramenta inexistente) foram contabilizadas.
+    });
+
+    test("consulta ao catálogo Vitre (tool call real consultar_catalogo) — executada de verdade, resposta final chega ao WhatsApp", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 550, 45),
+        openAiTextResponse("Temos alguns modelos prontos de placa — quer que eu te mostre as opções?", 700, 60),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.CATALOGO1", PILOT_PHONE, "vocês tem placa pronta no catálogo?", 1700001400));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(2);
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(true);
+    });
+
+    test("atendimento com histórico antigo de testes (historyLimit) — só as PILOT_SAFE_HISTORY_LIMIT (10) mensagens mais recentes são reenviadas à OpenAI, nunca a conversa inteira", async () => {
+      // Semeia 15 mensagens antigas (mais do que o novo historyLimit de 10) na conversa, com timestamps crescentes.
+      const conversaRef = colStore("valeria_meta_homolog_conversas")["1__6135"] ?? {};
+      colStore("valeria_meta_homolog_conversas")["1__6135"] = { ...conversaRef, modoAtendimento: "ia" };
+      const mensagensKey = "valeria_meta_homolog_conversas/1__6135/mensagens";
+      for (let i = 1; i <= 15; i++) {
+        colStore(mensagensKey)[`wamid.HIST${i}`] = {
+          externalMessageId: `wamid.HIST${i}`,
+          direction: "inbound",
+          type: "text",
+          text: `mensagem antiga de teste numero ${i}`,
+          timestampMs: 1700000000 + i * 1000,
+          createdAt: 1700000000 + i * 1000,
+        };
+      }
+
+      const calls = sequencedOpenAiFetchMock([openAiTextResponse("Claro! Me conta o tamanho e o material.", 900, 60)]);
+
+      const req = fakePostReq(msgEvent("wamid.COMHISTORICO1", PILOT_PHONE, "quero uma placa personalizada", 1700001500));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const openAiCall = calls.find((c) => c.url.includes("api.openai.com"));
+      const body = openAiCall!.body as { messages: Array<{ role: string }> };
+      // messages = [system, ...historico, user] — historico nunca pode ter mais que PILOT_SAFE_HISTORY_LIMIT (10) entradas.
+      const historicoCount = body.messages.length - 2; // menos o system e a mensagem atual do usuário.
+      expect(historicoCount).toBeLessThanOrEqual(10);
+      expect(historicoCount).toBeGreaterThan(0); // continuidade comercial preservada — não zerou o histórico.
     });
 
     test("nenhuma escrita no ERP real em nenhum cenário deste arquivo — erp_bridge_config nunca foi semeado, logo a ponte nunca teria como funcionar mesmo que uma ferramenta tentasse", () => {

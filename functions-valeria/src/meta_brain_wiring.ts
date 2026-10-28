@@ -97,7 +97,6 @@ export async function resolveBrainForEvent(fromNumber: string, session: CostGuar
     return { brain: new NoOpBrain(), authorization };
   }
 
-  const client = new CostGuardedLlmClient(new OpenAiToolCallingClient(apiKey), DEFAULT_COST_GUARD_LIMITS, session);
   // Rodada "piloto real restrito" (2026-10-28) — achado real AO VIVO
   // (1ª chamada paga de verdade do piloto): `erp_vr/valeria_meta_brain_config.
   // maxOutputTokens` foi configurado como 1024 (copiado sem perceber de um
@@ -117,7 +116,75 @@ export async function resolveBrainForEvent(fromNumber: string, session: CostGuar
   // Etapa 9B) continua controlando o tamanho da resposta ao cliente —
   // nunca este piso de tokens.
   const safeMaxOutputTokens = Math.max(cfg.maxOutputTokens, DEFAULT_BRAIN_LIMITS.maxOutputTokens);
-  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxToolIterations: cfg.maxToolIterations, maxOutputTokens: safeMaxOutputTokens };
+  // Achado real AO VIVO adicional (2ª e 3ª mensagens pagas do piloto,
+  // ambas com maxOutputTokens já corrigido): mesmo assim, MAX_TOKENS de
+  // novo — desta vez pelo teto CUMULATIVO do turno
+  // (`BrainLimits.maxTotalTokens`, soma de entrada+saída de TODAS as
+  // chamadas do turno), nunca tocado até agora, ainda em 8.000
+  // (DEFAULT_BRAIN_LIMITS). Medido neste mesmo pacote: o prompt de
+  // sistema (meta_brain_prompt.ts) sozinho já são ~3.300 tokens
+  // estimados, +~1.000 das 4 ferramentas (meta_brain_tools.ts,
+  // listToolSchemas()) — ~4.300 tokens de overhead FIXO por chamada,
+  // antes de qualquer histórico/mensagem do cliente (bate com os
+  // ~3.800-4.000 tokens de entrada observados ao vivo). A diretriz 32 do
+  // prompt ("sempre siga a próxima ação que atualizar_qualificacao
+  // devolver") e a 34 ("sempre que extrair um sinal relevante, mande em
+  // atualizar_qualificacao") exigem, por DESENHO, no mínimo 2 chamadas
+  // reais para qualquer mensagem comercial com conteúdo (1 chamada pede
+  // a ferramenta, 1 chamada verbaliza o resultado) — nunca um bug, é a
+  // arquitetura "backend decide, LLM verbaliza" documentada no próprio
+  // prompt. 2 chamadas de ~4.300 tokens de entrada cada já somam
+  // ~8.600+, estourando os 8.000 ANTES da 2ª chamada terminar.
+  // `maxToolIterations` já permite até 4 chamadas (config do piloto) —
+  // o teto cumulativo nunca acompanhou isso. Novo valor, dimensionado
+  // para comportar as 4 iterações já permitidas: 4 × (~4.600 entrada,
+  // com alguma folga de histórico/resultado de ferramenta crescente) +
+  // margem de saída (até 4.000 tokens por chamada, raramente usado por
+  // inteiro — picos reais observados: 87/151/284/668) ≈ 20.000.
+  // Continua MUITO abaixo do teto financeiro real que já protege cada
+  // execução: `DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerExecution=US$0,05`
+  // é verificado a cada chamada ANTES de qualquer requisição HTTP —
+  // mesmo 4 chamadas no pior caso absoluto (4.600 entrada + 4.000 saída
+  // cada) custariam ~4×((4600/1e6)*0,25+(4000/1e6)*2,00)≈US$0,037,
+  // ainda abaixo de US$0,05. Ou seja: aumentar este teto de tokens nunca
+  // amplia o teto financeiro real — só deixa de cortar o turno ANTES do
+  // teto financeiro ter chance de ser a razão de parar.
+  const PILOT_SAFE_MAX_TOTAL_TOKENS = 20_000;
+  // Otimização de contexto (mesma rodada) — 20 mensagens de histórico
+  // (padrão) inclui testes antigos não relacionados (ex.: "teste de
+  // recebimento da Valéria", de 21/10) na conversa de hoje. Não é o
+  // fator dominante do MAX_TOKENS de hoje (são só 5 mensagens curtas,
+  // poucas centenas de tokens no total) — o overhead fixo (prompt+
+  // ferramentas) domina, como já medido acima — mas é higiene real para
+  // conversas que crescerem: 10 (≈5 trocas recentes) preserva
+  // continuidade comercial sem carregar o histórico inteiro
+  // indefinidamente. Escopo só deste caminho (resolveBrainForEvent) —
+  // nunca o default global (usado também por run_real_pilot_cli.ts/
+  // run_real_shadow_test_cli.ts/meta_webhook_local_integration.ts, fora
+  // do escopo desta correção).
+  const PILOT_SAFE_HISTORY_LIMIT = 10;
+  const limits: BrainLimits = {
+    ...DEFAULT_BRAIN_LIMITS,
+    maxToolIterations: cfg.maxToolIterations,
+    maxOutputTokens: safeMaxOutputTokens,
+    maxTotalTokens: PILOT_SAFE_MAX_TOTAL_TOKENS,
+    historyLimit: PILOT_SAFE_HISTORY_LIMIT,
+  };
+  // ACHADO REAL (pego por um teste, nunca em produção): existe um
+  // SEGUNDO teto cumulativo de 8.000 tokens, independente do acima —
+  // `DEFAULT_COST_GUARD_LIMITS.maxTotalTokensPerExecution`
+  // (meta_brain_cost_guard.ts), verificado por `CostGuardedLlmClient`
+  // ANTES de cada chamada. Elevar só `BrainLimits.maxTotalTokens`
+  // (acima) sem elevar este seria inútil — o cost guard bloquearia a 3ª
+  // chamada por conta própria (`EXECUTION_TOKEN_LIMIT_EXCEEDED` →
+  // `COST_GUARD_BLOCKED`) antes do novo teto do loop ter qualquer
+  // chance de ser o motivo real. Mesmo padrão já existente no código
+  // (`MULTI_TURN_TEST_COST_GUARD_LIMITS`) para turnos de múltiplas
+  // chamadas: eleva só o teto de TOKENS por execução, NUNCA
+  // `maxCostUsdPerExecution` (US$0,05, o teto financeiro real,
+  // inalterado) nem `maxCostUsdPerSession`/`allowedModels`.
+  const pilotSafeCostGuardLimits = { ...DEFAULT_COST_GUARD_LIMITS, maxTotalTokensPerExecution: PILOT_SAFE_MAX_TOTAL_TOKENS };
+  const client = new CostGuardedLlmClient(new OpenAiToolCallingClient(apiKey), pilotSafeCostGuardLimits, session);
   // toolExecutor NÃO é passado — usa o padrão do construtor (`executeTool`
   // real, meta_brain_tools.ts), o MESMO caminho já wired à ponte
   // Central→ERP (REAL_ATUALIZAR_QUALIFICACAO_DEPS). historyLoader/
