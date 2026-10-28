@@ -128,15 +128,15 @@ jest.mock("../meta_brain_wiring", () => {
 import { handleMetaWebhookPost } from "../meta_webhook";
 import { REAL_BRAIN_ACTIVATION_ENV_VAR, resolveBrainForEvent } from "../meta_brain_wiring";
 import { OPENAI_API_KEY_ENV_VAR } from "../local_shadow_harness";
-import { getPilotBudgetStatus, PILOT_2_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
+import { getPilotBudgetStatus, PILOT_3_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
 
 // Rodada "conectar piloto 2 ao webhook real" (2026-10-28) — o caminho
-// real de meta_webhook.ts agora usa explicitamente PILOT_2_BUDGET_CONFIG
+// real de meta_webhook.ts agora usa explicitamente PILOT_3_BUDGET_CONFIG
 // (piloto 1 já esgotou sua cota, 3/3) — este arquivo testa o webhook
 // PUBLICADO de ponta a ponta, então precisa ler/validar o MESMO
 // documento que o código publicado realmente usa.
 const APP_SECRET = "meta_app_secret_pilot_budget_teste";
-const PILOT_PHONE = PILOT_2_BUDGET_CONFIG.authorizedNumber; // mesmo número do piloto autorizado de verdade — nunca um número de teste divergente.
+const PILOT_PHONE = PILOT_3_BUDGET_CONFIG.authorizedNumber; // mesmo número do piloto autorizado de verdade — nunca um número de teste divergente.
 const OUTRO_NUMERO = "5511999998888"; // fora da allowlist do piloto, de propósito.
 
 function sign(body: Buffer): string {
@@ -317,7 +317,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     const openAiCallsApos1 = calls.filter((c) => c.url.includes("api.openai.com")).length;
     expect(openAiCallsApos1).toBe(1); // PROVA: a 1ª chegou de verdade à OpenAI (mockada).
 
-    const status1 = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status1 = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status1.messagesCount).toBe(1);
     expect(status1.messagesRemaining).toBe(0); // maxMessages:1 — já esgotada após a 1ª.
 
@@ -331,7 +331,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(openAiCallsApos2).toBe(1); // PROVA CENTRAL: a 2ª NUNCA chegou a api.openai.com — bloqueada antes de qualquer chamada paga.
   });
 
-  test("resposta final do piloto 2 é encaminhada à Graph API com o destinatário normalizado (9º dígito BR) — nunca o 'from' cru do webhook", async () => {
+  test("resposta final do piloto 3 é encaminhada à Graph API com o destinatário normalizado (9º dígito BR) — nunca o 'from' cru do webhook", async () => {
     const calls = sequencedOpenAiFetchMock([openAiTextResponse("Claro! Me conta o tamanho e o material.", 400, 50)]);
 
     // PILOT_PHONE = "556299396135" (12 dígitos, SEM o 9º) — exatamente o
@@ -346,18 +346,21 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(sendBody.to).not.toBe(PILOT_PHONE); // prova direta de que NÃO é um passthrough do valor do webhook.
   });
 
-  test("piloto 1 (documento 'default') permanece intocado por qualquer atividade do piloto 2", async () => {
+  test("pilotos 1 ('default') e 2 ('pilot_2_resposta_whatsapp') permanecem intocados por qualquer atividade do piloto 3", async () => {
     okOpenAiFetchMock();
-    await handleMetaWebhookPost(fakePostReq(msgEvent("wamid.PILOTO2_ISOLAMENTO1", PILOT_PHONE, "mensagem do piloto 2", 1700000150)), fakeRes() as never);
+    await handleMetaWebhookPost(fakePostReq(msgEvent("wamid.PILOTO3_ISOLAMENTO1", PILOT_PHONE, "mensagem do piloto 3", 1700000150)), fakeRes() as never);
 
-    // meta_webhook.ts hoje só conhece ACTIVE_PILOT_BUDGET_CONFIG (piloto 2)
-    // — getPilotBudgetStatus(PILOT_BUDGET_CONFIG) lê o documento "default",
-    // que este arquivo NUNCA escreve (nenhum caminho do webhook publicado
-    // usa mais essa config) — prova que os dois documentos são realmente
+    // meta_webhook.ts hoje só conhece ACTIVE_PILOT_BUDGET_CONFIG (piloto 3)
+    // — getPilotBudgetStatus(PILOT_BUDGET_CONFIG)/(PILOT_2_BUDGET_CONFIG)
+    // leem os documentos "default"/"pilot_2_resposta_whatsapp", que este
+    // arquivo NUNCA escreve (nenhum caminho do webhook publicado usa
+    // mais essas configs) — prova que os 3 documentos são realmente
     // independentes, nunca compartilhando contador.
-    const { PILOT_BUDGET_CONFIG } = require("../meta_pilot_budget_guard") as typeof import("../meta_pilot_budget_guard");
+    const { PILOT_BUDGET_CONFIG, PILOT_2_BUDGET_CONFIG } = require("../meta_pilot_budget_guard") as typeof import("../meta_pilot_budget_guard");
     const statusPiloto1 = await getPilotBudgetStatus(PILOT_BUDGET_CONFIG);
-    expect(statusPiloto1.messagesCount).toBe(0); // documento "default" nunca escrito por este arquivo — piloto 1 real (3/3, remoto) está fora do alcance deste teste local, aqui só confirmamos que NADA aqui o tocaria.
+    const statusPiloto2 = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    expect(statusPiloto1.messagesCount).toBe(0); // documento "default" nunca escrito por este arquivo — piloto 1 real (3/3, remoto) está fora do alcance deste teste local.
+    expect(statusPiloto2.messagesCount).toBe(0); // documento "pilot_2_resposta_whatsapp" nunca escrito por este arquivo — piloto 2 real (1/1, remoto) idem.
   });
 
   test("evento duplicado (Meta reenvia o mesmo wamid) — a 2ª entrega não gera uma 2ª chamada à OpenAI nem consome uma 2ª vaga do piloto", async () => {
@@ -370,7 +373,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com")).length;
     expect(openAiCalls).toBe(1); // nunca 2 — o dedup de evento (meta_idempotency.ts) já barra antes de chegar ao piloto.
 
-    const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // nunca 2.
   });
 
@@ -389,7 +392,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(res.statusCode).toBe(200);
 
     expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false);
-    const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(0); // kill switch desligado nem chega a reservar — confirma que o piloto não "gasta" cota à toa.
   });
 
@@ -402,7 +405,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(res.statusCode).toBe(200);
 
     expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false); // bloqueado já na 4ª camada (meta_brain_wiring.ts authorizedNumbers), antes mesmo do guard do piloto.
-    const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(0);
   });
 
@@ -424,9 +427,9 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
     expect(res.statusCode).toBe(500); // Meta deve fazer retry — comportamento já existente de handleMetaWebhookPost, inalterado.
 
-    const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // a reserva FOI feita (requisito: reservar ANTES da chamada) e continua contando.
-    expect(status.costUsdReserved).toBeCloseTo(PILOT_2_BUDGET_CONFIG.perMessageReserveUsd, 6); // nunca devolvida — reconcilePilotBudgetAfterCall nunca foi chamada, porque o `await` lançou.
+    expect(status.costUsdReserved).toBeCloseTo(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd, 6); // nunca devolvida — reconcilePilotBudgetAfterCall nunca foi chamada, porque o `await` lançou.
   });
 
   test("timeout de rede real da OpenAI — ValeriaLlmBrain captura internamente (nunca lança); webhook responde 200 e reconcilia para o custo real observado (zero)", async () => {
@@ -448,7 +451,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     await handleMetaWebhookPost(req, res as never);
 
     expect(res.statusCode).toBe(200); // ValeriaLlmBrain não lança — comportamento já existente, inalterado por este piloto.
-    const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // a mensagem contou para a cota do piloto mesmo sem resposta — é uma tentativa real.
     expect(status.costUsdReserved).toBeCloseTo(0, 6); // reconciliado para o custo real (zero tokens cobrados nesta falha de rede) — nunca o pior caso.
 
@@ -485,7 +488,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(1); // resposta simples — nunca precisa de 2ª chamada.
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // PROVA: a resposta chegou de verdade ao envio (Graph API, mockada).
 
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       // custo = 1 chamada só (400 in / 60 out, preço gpt-5-mini): (400/1e6)*0.25 + (60/1e6)*2.00
       expect(status.costUsdReserved).toBeCloseTo((400 / 1_000_000) * 0.25 + (60 / 1_000_000) * 2.0, 6);
@@ -524,7 +527,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       const custoEsperadoChamada2 = (3897 / 1_000_000) * 0.25 + (284 / 1_000_000) * 2.0;
       const somaEsperada = custoEsperadoChamada1 + custoEsperadoChamada2; // ≈ US$0,002799 — o valor real observado no piloto.
 
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1); // 1 mensagem do usuário = 1 unidade de cota, mesmo com 2 chamadas internas.
       expect(status.costUsdReserved).toBeCloseTo(somaEsperada, 6); // NUNCA só custoEsperadoChamada2 (≈0,00154) — esse era o bug.
       expect(status.costUsdReserved).toBeGreaterThan(custoEsperadoChamada2); // prova direta de que a 1ª chamada não foi perdida.
@@ -561,10 +564,10 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você.");
       expect(sendBody.to).toBe("5562999396135"); // mesmo destinatário normalizado da resposta real.
 
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as chamadas que rodaram ANTES do corte continuam contabilizadas — nunca perdidas.
-      expect(status.costUsdReserved).toBeLessThan(PILOT_2_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
+      expect(status.costUsdReserved).toBeLessThan(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
       warnSpy.mockRestore();
     });
 
@@ -584,11 +587,11 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       const req = fakePostReq(msgEvent("wamid.LIMITEFINANCEIRO1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700001250));
       await handleMetaWebhookPost(req, fakeRes() as never);
 
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       // maxToolIterations=4 já limitaria a 4 chamadas reais de qualquer
       // forma (~US$0,0084×4≈0,0336, ainda abaixo de US$0,05) — mesmo
       // assim, nunca excede o pior caso reservado por mensagem.
-      expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_2_BUDGET_CONFIG.perMessageReserveUsd);
+      expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd);
       expect(status.messagesCount).toBe(1);
 
       // Sem FINAL_TEXT (bloqueado pelo cost guard), mas ainda assim a
@@ -610,7 +613,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       await handleMetaWebhookPost(req, res as never);
 
       expect(res.statusCode).toBe(200); // executeTool devolve TOOL_NOT_REGISTERED de forma controlada (meta_brain_tools.ts:1674) — nunca lança.
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as 2 chamadas reais (mesmo com a 1ª pedindo uma ferramenta inexistente) foram contabilizadas.
     });
@@ -726,7 +729,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       await handleMetaWebhookPost(req, res as never);
 
       expect(res.statusCode).toBe(200); // a falha de ENVIO da contingência nunca deve virar 500 — a reconciliação do orçamento já aconteceu antes, de propósito.
-      const status = await getPilotBudgetStatus(PILOT_2_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1); // cota consumida normalmente — a tentativa de responder foi real, mesmo que o envio final tenha falhado.
     });
 
@@ -740,5 +743,88 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false); // nunca chega a chamar o cérebro.
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(false); // nunca envia contingência nem resposta real — humano está atendendo.
     });
+  });
+
+  describe("rodada 'piloto 3 final, com correção de latência' (2026-10-28) — classificação SUCESSO / FALHA CONTROLADA / FALHA", () => {
+    const CONTINGENCY_TEXT = "Recebi sua mensagem! Só um instante, já volto com você.";
+
+    test("SUCESSO — resposta final comercial produzida pelo GPT-5-mini de verdade (com ferramentas) NUNCA é confundida com a contingência", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 550, 45),
+        openAiTextResponse("Temos placa em acrílico e MDF — qual você prefere?", 700, 60),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.CLASSSUCESSO1", PILOT_PHONE, "vocês tem placa pronta?", 1700003000));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined();
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Temos placa em acrílico e MDF — qual você prefere?"); // texto REAL do modelo.
+      expect(sendBody.text?.body).not.toBe(CONTINGENCY_TEXT); // NUNCA a contingência quando há sucesso real — distinção explícita exigida.
+    });
+
+    test("FALHA CONTROLADA — timeout/tokens/erro produz a contingência fixa, nunca conta como atendimento inteligente validado", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
+        openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3500, 3500),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.CLASSFALHACONTROLADA1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700003100));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200); // falha CONTROLADA — nunca um erro de verdade para a Meta.
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined(); // algo FOI enviado — nunca silêncio total.
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe(CONTINGENCY_TEXT); // é a contingência — NUNCA uma resposta comercial real, nunca confirma preço/produto/orçamento.
+      // Nunca promete retomada automática que o sistema não tem: o texto
+      // fixo só reconhece o recebimento, nunca diz "nossa equipe volta
+      // com você" (promessa que exigiria um mecanismo de retomada que
+      // não existe hoje).
+      expect(sendBody.text?.body).not.toMatch(/equipe|retorno automático|em breve/i);
+    });
+
+    test("FALHA (sem controle possível) — Graph API recusa o envio; nenhuma mensagem chega ao cliente, mas o processo não quebra nem perde a reserva de orçamento", async () => {
+      const calls: Array<{ url: string; body: unknown }> = [];
+      (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+        calls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+        if (url.includes("api.openai.com")) return { ok: true, status: 200, json: async () => openAiTextResponse("Olá! Posso te ajudar com a placa.", 400, 40) };
+        if (url.includes("graph.facebook.com") || url.includes("/messages")) {
+          return { ok: false, status: 400, json: async () => ({ error: { message: "(#131030) Recipient phone number not in allowed list", code: 131030 } }) };
+        }
+        throw new Error(`fetch inesperado: ${url}`);
+      });
+
+      const req = fakePostReq(msgEvent("wamid.CLASSFALHA1", PILOT_PHONE, "quero uma placa personalizada", 1700003200));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200); // resposta foi gerada e uma tentativa de envio foi feita — webhook não quebra pela Meta recusar.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // a TENTATIVA de envio aconteceu — a Graph API é quem recusou (FALHA, não "nada foi tentado").
+      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      expect(status.messagesCount).toBe(1); // cota consumida normalmente — mensagem recebida e processada de verdade.
+    });
+
+    test("latência próxima ao limite (33s, real) — ainda dentro do teto de 35.000ms, produz resposta final de verdade (SUCESSO), nunca a contingência", async () => {
+      jest.setTimeout(45000);
+      const calls = sequencedOpenAiFetchMockWithDelay([
+        { response: openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 80), delayMs: 11000 },
+        { response: openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3900, 80), delayMs: 11000 },
+        { response: openAiTextResponse("Perfeito! Qual o tamanho que você precisa?", 3900, 200), delayMs: 11000 },
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.LATENCIALIMITE1", PILOT_PHONE, "quero uma placa personalizada", 1700003300));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      // 3×11s=33s < 35s — passa pelas 3 checagens de maxWallClockMs com
+      // margem real (não garantida "absoluta" — só o que o teto permite).
+      const sendCall = calls.find((c) => c.url.includes("/messages"));
+      expect(sendCall).toBeDefined();
+      const sendBody = sendCall!.body as { text?: { body: string } };
+      expect(sendBody.text?.body).toBe("Perfeito! Qual o tamanho que você precisa?"); // SUCESSO real, não contingência.
+    }, 45000);
   });
 });

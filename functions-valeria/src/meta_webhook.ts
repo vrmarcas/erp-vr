@@ -70,18 +70,19 @@ import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_bra
 // (Firestore, nunca a `brainCostGuardSession` abaixo, que é só memória
 // de processo e não sobrevive a cold start/múltiplas instâncias) do
 // piloto supervisionado com GPT-5-mini real. Ver meta_pilot_budget_guard.ts.
-import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall, PILOT_2_BUDGET_CONFIG } from "./meta_pilot_budget_guard";
-// Rodada "conectar piloto 2 ao webhook real" (2026-10-28) — o piloto 1
-// (PILOT_BUDGET_CONFIG, 3 mensagens/US$0,25) já esgotou sua cota
-// (3/3); o caminho real do webhook passa a usar explicitamente o
-// piloto 2 (PILOT_2_BUDGET_CONFIG, documento
-// valeria_meta_pilot_budget/pilot_2_resposta_whatsapp, 1
-// mensagem/US$0,05) para este teste. Nunca uma troca automática/
-// dinâmica entre pilotos — só esta constante, escolhida explicitamente
-// aqui, de propósito (requisito: "não crie um mecanismo genérico
-// complexo de alternância"). Trocar de piloto no futuro volta a ser
-// uma edição de UMA linha aqui, nunca uma decisão em runtime.
-const ACTIVE_PILOT_BUDGET_CONFIG = PILOT_2_BUDGET_CONFIG;
+import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall, PILOT_3_BUDGET_CONFIG } from "./meta_pilot_budget_guard";
+// Rodada "piloto 3 final, com correção de latência" (2026-10-28) — os
+// pilotos 1 (3/3) e 2 (1/1) já esgotaram suas cotas; o caminho real do
+// webhook passa a usar explicitamente o piloto 3
+// (PILOT_3_BUDGET_CONFIG, documento
+// valeria_meta_pilot_budget/pilot_3_resposta_integrada, 1
+// mensagem/US$0,05) — primeiro teste real já com maxWallClockMs=35.000ms
+// (commit bb5654f) vigente. Nunca uma troca automática/dinâmica entre
+// pilotos — só esta constante, escolhida explicitamente aqui, de
+// propósito (requisito: "não crie um mecanismo genérico complexo de
+// alternância"). Trocar de piloto no futuro volta a ser uma edição de
+// UMA linha aqui, nunca uma decisão em runtime.
+const ACTIVE_PILOT_BUDGET_CONFIG = PILOT_3_BUDGET_CONFIG;
 import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 // Rodada "ajustes finais" (2026-10-28) — o secret da ponte Central→ERP
 // agora vem de Secret Manager (nunca mais do Firestore da própria

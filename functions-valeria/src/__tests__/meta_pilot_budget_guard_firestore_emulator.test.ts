@@ -367,5 +367,32 @@ d("meta_pilot_budget_guard — Firestore Emulator real", () => {
       const configInvalida = { ...PILOT_2, pilotId: "pilot/2" };
       await expect(guard.reservePilotBudgetForMessage(uniq("wamid.invalido"), PILOT_2.authorizedNumber, configInvalida)).rejects.toThrow(/pilotId inválido/);
     });
+
+    test("3 pilotos reais simultâneos (default/pilot_2/pilot_3) — cada um com contador e custo totalmente independentes, provado com as 3 CONFIGS REAIS exportadas", async () => {
+      const PILOT_3 = { pilotId: "pilot_3_resposta_integrada", authorizedNumber: "556299396135", maxMessages: 1, maxCostUsdTotal: 0.05, perMessageReserveUsd: 0.05 };
+      await resetAggregate("default");
+      await resetAggregate(PILOT_2.pilotId!);
+      await resetAggregate(PILOT_3.pilotId);
+
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p1_iso"), PILOT_1.authorizedNumber, PILOT_1);
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p2_iso"), PILOT_2.authorizedNumber, PILOT_2);
+      const r3 = await guard.reservePilotBudgetForMessage(uniq("wamid.p3_iso"), PILOT_3.authorizedNumber, PILOT_3);
+      expect(r3.allowed).toBe(true);
+
+      const status1 = await guard.getPilotBudgetStatus(PILOT_1);
+      const status2 = await guard.getPilotBudgetStatus(PILOT_2);
+      const status3 = await guard.getPilotBudgetStatus(PILOT_3);
+      expect(status1.messagesCount).toBe(1);
+      expect(status2.messagesCount).toBe(1);
+      expect(status3.messagesCount).toBe(1);
+
+      // 2ª mensagem do piloto 3 — bloqueada, sem afetar 1 nem 2.
+      const r3b = await guard.reservePilotBudgetForMessage(uniq("wamid.p3_iso_2"), PILOT_3.authorizedNumber, PILOT_3);
+      expect(r3b.allowed).toBe(false);
+      const status1Depois = await guard.getPilotBudgetStatus(PILOT_1);
+      const status2Depois = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status1Depois.messagesCount).toBe(1); // nunca alterado pela 2ª tentativa do piloto 3.
+      expect(status2Depois.messagesCount).toBe(1); // idem.
+    });
   });
 });

@@ -125,6 +125,26 @@ export const PILOT_2_BUDGET_CONFIG: PilotBudgetConfig = {
   perMessageReserveUsd: 0.05,
 };
 
+/**
+ * Terceiro piloto, ISOLADO dos dois anteriores (rodada "piloto 3 final,
+ * com correção de latência", 2026-10-28) — mesmo esquema de isolamento
+ * do piloto 2: `pilotId` próprio garante documento agregado
+ * (`valeria_meta_pilot_budget/pilot_3_resposta_integrada`) e reservas
+ * (`{pilotId}__{dedupeKey}`) totalmente separados de `default` e de
+ * `pilot_2_resposta_whatsapp` — nunca lê/escreve em nenhum dos dois.
+ * Mesmo número autorizado, mesma cota de 1 mensagem/US$0,05 do piloto 2
+ * — desta vez com `maxWallClockMs=35.000ms` (commit bb5654f) já
+ * vigente no caminho real do webhook, corrigindo a causa que encerrou o
+ * piloto 2 sem resposta.
+ */
+export const PILOT_3_BUDGET_CONFIG: PilotBudgetConfig = {
+  pilotId: "pilot_3_resposta_integrada",
+  authorizedNumber: "556299396135",
+  maxMessages: 1,
+  maxCostUsdTotal: 0.05,
+  perMessageReserveUsd: 0.05,
+};
+
 export type PilotBudgetBlockReason = "NUMBER_NOT_IN_PILOT" | "MAX_MESSAGES_REACHED" | "BUDGET_INSUFFICIENT";
 
 export type PilotBudgetReserveResult =
