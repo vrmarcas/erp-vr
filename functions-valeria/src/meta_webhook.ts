@@ -68,7 +68,18 @@ import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_bra
 // (Firestore, nunca a `brainCostGuardSession` abaixo, que é só memória
 // de processo e não sobrevive a cold start/múltiplas instâncias) do
 // piloto supervisionado com GPT-5-mini real. Ver meta_pilot_budget_guard.ts.
-import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall } from "./meta_pilot_budget_guard";
+import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall, PILOT_2_BUDGET_CONFIG } from "./meta_pilot_budget_guard";
+// Rodada "conectar piloto 2 ao webhook real" (2026-10-28) — o piloto 1
+// (PILOT_BUDGET_CONFIG, 3 mensagens/US$0,25) já esgotou sua cota
+// (3/3); o caminho real do webhook passa a usar explicitamente o
+// piloto 2 (PILOT_2_BUDGET_CONFIG, documento
+// valeria_meta_pilot_budget/pilot_2_resposta_whatsapp, 1
+// mensagem/US$0,05) para este teste. Nunca uma troca automática/
+// dinâmica entre pilotos — só esta constante, escolhida explicitamente
+// aqui, de propósito (requisito: "não crie um mecanismo genérico
+// complexo de alternância"). Trocar de piloto no futuro volta a ser
+// uma edição de UMA linha aqui, nunca uma decisão em runtime.
+const ACTIVE_PILOT_BUDGET_CONFIG = PILOT_2_BUDGET_CONFIG;
 import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 // Rodada "ajustes finais" (2026-10-28) — o secret da ponte Central→ERP
 // agora vem de Secret Manager (nunca mais do Firestore da própria
@@ -169,7 +180,7 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       // acontecer (nunca para NoOpBrain). Reserva ANTES de qualquer
       // chamada paga — se não couber, bloqueia aqui, nunca chega a
       // `brain.handleInboundEvent` (que faria a chamada real à OpenAI).
-      const pilotBudget = await reservePilotBudgetForMessage(evt.dedupeKey, evt.from);
+      const pilotBudget = await reservePilotBudgetForMessage(evt.dedupeKey, evt.from, ACTIVE_PILOT_BUDGET_CONFIG);
       if (!pilotBudget.allowed) {
         console.warn(`[meta_webhook] piloto bloqueado pelo orçamento/cota persistente (motivo=${pilotBudget.reason}).`);
         return;
@@ -200,7 +211,7 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       // resultado incerto fica como se tivesse ocorrido).
       const callsThisTurn = brainCostGuardSession.telemetry.slice(telemetryLengthBeforeCall);
       const actualCostUsd = callsThisTurn.reduce((sum, call) => sum + (call.blocked ? 0 : call.costUsd), 0);
-      await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd);
+      await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd, ACTIVE_PILOT_BUDGET_CONFIG);
     }
 
     if (!reply) return; // NoOpBrain, piloto bloqueado pelo orçamento, ou o cérebro real decidindo não responder — nunca envia nada
