@@ -27,7 +27,7 @@ import type { CatalogDraft } from "./catalog_draft";
 import { markCatalogDraftPromoted, formatPersonalizationForObservacoes } from "./catalog_draft";
 import type { CatalogGroup } from "./product_resolution";
 import { validateMatchedProduct } from "./qualification_engine";
-import { createVitreDraftIfNotExists, type CreateVitreDraftResult } from "./vitre_draft_writer";
+import { createVitreDraftIfNotExists, type CreateVitreDraftResult, type CreateVitreDraftInput } from "./vitre_draft_writer";
 import { requestQuoteReview } from "./human_handoff";
 import { loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
 
@@ -65,7 +65,18 @@ function fail(errorCode: string, overrides: Partial<CommercialSideEffectResult> 
  * como pronto sem essa checagem, mesmo que já tenha passado por aqui
  * antes"), mas não decide elegibilidade de gate.
  */
-export async function executeReadyCatalogDraftSideEffects(input: CommercialSideEffectInput): Promise<CommercialSideEffectResult> {
+// Ponte Central↔ERP (2026-10-28) — parâmetro OPCIONAL (nunca muda a
+// assinatura para quem já chama sem ele, incluindo
+// commercial_quote_orchestrator.test.ts, que mocka vitre_draft_writer.ts
+// e precisa continuar funcionando sem rede/Firestore). Default = escritor
+// local de sempre (Firestore desta Central). Um chamador real (quando um
+// brain estiver conectado) passa createVitreDraftViaErpBridge
+// (erp_bridge_orchestrator.ts) para persistir no ERP real em vez de
+// localmente — única diferença, nenhuma outra linha desta função muda.
+export async function executeReadyCatalogDraftSideEffects(
+  input: CommercialSideEffectInput,
+  draftWriter: (i: CreateVitreDraftInput) => Promise<CreateVitreDraftResult> = createVitreDraftIfNotExists
+): Promise<CommercialSideEffectResult> {
   if (!input.draft.matchedProductId) return fail("PRODUCT_NOT_FOUND");
   if (input.draft.fields.quantity == null || input.draft.fields.quantity <= 0) return fail("INVALID_QUANTITY");
 
@@ -123,7 +134,7 @@ export async function executeReadyCatalogDraftSideEffects(input: CommercialSideE
 
   let draftResult: CreateVitreDraftResult;
   try {
-    draftResult = await createVitreDraftIfNotExists({
+    draftResult = await draftWriter({
       conversationId: input.conversationId,
       organizationId: input.organizationId,
       clienteNome,

@@ -37,6 +37,9 @@ import {
   criarRascunhoPersonalizadoNoErp,
   type VitreCriarRascunhoInput,
 } from "./erp_bridge_client";
+import type { CreateVitreDraftInput, CreateVitreDraftResult } from "./vitre_draft_writer";
+import type { CustomQuoteResult } from "./meta_custom_quote_orchestrator";
+import { VitreDraftRejectedError } from "./vitre_draft_writer";
 
 export type BridgeOutcome =
   | "DRAFT_CREATED_PENDING_REVIEW"
@@ -90,6 +93,57 @@ export async function identificarClienteViaErp(telefoneE164: string, atendimento
     throw new Error(`IDENTIDADE_NAO_RESOLVIDA: resposta inesperada do ERP ao preparar cadastro provisório (status=${provisorio.status}).`);
   }
   return { status: "cliente_provisorio", clienteProvisorioId: provisorio.clienteProvisorioId };
+}
+
+/**
+ * Adaptador com a MESMA assinatura de
+ * `vitre_draft_writer.ts::createVitreDraftIfNotExists` — troca só o
+ * destino da escrita (ERP real via bridge, em vez do Firestore local da
+ * Central). Usado para substituir, por injeção de dependência, o import
+ * real em `commercial_quote_orchestrator.ts` (único chamador real,
+ * `executeReadyCatalogDraftSideEffects`) — nenhuma outra linha desse
+ * orquestrador muda (resolução de produto/cliente/elegibilidade
+ * continuam 100% as mesmas, nunca reimplementadas aqui).
+ */
+/**
+ * Adaptador com a MESMA assinatura de
+ * `commercial_quote_orchestrator.ts::executeReadyCatalogDraftSideEffects`
+ * — pensado para `REAL_ATUALIZAR_QUALIFICACAO_DEPS.
+ * executeReadyCatalogDraftSideEffects` (meta_brain_tools.ts). Reusa a
+ * função real por INJEÇÃO DE DEPENDÊNCIA (parâmetro opcional
+ * `draftWriter`, nunca uma cópia/reimplementação) — toda a resolução de
+ * produto/cliente/elegibilidade continua a mesma, só a persistência
+ * final do rascunho Vitre vai para o ERP real via bridge.
+ */
+export async function executeReadyCatalogDraftSideEffectsViaErpBridge(
+  input: Parameters<typeof import("./commercial_quote_orchestrator").executeReadyCatalogDraftSideEffects>[0]
+): ReturnType<typeof import("./commercial_quote_orchestrator").executeReadyCatalogDraftSideEffects> {
+  const { executeReadyCatalogDraftSideEffects } = await import("./commercial_quote_orchestrator");
+  return executeReadyCatalogDraftSideEffects(input, createVitreDraftViaErpBridge);
+}
+
+export async function createVitreDraftViaErpBridge(input: CreateVitreDraftInput): Promise<CreateVitreDraftResult> {
+  if (!input.clienteNome || !input.clienteNome.trim()) {
+    throw new VitreDraftRejectedError("CLIENT_NAME_MISSING", "clienteNome vazio — rascunho rejeitado, nunca grava sem identificação do cliente.");
+  }
+  const requestId = `vitre_bridge_${input.conversationId}`;
+  try {
+    const r = await criarRascunhoVitreNoErp({
+      conversationId: input.conversationId, organizationId: input.organizationId, clienteNome: input.clienteNome,
+      requestId, itens: [{ sku: input.produto.sku, qtd: input.quantity }],
+    });
+    if (!r.ok) {
+      const reason = (r.error || "").split(":")[0];
+      if (reason === "PRODUTO_NAO_ELEGIVEL" || reason === "PRODUTO_NAO_ENCONTRADO") {
+        throw new VitreDraftRejectedError("PRODUCT_INACTIVE", r.error || "Produto recusado pelo ERP.");
+      }
+      throw new Error(`ERP_REJEITOU_RASCUNHO_VITRE: ${r.error || "motivo desconhecido"}`);
+    }
+    return { id: r.id || requestId, jaProcessado: !!r.jaProcessado, total: r.total ?? 0 };
+  } catch (e) {
+    if (e instanceof VitreDraftRejectedError) throw e;
+    throw new Error(`BRIDGE_UNAVAILABLE: ${e instanceof Error ? e.message : "erro desconhecido ao criar rascunho Vitre no ERP"}`);
+  }
 }
 
 /**
@@ -182,4 +236,47 @@ export async function prepararRascunhoPersonalizadoViaErp(
   } catch (e) {
     return fail("BRIDGE_UNAVAILABLE", e instanceof Error ? e.message : "Erro desconhecido ao chamar o ERP.", atendimentoId);
   }
+}
+
+/**
+ * Adaptador com a MESMA assinatura de
+ * `meta_custom_quote_orchestrator.ts::prepareCustomQuote` — ÚNICO ponto
+ * pensado para substituir, por injeção de dependência
+ * (`REAL_ATUALIZAR_QUALIFICACAO_DEPS.prepareCustomQuote`, em
+ * meta_brain_tools.ts), o caminho que hoje persiste só localmente.
+ * Resolve nome (resolveClienteNome, reaproveitado — mesma heurística já
+ * usada pelo Vitre, nunca uma segunda) e identidade real no ERP
+ * (identificarClienteViaErp) antes de delegar para
+ * prepararRascunhoPersonalizadoViaErp.
+ */
+export async function prepareCustomQuoteViaErpBridge(
+  context: TrustedExecutionContext,
+  briefing: TechnicalBriefing,
+  category: CategoriaComercial,
+  opts: { isTest: boolean }
+): Promise<CustomQuoteResult> {
+  const { resolveClienteNome } = await import("./catalog_tools_helpers");
+  const clienteNome = await resolveClienteNome(context.from);
+  const clienteTelE164 = context.from.startsWith("+") ? context.from : `+${context.from}`;
+  let identidadeCliente: { clienteOficialId: string | null; clienteProvisorioId: string | null } = { clienteOficialId: null, clienteProvisorioId: null };
+  try {
+    const identidadeErp = await identificarClienteViaErp(clienteTelE164, context.conversationId);
+    if (identidadeErp.status === "cliente_oficial_unico") identidadeCliente = { clienteOficialId: identidadeErp.clienteId, clienteProvisorioId: null };
+    else if (identidadeErp.status === "cliente_provisorio") identidadeCliente = { clienteOficialId: null, clienteProvisorioId: identidadeErp.clienteProvisorioId };
+    // "cliente_oficial_ambiguo": segue sem identidade resolvida — nunca
+    // escolhe um candidato sozinha; o rascunho ainda é criado (mesma
+    // disciplina de "nunca bloqueia o pré-orçamento por ambiguidade de
+    // cadastro", a decisão de qual cliente oficial vincular fica para a
+    // revisão humana).
+  } catch (e) {
+    console.warn(`[erp_bridge_orchestrator] identificação de cliente no ERP falhou (seguindo sem vínculo oficial/provisório): ${e instanceof Error ? e.message : e}`);
+  }
+  const r = await prepararRascunhoPersonalizadoViaErp(context, briefing, category, identidadeCliente, clienteNome, clienteTelE164, opts);
+  // BRIDGE_UNAVAILABLE não existe em CustomQuoteOutcome (contrato real) —
+  // mapeado para TEMPORARILY_UNAVAILABLE (já existente, mesma semântica:
+  // "nunca inventa preço/elegibilidade, config/serviço indisponível
+  // agora") para manter o tipo de retorno 100% compatível com o
+  // contrato real que REAL_ATUALIZAR_QUALIFICACAO_DEPS espera.
+  const outcome: CustomQuoteResult["outcome"] = r.outcome === "BRIDGE_UNAVAILABLE" ? "TEMPORARILY_UNAVAILABLE" : r.outcome;
+  return { outcome, orcamentoId: r.orcamentoId, atendimentoId: r.atendimentoId, handoffRequested: r.handoffRequested, reason: r.reason };
 }

@@ -112,7 +112,7 @@ export interface VitreCriarRascunhoInput {
   itens: Array<{ sku: string; qtd: number }>;
   clienteTel?: string; clienteEmail?: string; clienteCidade?: string;
 }
-export async function criarRascunhoVitreNoErp(input: VitreCriarRascunhoInput): Promise<{ ok: boolean; jaProcessado: boolean; id?: string; error?: string }> {
+export async function criarRascunhoVitreNoErp(input: VitreCriarRascunhoInput): Promise<{ ok: boolean; jaProcessado: boolean; id?: string; total?: number; error?: string }> {
   return chamarErp("/valeriaVitreCriarRascunho", { method: "POST", body: input });
 }
 

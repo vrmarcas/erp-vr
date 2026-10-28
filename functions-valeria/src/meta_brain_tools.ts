@@ -66,13 +66,29 @@ import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
 import { getActiveCatalogConfig, getAllActiveCatalogConfigs, catalogGroupsFromConfig } from "./catalog";
 import { getActiveCatalogComercialConfig } from "./catalog_comercial";
 import { buildCatalogAvailabilityPayload, loadVitreProduct, findGroupOf, resolveClienteNome } from "./catalog_tools_helpers";
-import { executeReadyCatalogDraftSideEffects, type CommercialSideEffectInput, type CommercialSideEffectResult } from "./commercial_quote_orchestrator";
+import { type CommercialSideEffectInput, type CommercialSideEffectResult } from "./commercial_quote_orchestrator";
+// Ponte Central↔ERP (2026-10-28) — mesmo padrão do prepareCustomQuote
+// acima: REAL_ATUALIZAR_QUALIFICACAO_DEPS usa a variante que persiste o
+// rascunho Vitre no ERP real (go-live) via bridge, por injeção de
+// dependência dentro de executeReadyCatalogDraftSideEffects — nunca uma
+// cópia da função real.
+import { executeReadyCatalogDraftSideEffectsViaErpBridge as executeReadyCatalogDraftSideEffects } from "./erp_bridge_orchestrator";
 import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, ATENDIMENTOS_COL, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
-import { prepareCustomQuote, type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
+import { type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
+// Ponte Central↔ERP (2026-10-28) — REAL_ATUALIZAR_QUALIFICACAO_DEPS (deps
+// de produção) agora usa prepareCustomQuoteViaErpBridge em vez do
+// prepareCustomQuote local — persiste o pré-orçamento personalizado no
+// ERP REAL (go-live) em vez de só no Firestore desta Central. Mesmo
+// contrato/assinatura (CustomQuoteResult) — nenhuma outra linha deste
+// arquivo muda. REAL_ATUALIZAR_QUALIFICACAO_DEPS hoje não tem nenhum
+// chamador real (achado desta etapa: meta_webhook.ts usa NoOpBrain,
+// nunca chama executeTool) — fica pronto para quando um brain real for
+// autorizado e conectado.
+import { prepareCustomQuoteViaErpBridge as prepareCustomQuote } from "./erp_bridge_orchestrator";
 
 // ── Erros padronizados — nunca uma exceção crua chega ao chamador ──────────
 
