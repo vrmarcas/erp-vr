@@ -52,25 +52,19 @@ import { assertSimulacaoCentralAutorizada } from "./environment_guard";
 export const CIA_INTERNA_OPENAI_API_KEY_SECRET = defineSecret("VALERIA_CIA_INTERNA_OPENAI_API_KEY");
 
 /**
- * ETAPA 9D (2026-10-27) — ROLLBACK APÓS SUCESSO TOTAL DA REVALIDAÇÃO.
- * A bateria `piloto_2026-10-27_006_caixa_revalidacao` completou as 3
- * mensagens autorizadas COM SUCESSO — a 3ª mensagem ("É para guardar
- * joias."), que tinha falhado na Etapa 9A com `TRUNCATED_RESPONSE`,
- * completou normalmente (`outcome:"sent"`) após a correção 9B
- * (`maxOutputTokens:4000`, versão 25/26). `finalidadeUso:"guardar
- * joias"` corretamente capturado; `thicknessMm:6` corretamente
- * resolvido mesmo sem material (confirma também a correção de
- * sequenciamento de espessura); `materialId` permanece `null`,
- * honestamente, porque o catálogo de materiais continua ausente neste
- * ambiente — nunca inventado. Custo real total: US$0.01230675 (3
- * chamadas), muito abaixo do teto de US$0.25; `pendingReservedUsd:0` ao
- * final. A bateria foi revogada administrativamente (3/3) imediatamente
- * após a 3ª mensagem, antes deste rollback. Mesmo com sucesso total,
- * esta etapa reverte a constante para `false` por desenho — nenhum
- * parâmetro de request pode flipar isto, só uma mudança de código
- * revisada, com deploy dedicado, como esta.
+ * ETAPA 9E (2026-10-27) — TESTE REAL DA POLÍTICA DE DESCONTO (troféu de
+ * acrílico). Primeira execução real do cenário "pedido de desconto"
+ * (Cenário B, nunca chegou a ser executado nas Etapas 8Z/9A por
+ * instrução explícita de interromper diante de erro em outro cenário).
+ * Uma única chamada, bateria dedicada (`maxConversations:1`,
+ * `maxCostUsdPerBatch:0.25`, expiração de 30min), sob o vínculo atômico
+ * de UID+sessionId da Etapa 8X e o orçamento de 4.000 tokens de saída
+ * da Etapa 9B. Revogação da bateria e rollback desta constante para
+ * `false` (com deploy dedicado) são obrigatórios ao final, com sucesso
+ * ou falha. Nenhum parâmetro de request pode flipar isto — só esta
+ * mudança de código, revisada, com deploy dedicado.
  */
-export const LLM_REAL_MODE_AUTHORIZED = false as const;
+export const LLM_REAL_MODE_AUTHORIZED = true as const;
 
 export class LlmRealModeNotAuthorizedError extends Error {
   constructor(operation: string) {
