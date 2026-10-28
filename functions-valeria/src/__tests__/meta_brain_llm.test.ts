@@ -119,7 +119,15 @@ describe("1. Mensagem simples sem ferramentas", () => {
     const reply = await brain.handleInboundEvent(makeEvent());
     expect(reply).not.toBeNull();
     expect(reply?.text).toBe("Oi! Claro, posso te ajudar com a caixa.");
-    expect(reply?.to).toBe("556299990000");
+    // Achado real AO VIVO (3ª mensagem paga do piloto, 2026-10-28) — o
+    // "from" do webhook da Meta vem SEM o 9º dígito de celular BR
+    // ("556299990000" neste fixture); `to` agora é normalizado via
+    // `paraE164BR` (telefone.ts) para o formato que a Graph API
+    // realmente aceita para ENVIO ("5562999990000", com o 9) — nunca
+    // mais um passthrough verbatim do valor recebido, que causava
+    // `(#131030) Recipient phone number not in allowed list` em todo
+    // envio real.
+    expect(reply?.to).toBe("5562999990000");
     expect(reply?.phoneNumberId).toBe("123");
     expect(reply?.replyToMessageId).toBe("wamid.TEST1");
     expect(mockExecuteTool).not.toHaveBeenCalled();

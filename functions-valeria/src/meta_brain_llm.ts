@@ -47,6 +47,7 @@ import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
 import { buildTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveAtendimentoIdForHandoff, confirmNameAskedIfSuggested } from "./meta_identity_bridge";
 import type { ValeriaBrain, InboundConversationEvent, OutboundReplyRequest } from "./meta_brain_interface";
+import { paraE164BR } from "./telefone";
 import * as crypto from "crypto";
 
 /**
@@ -653,7 +654,21 @@ export class ValeriaLlmBrain implements ValeriaBrain {
 
     const reply: OutboundReplyRequest = {
       kind: "text",
-      to: evt.message.from,
+      // Achado real AO VIVO (3ª mensagem paga do piloto, 2026-10-28) —
+      // a Meta envia `from` no webhook SEM o 9º dígito de celular BR
+      // (confirmado: webhook deu "556299396135", mas o destinatário
+      // cadastrado/exigido para ENVIO é "5562999396135", 1 dígito a
+      // mais) — causava `(#131030) Recipient phone number not in
+      // allowed list` em todo envio de resposta. `evt.message.from`
+      // (identidade da CONVERSA — conversationKeyOf, Firestore, dedupe)
+      // NUNCA é alterado por esta linha; só o destinatário efetivo desta
+      // chamada à Graph API é normalizado. `paraE164BR` (telefone.ts, já
+      // testado/usado em outro lugar do codebase) só insere o 9 quando
+      // seguro e determinístico (8 dígitos começando em 6-9 — nunca em
+      // fixos, que começam em 2-5); devolve `null` quando não reconhece
+      // forma BR, e aí o valor original é preservado (nunca bloqueia o
+      // envio por uma normalização inconclusiva).
+      to: paraE164BR(evt.message.from)?.replace(/^\+/, "") ?? evt.message.from,
       phoneNumberId: evt.message.phoneNumberId,
       text,
       replyToMessageId: evt.message.externalMessageId,
