@@ -1,0 +1,10 @@
+{
+  "_comentario": "Ponte Central→ERP (2026-10-28) — SÓ para testar localmente a Central rodando em PARALELO ao Functions Emulator do ERP (go-live/functions_local_test_9l, portas padrão 8080/9099/5001). Portas deslocadas para nunca colidir. Nunca um projeto GCP real.",
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "emulators": {
+    "firestore": { "port": 8090 },
+    "ui": { "enabled": false }
+  }
+}
