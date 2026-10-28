@@ -48,7 +48,8 @@
 import * as admin from "firebase-admin";
 
 const AGGREGATE_COL = "valeria_meta_pilot_budget";
-const AGGREGATE_DOC_ID = "default";
+/** Id do piloto original — NUNCA renomeado, mesmo doc desde a rodada "piloto real restrito" (2026-10-28). Qualquer config sem `pilotId` continua apontando exatamente aqui, retrocompatível. */
+const DEFAULT_PILOT_ID = "default";
 const RESERVATIONS_COL = "valeria_meta_pilot_budget_reservations";
 
 export interface PilotBudgetConfig {
@@ -57,6 +58,36 @@ export interface PilotBudgetConfig {
   maxCostUsdTotal: number;
   /** Pior caso reservado por mensagem ANTES de saber o custo real — reaproveita de propósito o mesmo teto por execução já tecnicamente garantido em meta_brain_cost_guard.ts (DEFAULT_COST_GUARD_LIMITS.maxCostUsdPerExecution), nunca um valor novo e desalinhado do que já é real alhures. */
   perMessageReserveUsd: number;
+  /**
+   * Rodada "segundo piloto isolado" (2026-10-28) — identifica QUAL piloto
+   * esta config controla, isolando o documento agregado
+   * (`valeria_meta_pilot_budget/{pilotId}`) e os documentos de reserva
+   * (prefixados por `pilotId` — ver `reservationDocId`) entre pilotos
+   * diferentes, sem nunca misturar contador/custo de um com o outro.
+   * Omitido (undefined) = `DEFAULT_PILOT_ID` ("default") — o piloto
+   * original, mesmo documento/caminho de sempre, nunca alterado por esta
+   * mudança (retrocompatibilidade explícita).
+   */
+  pilotId?: string;
+}
+
+/** Só letras/números/"_"/"-", 1-200 caracteres — nunca aceita "/" (quebraria o caminho do documento), string vazia, nem tamanho arbitrário. Lança (nunca silencia) para um pilotId inválido — more seguro que sanitizar: um erro de digitação nunca deve silenciosamente cair num documento errado. */
+function assertValidPilotId(pilotId: string): void {
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(pilotId)) {
+    throw new Error(`[meta_pilot_budget_guard] pilotId inválido: "${pilotId}" — só letras, números, "_" e "-", 1-200 caracteres (nunca "/" nem vazio).`);
+  }
+}
+
+function resolvePilotId(config: PilotBudgetConfig): string {
+  const pilotId = config.pilotId ?? DEFAULT_PILOT_ID;
+  assertValidPilotId(pilotId);
+  return pilotId;
+}
+
+/** Id do documento de reserva — para o piloto DEFAULT, exatamente o mesmo esquema de sempre (dedupeKey sanitizada, sem prefixo nenhum — nunca muda o caminho dos documentos JÁ GRAVADOS do piloto original). Para qualquer outro pilotId, prefixado por ele — garante que a MESMA dedupeKey usada por dois pilotos diferentes (cenário real: reenviar a mesma mensagem de teste em pilotos distintos) nunca colide no mesmo documento. */
+function reservationDocId(pilotId: string, dedupeKey: string): string {
+  const safeDedupe = sanitizeDocId(dedupeKey);
+  return pilotId === DEFAULT_PILOT_ID ? safeDedupe : `${pilotId}__${safeDedupe}`;
 }
 
 /**
@@ -71,6 +102,26 @@ export const PILOT_BUDGET_CONFIG: PilotBudgetConfig = {
   authorizedNumber: "556299396135",
   maxMessages: 3,
   maxCostUsdTotal: 0.25,
+  perMessageReserveUsd: 0.05,
+};
+
+/**
+ * Segundo piloto, ISOLADO do original (rodada "segundo piloto isolado",
+ * 2026-10-28) — `pilotId` próprio garante documento agregado
+ * (`valeria_meta_pilot_budget/pilot_2_resposta_whatsapp`) e reservas
+ * (`{pilotId}__{dedupeKey}`) totalmente separados do piloto original
+ * (`valeria_meta_pilot_budget/default`), nunca lendo/escrevendo nele.
+ * Mesmo número autorizado do piloto original (único número de teste já
+ * liberado), mas com cota e orçamento próprios: 1 mensagem, US$0,05 —
+ * `perMessageReserveUsd === maxCostUsdTotal` reforça o limite de 1
+ * mensagem por natureza (a 2ª nunca caberia no orçamento, mesmo que
+ * `maxMessages` sozinho falhasse por algum motivo).
+ */
+export const PILOT_2_BUDGET_CONFIG: PilotBudgetConfig = {
+  pilotId: "pilot_2_resposta_whatsapp",
+  authorizedNumber: "556299396135",
+  maxMessages: 1,
+  maxCostUsdTotal: 0.05,
   perMessageReserveUsd: 0.05,
 };
 
@@ -116,9 +167,10 @@ export async function reservePilotBudgetForMessage(
   fromNumber: string,
   config: PilotBudgetConfig = PILOT_BUDGET_CONFIG
 ): Promise<PilotBudgetReserveResult> {
+  const pilotId = resolvePilotId(config);
   const db = admin.firestore();
-  const reservationRef = db.collection(RESERVATIONS_COL).doc(sanitizeDocId(dedupeKey));
-  const aggregateRef = db.collection(AGGREGATE_COL).doc(AGGREGATE_DOC_ID);
+  const reservationRef = db.collection(RESERVATIONS_COL).doc(reservationDocId(pilotId, dedupeKey));
+  const aggregateRef = db.collection(AGGREGATE_COL).doc(pilotId);
 
   return db.runTransaction(async (tx): Promise<PilotBudgetReserveResult> => {
     const reservationSnap = await tx.get(reservationRef);
@@ -183,10 +235,15 @@ export async function reservePilotBudgetForMessage(
  * seguro reconciliar. Idempotente: uma segunda chamada para a MESMA
  * dedupeKey já reconciliada não desconta de novo.
  */
-export async function reconcilePilotBudgetAfterCall(dedupeKey: string, actualCostUsd: number): Promise<void> {
+export async function reconcilePilotBudgetAfterCall(
+  dedupeKey: string,
+  actualCostUsd: number,
+  config: PilotBudgetConfig = PILOT_BUDGET_CONFIG
+): Promise<void> {
+  const pilotId = resolvePilotId(config);
   const db = admin.firestore();
-  const reservationRef = db.collection(RESERVATIONS_COL).doc(sanitizeDocId(dedupeKey));
-  const aggregateRef = db.collection(AGGREGATE_COL).doc(AGGREGATE_DOC_ID);
+  const reservationRef = db.collection(RESERVATIONS_COL).doc(reservationDocId(pilotId, dedupeKey));
+  const aggregateRef = db.collection(AGGREGATE_COL).doc(pilotId);
 
   await db.runTransaction(async (tx) => {
     const reservationSnap = await tx.get(reservationRef);
@@ -210,7 +267,8 @@ export async function reconcilePilotBudgetAfterCall(dedupeKey: string, actualCos
 
 /** Leitura simples (fora de transação) para monitoramento/GO-NO-GO — nunca usada para decidir se uma reserva cabe (isso é sempre a transação acima). */
 export async function getPilotBudgetStatus(config: PilotBudgetConfig = PILOT_BUDGET_CONFIG): Promise<PilotBudgetStatus> {
-  const snap = await admin.firestore().collection(AGGREGATE_COL).doc(AGGREGATE_DOC_ID).get();
+  const pilotId = resolvePilotId(config);
+  const snap = await admin.firestore().collection(AGGREGATE_COL).doc(pilotId).get();
   const aggregate = loadAggregateOrDefault(snap.data());
   return {
     ...aggregate,

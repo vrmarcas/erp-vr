@@ -215,4 +215,157 @@ d("meta_pilot_budget_guard — Firestore Emulator real", () => {
     const status = await guard.getPilotBudgetStatus(config);
     expect(status.messagesCount).toBe(0); // número fora do piloto nunca consome cota do piloto.
   });
+
+  describe("rodada 'segundo piloto isolado' (2026-10-28) — pilotId isola documento agregado e reservas entre pilotos", () => {
+    async function resetAggregate(pilotId: string): Promise<void> {
+      await admin.firestore().collection("valeria_meta_pilot_budget").doc(pilotId).delete().catch(() => undefined);
+    }
+
+    const PILOT_1 = { authorizedNumber: "556299396135", maxMessages: 3, maxCostUsdTotal: 0.25, perMessageReserveUsd: 0.05 }; // sem pilotId — "default", mesmo caminho de sempre.
+    const PILOT_2 = { pilotId: "pilot_2_resposta_whatsapp", authorizedNumber: "556299396135", maxMessages: 1, maxCostUsdTotal: 0.05, perMessageReserveUsd: 0.05 };
+
+    test("1. piloto original (sem pilotId) preservado e acessível — continua lendo/escrevendo valeria_meta_pilot_budget/default, documento de reserva SEM prefixo", async () => {
+      await resetAggregate("default");
+      const dedupeKey = uniq("wamid.piloto1");
+
+      const r = await guard.reservePilotBudgetForMessage(dedupeKey, PILOT_1.authorizedNumber, PILOT_1);
+      expect(r.allowed).toBe(true);
+
+      const aggSnap = await admin.firestore().collection("valeria_meta_pilot_budget").doc("default").get();
+      expect(aggSnap.exists).toBe(true); // mesmo caminho de sempre, nunca "undefined" ou um pilotId acidental.
+
+      const resvSnap = await admin.firestore().collection("valeria_meta_pilot_budget_reservations").doc(dedupeKey.replace(/\//g, "_")).get();
+      expect(resvSnap.exists).toBe(true); // doc de reserva SEM prefixo "default__" — mesmo esquema já gravado no piloto real.
+    });
+
+    test("2. segundo piloto (pilotId='pilot_2_resposta_whatsapp') inicia com contador independente, mesmo com o piloto original já no teto", async () => {
+      await resetAggregate("default");
+      await resetAggregate(PILOT_2.pilotId!);
+
+      // Esgota o piloto 1 (3 mensagens).
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p1_a"), PILOT_1.authorizedNumber, PILOT_1);
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p1_b"), PILOT_1.authorizedNumber, PILOT_1);
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p1_c"), PILOT_1.authorizedNumber, PILOT_1);
+      const status1 = await guard.getPilotBudgetStatus(PILOT_1);
+      expect(status1.messagesCount).toBe(3);
+      expect(status1.messagesRemaining).toBe(0);
+
+      // O piloto 2, mesmo assim, começa do ZERO — documento totalmente separado.
+      const status2Antes = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status2Antes.messagesCount).toBe(0);
+      expect(status2Antes.messagesRemaining).toBe(1);
+    });
+
+    test("3 e 4. piloto 2 — uma mensagem autorizada, a segunda bloqueada (MAX_MESSAGES_REACHED)", async () => {
+      await resetAggregate(PILOT_2.pilotId!);
+
+      const r1 = await guard.reservePilotBudgetForMessage(uniq("wamid.p2_msg1"), PILOT_2.authorizedNumber, PILOT_2);
+      expect(r1.allowed).toBe(true);
+
+      const r2 = await guard.reservePilotBudgetForMessage(uniq("wamid.p2_msg2"), PILOT_2.authorizedNumber, PILOT_2);
+      expect(r2.allowed).toBe(false);
+      if (!r2.allowed) expect(r2.reason).toBe("MAX_MESSAGES_REACHED");
+
+      const status = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status.messagesCount).toBe(1);
+      expect(status.messagesRemaining).toBe(0);
+    });
+
+    test("5. reserva e reconciliação do piloto 2 — custo real refletido no documento correto (pilot_2), nunca no documento 'default'", async () => {
+      await resetAggregate("default");
+      await resetAggregate(PILOT_2.pilotId!);
+      const dedupeKey = uniq("wamid.p2_reconciliado");
+
+      await guard.reservePilotBudgetForMessage(dedupeKey, PILOT_2.authorizedNumber, PILOT_2);
+      await guard.reconcilePilotBudgetAfterCall(dedupeKey, 0.0031, PILOT_2);
+
+      const status2 = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status2.costUsdReserved).toBeCloseTo(0.0031, 6);
+
+      const status1 = await guard.getPilotBudgetStatus(PILOT_1);
+      expect(status1.costUsdReserved).toBe(0); // documento "default" nunca tocado por uma reconciliação do piloto 2.
+    });
+
+    test("6. concorrência real no piloto 2 — Promise.all de 3 mensagens distintas, só 1 permitida (maxMessages=1)", async () => {
+      await resetAggregate(PILOT_2.pilotId!);
+      const keys = [1, 2, 3].map((n) => uniq(`wamid.p2_concorrente${n}`));
+
+      const results = await Promise.all(keys.map((k) => guard.reservePilotBudgetForMessage(k, PILOT_2.authorizedNumber, PILOT_2)));
+      expect(results.filter((r) => r.allowed).length).toBe(1);
+      expect(results.filter((r) => !r.allowed).length).toBe(2);
+
+      const status = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status.messagesCount).toBe(1); // nunca 2 ou 3, mesmo sob concorrência real.
+    });
+
+    test("7. cold start simulado no piloto 2 — sem nenhum estado em memória compartilhado, o Firestore (não a instância) continua sendo a única fonte de verdade", async () => {
+      await resetAggregate(PILOT_2.pilotId!);
+      await guard.reservePilotBudgetForMessage(uniq("wamid.p2_instanciaA"), PILOT_2.authorizedNumber, PILOT_2);
+
+      jest.resetModules();
+      const adminAposColdStart: typeof import("firebase-admin") = require("firebase-admin");
+      if (adminAposColdStart.apps.length === 0) adminAposColdStart.initializeApp({ projectId: "demo-erp-vrmarcas-meta" });
+      const guardAposColdStart: typeof import("../meta_pilot_budget_guard") = require("../meta_pilot_budget_guard");
+
+      const r2 = await guardAposColdStart.reservePilotBudgetForMessage(uniq("wamid.p2_instanciaB"), PILOT_2.authorizedNumber, PILOT_2);
+      expect(r2.allowed).toBe(false); // a "nova instância" já vê, via Firestore, que a cota de 1 mensagem foi usada.
+      if (!r2.allowed) expect(r2.reason).toBe("MAX_MESSAGES_REACHED");
+    });
+
+    test("8. falha/resultado incerto no piloto 2 — reserva nunca liberada automaticamente, mesmo padrão do piloto original", async () => {
+      await resetAggregate(PILOT_2.pilotId!);
+      const dedupeKey = uniq("wamid.p2_falha");
+
+      const reserved = await guard.reservePilotBudgetForMessage(dedupeKey, PILOT_2.authorizedNumber, PILOT_2);
+      expect(reserved.allowed).toBe(true);
+      // Simula timeout/falha — nunca chama reconcilePilotBudgetAfterCall.
+
+      const status = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status.costUsdReserved).toBeCloseTo(PILOT_2.perMessageReserveUsd, 6); // continua debitado no pior caso.
+
+      const retry = await guard.reservePilotBudgetForMessage(dedupeKey, PILOT_2.authorizedNumber, PILOT_2);
+      expect(retry.allowed).toBe(true);
+      expect(retry.alreadyReserved).toBe(true); // retry reaproveita a MESMA reserva, nunca cria uma 2ª.
+    });
+
+    test("9. pilotos diferentes usando a MESMA dedupeKey — documentos de reserva distintos, nenhuma colisão, nenhum contador misturado", async () => {
+      await resetAggregate("default");
+      await resetAggregate(PILOT_2.pilotId!);
+      const dedupeKeyCompartilhada = uniq("wamid.mesmachave");
+
+      const r1 = await guard.reservePilotBudgetForMessage(dedupeKeyCompartilhada, PILOT_1.authorizedNumber, PILOT_1);
+      const r2 = await guard.reservePilotBudgetForMessage(dedupeKeyCompartilhada, PILOT_2.authorizedNumber, PILOT_2);
+
+      expect(r1.allowed).toBe(true);
+      expect(r1.alreadyReserved).toBe(false);
+      expect(r2.allowed).toBe(true);
+      expect(r2.alreadyReserved).toBe(false); // NUNCA "true" — se fosse, provaria colisão com a reserva do piloto 1.
+
+      const status1 = await guard.getPilotBudgetStatus(PILOT_1);
+      const status2 = await guard.getPilotBudgetStatus(PILOT_2);
+      expect(status1.messagesCount).toBe(1);
+      expect(status2.messagesCount).toBe(1); // cada piloto conta a "sua" mensagem, nenhum soma o do outro.
+
+      const resvDefault = await admin.firestore().collection("valeria_meta_pilot_budget_reservations").doc(dedupeKeyCompartilhada.replace(/\//g, "_")).get();
+      const resvPilot2 = await admin
+        .firestore()
+        .collection("valeria_meta_pilot_budget_reservations")
+        .doc(`${PILOT_2.pilotId}__${dedupeKeyCompartilhada.replace(/\//g, "_")}`)
+        .get();
+      expect(resvDefault.exists).toBe(true);
+      expect(resvPilot2.exists).toBe(true); // 2 documentos FÍSICOS diferentes para a mesma dedupeKey — prova direta do prefixo.
+    });
+
+    test("10. número não autorizado no piloto 2 — bloqueado mesmo com cota/orçamento disponíveis, mesmo padrão do piloto original", async () => {
+      await resetAggregate(PILOT_2.pilotId!);
+      const r = await guard.reservePilotBudgetForMessage(uniq("wamid.p2_outronumero"), "5511999998888", PILOT_2);
+      expect(r.allowed).toBe(false);
+      if (!r.allowed) expect(r.reason).toBe("NUMBER_NOT_IN_PILOT");
+    });
+
+    test("pilotId inválido (contém '/') é rejeitado explicitamente — nunca cai silenciosamente num caminho de documento arbitrário", async () => {
+      const configInvalida = { ...PILOT_2, pilotId: "pilot/2" };
+      await expect(guard.reservePilotBudgetForMessage(uniq("wamid.invalido"), PILOT_2.authorizedNumber, configInvalida)).rejects.toThrow(/pilotId inválido/);
+    });
+  });
 });
