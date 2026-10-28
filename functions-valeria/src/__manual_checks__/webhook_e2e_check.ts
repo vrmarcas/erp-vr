@@ -343,20 +343,19 @@ async function main() {
     atendimentoMistoVitreId = (vitreNovo.conversationId as string) ?? null;
 
     assert(!!atendimentoMistoPersId && !!atendimentoMistoVitreId, "ambos deveriam ter resolvido um conversationId/atendimentoId real");
-    // ACHADO REAL (nunca corrigido aqui, documentado no relatório): o
-    // rascunho Vitre persiste `conversationId` como o conversationId
-    // CRU da Meta (`${phoneNumberId}__${from}`, o mesmo valor de
-    // `TrustedExecutionContext.conversationId`), enquanto o personalizado
-    // persiste o atendimentoId REAL já resolvido pela ponte de identidade
-    // (`meta_{organizationId}__{phoneNumberId}__{from}`). São o MESMO
-    // atendimento (o segundo é sempre o primeiro com um prefixo
-    // determinístico) — mas dois FORMATOS diferentes de conversationId
-    // no documento final do ERP. A verificação abaixo confirma que é o
-    // MESMO atendimento (sufixo), não que o campo é idêntico — se o ERP
-    // algum dia agrupar orçamentos por igualdade EXATA de
-    // `conversationId` (e não por sufixo), os dois nunca cairiam no
-    // mesmo grupo. Risco real, não uma regressão desta rodada.
-    assert(atendimentoMistoPersId!.endsWith(atendimentoMistoVitreId!), `Vitre e personalizado deveriam se referir ao MESMO atendimento (sufixo) — Vitre="${atendimentoMistoVitreId}", personalizado="${atendimentoMistoPersId}"`);
+    // CORRIGIDO nesta rodada (erp_bridge_orchestrator.ts::
+    // createVitreDraftViaErpBridge): antes, o rascunho Vitre persistia o
+    // conversationId CRU da Meta (`${phoneNumberId}__${from}`) enquanto o
+    // personalizado persistia o atendimentoId REAL resolvido
+    // (`meta_{organizationId}__{phoneNumberId}__{from}`) — mesmo
+    // atendimento, dois formatos diferentes no ERP, quebrando o
+    // agrupamento da fila do vendedor (index.html::preOrcValeriaRender,
+    // que agrupa por igualdade EXATA de conversationId/atendimentoId).
+    // Agora os dois lados calculam e persistem o MESMO
+    // `atendimentoIdForMeta(...)` — a asserção abaixo exige igualdade
+    // EXATA (nunca mais só sufixo), para nunca deixar essa regressão
+    // voltar silenciosamente.
+    assertEquals(atendimentoMistoPersId, atendimentoMistoVitreId, `Vitre e personalizado deveriam persistir o MESMO atendimentoId (igualdade exata, não só sufixo) — Vitre="${atendimentoMistoVitreId}", personalizado="${atendimentoMistoPersId}"`);
   });
 
   await caso("4. Evento Meta duplicado (mesmo wamid) — nunca duas chamadas de tool-calling reais, nunca dois rascunhos", async () => {

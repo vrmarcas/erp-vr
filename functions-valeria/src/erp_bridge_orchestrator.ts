@@ -24,7 +24,7 @@
  */
 import type { TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveRuntimeEnvironment } from "./environment_guard";
-import { resolveOrCreateIdentity } from "./meta_identity_bridge";
+import { resolveOrCreateIdentity, atendimentoIdForMeta } from "./meta_identity_bridge";
 import { requestQuoteReview } from "./human_handoff";
 import type { TechnicalBriefing, CategoriaComercial } from "./technical_briefing";
 import { executeCalculateQuote, type CalculateQuoteExecutionResult } from "./action_executor";
@@ -126,10 +126,36 @@ export async function createVitreDraftViaErpBridge(input: CreateVitreDraftInput)
   if (!input.clienteNome || !input.clienteNome.trim()) {
     throw new VitreDraftRejectedError("CLIENT_NAME_MISSING", "clienteNome vazio — rascunho rejeitado, nunca grava sem identificação do cliente.");
   }
-  const requestId = `vitre_bridge_${input.conversationId}`;
+  // ACHADO REAL (rodada "preparação final", 2026-10-28, confirmado pelo
+  // teste integrado webhook_e2e_check.ts, cenário de atendimento misto):
+  // esta função recebe `input.conversationId` no formato CRU da Meta
+  // (`conversationIdFor`, phoneNumberId__from — GARANTIDO por
+  // `validateTrustedExecutionContext`, nunca mudado aqui), enquanto
+  // `prepareCustomQuoteViaErpBridge` (abaixo) persiste o `atendimentoId`
+  // RESOLVIDO (`atendimentoIdForMeta`, meta_{organizationId}__
+  // phoneNumberId__from). Os dois chegavam ao ERP com valores DIFERENTES
+  // de `conversationId` para o MESMO atendimento real — a fila do
+  // vendedor (index.html::preOrcValeriaRender, que agrupa por
+  // `conversationId`/`atendimentoId` lido de volta do documento) mostrava
+  // dois atendimentos separados em vez de um só, e o lock de revisão
+  // (keyed pelo atendimentoId resolvido) nunca batia com a linha Vitre.
+  // Correção MÍNIMA: recalcula o MESMO `atendimentoId` determinístico
+  // (`atendimentoIdForMeta`, já usado pelo lado personalizado — nunca uma
+  // segunda fórmula) a partir do `conversationId` cru recebido (que é
+  // sempre `phoneNumberId__from`, por construção de
+  // `conversationIdFor` — nunca outro formato chega aqui) e envia ESSE
+  // valor ao ERP, nunca o cru. Puramente determinístico, sem I/O extra —
+  // nunca chama `resolveOrCreateIdentity` (que grava em `atendimentos`)
+  // só para isto.
+  const separatorIdx = input.conversationId.indexOf("__");
+  const atendimentoIdParaErp =
+    separatorIdx < 0
+      ? input.conversationId // formato inesperado — nunca trava a escrita, só não normaliza (fail-soft, nunca fail-closed aqui).
+      : atendimentoIdForMeta(input.organizationId, input.conversationId.slice(0, separatorIdx), input.conversationId.slice(separatorIdx + 2));
+  const requestId = `vitre_bridge_${atendimentoIdParaErp}`;
   try {
     const r = await criarRascunhoVitreNoErp({
-      conversationId: input.conversationId, organizationId: input.organizationId, clienteNome: input.clienteNome,
+      conversationId: atendimentoIdParaErp, organizationId: input.organizationId, clienteNome: input.clienteNome,
       requestId, itens: [{ sku: input.produto.sku, qtd: input.quantity }],
     });
     if (!r.ok) {

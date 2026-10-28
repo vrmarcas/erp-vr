@@ -64,8 +64,22 @@ import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./
 // própria — só chama o resolvedor a cada evento elegível.
 import { resolveBrainForEvent } from "./meta_brain_wiring";
 import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
+import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 
-const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN"];
+// ACHADO (rodada "preparação final para publicação", 2026-10-28): a
+// Function hoje publicada em erp-vrmarcas-homolog (deploy de 2026-10-21,
+// Fase 2/NoOpBrain) nunca precisou da credencial da OpenAI — confirmado
+// por `gcloud functions describe`: `secretEnvironmentVariables` só tinha
+// META_APP_SECRET/META_WEBHOOK_VERIFY_TOKEN/META_ACCESS_TOKEN. Sem este
+// nome na lista, um redeploy do código local de hoje teria
+// `process.env[OPENAI_API_KEY_ENV_VAR]` SEMPRE undefined em runtime —
+// camada 4 do gate (meta_brain_wiring.ts) ficaria permanentemente
+// bloqueada mesmo com a credencial existindo no Secret Manager do
+// projeto (confirmado existente em erp-vrmarcas-homolog, nunca lido aqui
+// nem seu valor exposto). Preparado agora para o próximo deploy — nunca
+// aplicado sozinho a nada em produção (`secrets` só declara o BINDING;
+// o valor em si continua exclusivamente no Secret Manager).
+const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN", OPENAI_API_KEY_SECRET_NAME];
 
 const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES });
 
