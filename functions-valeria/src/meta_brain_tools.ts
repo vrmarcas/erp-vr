@@ -761,7 +761,26 @@ export async function executeAtualizarQualificacao(
     customQuoteSpecChangedAfterReview: false,
   };
 
-  if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !draftAtualizado.promovido) {
+  // ACHADO REAL (rodada "último teste integrado", 2026-10-28) — teste de
+  // atendimento misto via webhook real reproduziu: um cliente que pede
+  // primeiro um personalizado (promove este MESMO CatalogDraft para
+  // "custom_quote_draft", linha ~1295) nunca mais consegue um rascunho
+  // Vitre de catálogo na mesma conversa — o gate abaixo usava
+  // `!draftAtualizado.promovido` sozinho, que também fica `true` para uma
+  // promoção do lado PERSONALIZADO, bloqueando silenciosamente (sem
+  // nenhum log de erro) qualquer tentativa de catálogo depois dela. As
+  // duas modalidades usam o MESMO documento (`CatalogDraft`, chaveado por
+  // conversationId) mas são, por design, INDEPENDENTES (ver pedido
+  // explícito de "atendimento misto") — só uma promoção do lado
+  // CATÁLOGO (vitre_rascunho/product_mapping_review/unsupported_handoff)
+  // deve bloquear uma nova tentativa de catálogo; uma promoção do lado
+  // personalizado nunca deveria.
+  const catalogSidePromovido =
+    draftAtualizado.promovido === true &&
+    draftAtualizado.promovidoParaTipo !== "custom_quote_draft" &&
+    draftAtualizado.promovidoParaTipo !== "custom_trofeu_handoff";
+
+  if (qualification.qualificationStatus === "READY_CATALOG_DRAFT" && !catalogSidePromovido) {
     // ÚNICO ponto que cria orçamento real (commercial_quote_orchestrator.ts)
     // — nunca reimplementado aqui, mesmo helper usado pelo active pilot.
     // Nota (Fase 3.4): `markCatalogDraftPromoted` para "vitre_rascunho" é
@@ -780,7 +799,7 @@ export async function executeAtualizarQualificacao(
     });
     persistence.catalogDraftCreated = sideEffect.draftCreated || sideEffect.alreadyExisted;
     persistence.quoteReviewCreated = sideEffect.handoffRequested;
-  } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !draftAtualizado.promovido) {
+  } else if (qualification.qualificationStatus === "READY_FOR_PRODUCT_MAPPING_REVIEW" && !catalogSidePromovido) {
     // FASE 3.6B — nunca envia context.conversationId (Meta) direto para
     // atdSolicitarHumanoValeria: resolve primeiro o atendimentoId real.
     const identity = await deps.resolveHandoffIdentity(context);
@@ -791,7 +810,7 @@ export async function executeAtualizarQualificacao(
       console.warn(`[meta_brain_tools] handoff PRODUCT_MAPPING_REQUIRED bloqueado — identidade não resolvida (${identity.reason}).`);
     }
     await deps.markCatalogDraftPromoted(context.conversationId, "product_mapping_review", draftAtualizado.catalogGroupId || "sem_grupo");
-  } else if (qualification.qualificationStatus === "UNSUPPORTED" && !draftAtualizado.promovido) {
+  } else if (qualification.qualificationStatus === "UNSUPPORTED" && !catalogSidePromovido) {
     const identity = await deps.resolveHandoffIdentity(context);
     if (identity.ok) {
       const result = await deps.requestQuoteReview({ conversationId: identity.atendimentoId, organizationId: identity.organizationId, motivo: "UNSUPPORTED_PRODUCT", requestId: `meta_brain_unsupported_${identity.atendimentoId}` });
@@ -800,7 +819,7 @@ export async function executeAtualizarQualificacao(
       console.warn(`[meta_brain_tools] handoff UNSUPPORTED_PRODUCT bloqueado — identidade não resolvida (${identity.reason}).`);
     }
     await deps.markCatalogDraftPromoted(context.conversationId, "unsupported_handoff", categoria || "categoria_desconhecida");
-  } else if (draftAtualizado.promovido) {
+  } else if (catalogSidePromovido) {
     if (draftAtualizado.promovidoParaTipo === "vitre_rascunho") { persistence.catalogDraftCreated = true; persistence.quoteReviewCreated = true; }
     else if (draftAtualizado.promovidoParaTipo === "product_mapping_review") persistence.productMappingReviewRequested = true;
     else if (draftAtualizado.promovidoParaTipo === "unsupported_handoff") persistence.unsupportedHandoffRequested = true;
@@ -1287,7 +1306,17 @@ export async function executeAtualizarQualificacao(
     // action_executor.ts/quote_core.ts/pricing.ts, nunca reimplementa
     // nada) — idempotente via draftAtualizado.promovido, igual aos 3
     // outros ramos acima.
-    if (customBriefingReady && !draftAtualizado.promovido) {
+    // Mesmo achado/correção do lado catálogo (ver `catalogSidePromovido`
+    // acima, achado da rodada "último teste integrado", 2026-10-28) —
+    // simétrico: uma promoção do lado CATÁLOGO (vitre_rascunho/
+    // product_mapping_review/unsupported_handoff) nunca deveria impedir
+    // este MESMO atendimento de completar um personalizado depois, na
+    // mesma conversa (atendimento misto).
+    const customSidePromovido =
+      draftAtualizado.promovido === true &&
+      (draftAtualizado.promovidoParaTipo === "custom_quote_draft" || draftAtualizado.promovidoParaTipo === "custom_trofeu_handoff");
+
+    if (customBriefingReady && !customSidePromovido) {
       const result = await deps.prepareCustomQuote(context, atualizado, gaps.category, { isTest: !!draftAtualizado.isTest });
       if (result.outcome === "DRAFT_CREATED_PENDING_REVIEW") {
         persistence.customQuoteDraftCreated = true;
@@ -1300,11 +1329,7 @@ export async function executeAtualizarQualificacao(
       // NEEDS_MORE_INFO/ENVIRONMENT_BLOCKED/IDENTITY_UNRESOLVED: nunca
       // marca promovido — próxima chamada pode tentar de novo (ex.:
       // ambiente mudou, identidade ficou resolvível).
-    } else if (
-      draftAtualizado.promovido &&
-      briefingMudouNesteTurno &&
-      (draftAtualizado.promovidoParaTipo === "custom_quote_draft" || draftAtualizado.promovidoParaTipo === "custom_trofeu_handoff")
-    ) {
+    } else if (customSidePromovido && briefingMudouNesteTurno) {
       // FASE 3.6L — estado F: já havia rascunho/revisão (de uma chamada
       // anterior) e o cliente ACABOU de mudar algo que afeta o preço.
       // NUNCA recria o orçamento automaticamente (evita duplicar

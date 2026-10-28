@@ -59,7 +59,7 @@ export function computeRealBrainAuthorizationReason(
   fromNumber: string,
   hasCredential: boolean,
   activationFlagSet: boolean,
-  allowedModels: string[]
+  allowedModels: readonly string[]
 ): RealBrainAuthorizationReason {
   if (!cfg.enabled) return "BRAIN_DISABLED_IN_CONFIG";
   if (!cfg.authorizedNumbers.includes(fromNumber)) return "PHONE_NOT_IN_PILOT_ALLOWLIST";
