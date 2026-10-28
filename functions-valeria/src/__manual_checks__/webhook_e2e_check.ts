@@ -217,6 +217,14 @@ async function main() {
   const erpApp = admin.initializeApp({ projectId: "demo-erp-homolog" }, "erpApp");
   const erpDb = erpApp.firestore();
   await erpDb.collection("erp_vr").doc("valeria_config").set({ data: JSON.stringify({ secret: ERP_SECRET }), ts: Date.now() });
+  // Rodada "fechamento da publicação controlada" (2026-10-28):
+  // valeriaConsultarClientePorTelefone/valeriaPrepararCadastroProvisorio/
+  // valeriaCriarRascunhoPersonalizado agora exigem o secret DEDICADO da
+  // ponte (erp_bridge_auth.ts::checkBridgeAuth), nunca mais o
+  // administrativo acima. Mesmo valor sintético aqui só para não
+  // reescrever o cliente HTTP deste script — não há distinção de
+  // segurança a provar NESTE teste (já coberta por auditoria de código).
+  await erpDb.collection("erp_vr").doc("erp_bridge_config").set({ data: JSON.stringify({ secret: ERP_SECRET }), ts: Date.now() });
   await erpDb.collection("vitre_produtos").doc("SKU-E2E-1").set({
     sku: "SKU-E2E-1", nome: "Caixa Acrílica E2E", categoria: "caixa", status: "ativo", ativoValeria: true,
     precoVenda: 150, custo: 60, prazoDias: 5, descricaoCurta: "Caixa acrílica E2E", fotos: ["f.jpg"],
