@@ -55,15 +55,27 @@ import {
   persistRejectedUnauthorized,
   getHomologConversaState,
 } from "./meta_conversation_adapter";
-import { NoOpBrain } from "./meta_brain_interface";
 import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
+// Rodada "conexão final do GPT-5-mini ao webhook" (2026-10-28) — ver
+// meta_brain_wiring.ts para as 4 camadas obrigatórias que decidem se
+// `resolveBrainForEvent` devolve um `ValeriaLlmBrain` real ou (padrão,
+// hoje sempre) `NoOpBrain`. Este arquivo nunca decide isso por conta
+// própria — só chama o resolvedor a cada evento elegível.
+import { resolveBrainForEvent } from "./meta_brain_wiring";
+import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 
 const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN"];
 
 const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES });
 
-const brain = new NoOpBrain();
+// Compartilhado entre eventos da MESMA instância quente desta Function —
+// permite que o teto de custo "por sessão" do cost guard acumule de
+// verdade entre turnos (nunca reinicia a cada mensagem). Nunca persistido
+// entre instâncias/deploys — um cold start zera o acumulado, o que é
+// aceitável: os tetos POR EXECUÇÃO (meta_brain_cost_guard.ts) continuam
+// valendo independentemente disto.
+const brainCostGuardSession: CostGuardSessionState = newCostGuardSessionState();
 
 function isInbound(evt: MetaCanonicalEvent): evt is MetaInboundMessage {
   return evt.kind === "inbound_message";
@@ -119,11 +131,20 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
     const autoSend = await isMetaAutoSendEnabled();
     if (!autoSend) return; // desligado por padrão — não chama nem o "cérebro"
 
+    const { brain, authorization } = await resolveBrainForEvent(evt.from, brainCostGuardSession);
+    if (authorization !== "AUTHORIZED") {
+      // Nenhuma das 4 camadas obrigatórias (meta_brain_wiring.ts) foi
+      // satisfeita — `brain` aqui é sempre `NoOpBrain`, mesmo
+      // comportamento de sempre. Logado só o motivo (nunca a credencial
+      // nem o texto da mensagem).
+      console.warn(`[meta_webhook] cérebro real não autorizado para este evento (motivo=${authorization}) — usando NoOpBrain.`);
+    }
+
     const reply = await brain.handleInboundEvent({
       message: evt,
       conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
     });
-    if (!reply) return; // NoOpBrain nesta fase sempre retorna null — nunca envia nada de verdade
+    if (!reply) return; // NoOpBrain, ou o cérebro real decidindo não responder (ver BrainStopReason) — nunca envia nada
 
     const accessToken = process.env.META_ACCESS_TOKEN ?? "";
     await sendMetaMessage(
