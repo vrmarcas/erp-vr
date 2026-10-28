@@ -64,6 +64,11 @@ import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./
 // própria — só chama o resolvedor a cada evento elegível.
 import { resolveBrainForEvent } from "./meta_brain_wiring";
 import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
+// Rodada "piloto real restrito" (2026-10-28) — teto PERSISTENTE
+// (Firestore, nunca a `brainCostGuardSession` abaixo, que é só memória
+// de processo e não sobrevive a cold start/múltiplas instâncias) do
+// piloto supervisionado com GPT-5-mini real. Ver meta_pilot_budget_guard.ts.
+import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall } from "./meta_pilot_budget_guard";
 import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 // Rodada "ajustes finais" (2026-10-28) — o secret da ponte Central→ERP
 // agora vem de Secret Manager (nunca mais do Firestore da própria
@@ -158,13 +163,38 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       // comportamento de sempre. Logado só o motivo (nunca a credencial
       // nem o texto da mensagem).
       console.warn(`[meta_webhook] cérebro real não autorizado para este evento (motivo=${authorization}) — usando NoOpBrain.`);
+    } else {
+      // Rodada "piloto real restrito" (2026-10-28) — só reserva
+      // orçamento/cota quando uma chamada REAL está de fato prestes a
+      // acontecer (nunca para NoOpBrain). Reserva ANTES de qualquer
+      // chamada paga — se não couber, bloqueia aqui, nunca chega a
+      // `brain.handleInboundEvent` (que faria a chamada real à OpenAI).
+      const pilotBudget = await reservePilotBudgetForMessage(evt.dedupeKey, evt.from);
+      if (!pilotBudget.allowed) {
+        console.warn(`[meta_webhook] piloto bloqueado pelo orçamento/cota persistente (motivo=${pilotBudget.reason}).`);
+        return;
+      }
     }
 
     const reply = await brain.handleInboundEvent({
       message: evt,
       conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
     });
-    if (!reply) return; // NoOpBrain, ou o cérebro real decidindo não responder (ver BrainStopReason) — nunca envia nada
+
+    if (authorization === "AUTHORIZED") {
+      // Reconcilia SÓ depois que a chamada terminou (este ponto só é
+      // alcançado se o `await` acima não lançou) — nunca no caminho de
+      // exceção: uma falha aqui propaga para o catch de
+      // `handleMetaWebhookPost`, que libera só a reserva de EVENTO
+      // (meta_idempotency.ts) para permitir retry — nunca esta reserva
+      // de orçamento, de propósito (requisito explícito do piloto:
+      // resultado incerto fica como se tivesse ocorrido).
+      const lastCall = brainCostGuardSession.telemetry[brainCostGuardSession.telemetry.length - 1];
+      const actualCostUsd = lastCall && !lastCall.blocked ? lastCall.costUsd : 0;
+      await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd);
+    }
+
+    if (!reply) return; // NoOpBrain, piloto bloqueado pelo orçamento, ou o cérebro real decidindo não responder — nunca envia nada
 
     const accessToken = process.env.META_ACCESS_TOKEN ?? "";
     await sendMetaMessage(

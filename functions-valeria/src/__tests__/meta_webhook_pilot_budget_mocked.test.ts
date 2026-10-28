@@ -1,0 +1,342 @@
+/**
+ * meta_webhook_pilot_budget_mocked.test.ts — rodada "piloto real
+ * restrito" (2026-10-28).
+ *
+ * PROVA que o endpoint PUBLICADO (`meta_webhook.ts`, nunca um harness
+ * paralelo) respeita o teto persistente do piloto
+ * (meta_pilot_budget_guard.ts) de ponta a ponta: a 1ª/2ª/3ª mensagem do
+ * número autorizado chegam de verdade a `api.openai.com` (mockado) e ao
+ * envio (Graph API, mockado); a 4ª é bloqueada ANTES de qualquer chamada
+ * paga. Reusa o MESMO padrão de double de Firestore em memória (com
+ * suporte real a `runTransaction`) já usado e confiável em
+ * `meta_webhook_real_brain_mocked.test.ts` para provar a fiação do
+ * webhook publicado — nunca reimplementado, só estendido com os
+ * cenários do piloto (evento duplicado, kill switch, número fora da
+ * allowlist, falha entre reserva e reconciliação).
+ *
+ * ACHADO METODOLÓGICO DECLARADO (nunca omitido, mesmo padrão do arquivo
+ * irmão): este double de Firestore roda em memória de processo — prova
+ * a FIAÇÃO completa do webhook (onde/quando reservar e reconciliar é
+ * chamado), nunca a correção da transação Firestore sob concorrência
+ * REAL (isso já está provado contra o Firestore Emulator real em
+ * meta_pilot_budget_guard_firestore_emulator.test.ts, que é o único
+ * lugar onde essa garantia genuinamente precisa ser verificada). Nenhum
+ * teste deste arquivo faz qualquer chamada de rede real — `fetch` é
+ * sempre mockado, nunca atinge `api.openai.com` nem `graph.facebook.com`.
+ */
+import * as crypto from "crypto";
+
+type FakeDocStore = Record<string, Record<string, unknown>>;
+const _cols: Record<string, FakeDocStore> = {};
+function colStore(name: string): FakeDocStore {
+  if (!_cols[name]) _cols[name] = {};
+  return _cols[name];
+}
+function resetAllCols(): void {
+  for (const k of Object.keys(_cols)) delete _cols[k];
+}
+
+function makeFakeSubcollection(parentCol: string, parentId: string, subName: string) {
+  const key = `${parentCol}/${parentId}/${subName}`;
+  return {
+    doc: (id: string) => ({
+      set: jest.fn(async (data: unknown) => {
+        colStore(key)[id] = data as Record<string, unknown>;
+      }),
+      get: jest.fn(async () => ({ exists: !!colStore(key)[id], data: () => colStore(key)[id] })),
+    }),
+    orderBy: (_field: string, _dir?: string) => ({
+      limit: (n: number) => ({
+        get: async () => {
+          const entries = Object.values(colStore(key));
+          const docs = entries.slice(0, n).map((data) => ({ data: () => data }));
+          return { docs };
+        },
+      }),
+    }),
+  };
+}
+
+jest.mock("firebase-admin", () => ({
+  apps: [{}],
+  initializeApp: jest.fn(),
+  firestore: () => {
+    const self = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: jest.fn(async () => ({ exists: !!colStore(name)[id], data: () => colStore(name)[id] })),
+          set: jest.fn(async (data: unknown, opts?: { merge?: boolean }) => {
+            const store = colStore(name);
+            store[id] = opts?.merge ? { ...(store[id] ?? {}), ...(data as object) } : (data as Record<string, unknown>);
+          }),
+          create: jest.fn(async (data: unknown) => {
+            const store = colStore(name);
+            if (store[id] !== undefined) throw new Error("ALREADY_EXISTS");
+            store[id] = data as Record<string, unknown>;
+          }),
+          delete: jest.fn(async () => {
+            delete colStore(name)[id];
+          }),
+          collection: (subName: string) => makeFakeSubcollection(name, id, subName),
+        }),
+      }),
+      // Double simplificado de transação — serializa (nunca roda duas em
+      // paralelo de verdade, JS é single-thread aqui) e aplica get/set/delete
+      // direto no mesmo store em memória. Suficiente para provar FIAÇÃO
+      // (não concorrência real — ver nota metodológica no topo do arquivo).
+      runTransaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: async (ref: { get: () => Promise<unknown> }) => ref.get(),
+          set: (ref: { set: (d: unknown, o?: unknown) => void }, data: unknown, opts?: unknown) => ref.set(data, opts),
+          delete: (ref: { delete: () => void }) => ref.delete(),
+        };
+        return fn(tx);
+      }),
+    };
+    return self;
+  },
+}));
+
+jest.mock("firebase-functions", () => ({
+  runWith: () => ({ https: { onRequest: (handler: unknown) => handler } }),
+}));
+
+// Só o último teste ("falha/timeout... entre reserva e reconciliação")
+// usa `resolveBrainForEventMock.mockResolvedValueOnce(...)` para simular
+// uma exceção genuinamente inesperada DENTRO de `brain.handleInboundEvent`
+// — algo que `ValeriaLlmBrain` real já protege internamente (todo erro
+// de provedor é capturado e vira um "sem resposta" limpo, nunca uma
+// exceção não tratada), mas que este teste precisa provar que, SE
+// acontecesse, a reserva de orçamento não seria liberada automaticamente.
+// Os demais testes deste arquivo usam a implementação REAL (via
+// `jest.requireActual`), lendo o Firestore em memória normalmente.
+jest.mock("../meta_brain_wiring", () => {
+  const actual = jest.requireActual("../meta_brain_wiring");
+  return { ...actual, resolveBrainForEvent: jest.fn(actual.resolveBrainForEvent) };
+});
+
+import { handleMetaWebhookPost } from "../meta_webhook";
+import { REAL_BRAIN_ACTIVATION_ENV_VAR, resolveBrainForEvent } from "../meta_brain_wiring";
+import { OPENAI_API_KEY_ENV_VAR } from "../local_shadow_harness";
+import { getPilotBudgetStatus, PILOT_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
+
+const APP_SECRET = "meta_app_secret_pilot_budget_teste";
+const PILOT_PHONE = PILOT_BUDGET_CONFIG.authorizedNumber; // mesmo número do piloto autorizado de verdade — nunca um número de teste divergente.
+const OUTRO_NUMERO = "5511999998888"; // fora da allowlist do piloto, de propósito.
+
+function sign(body: Buffer): string {
+  return "sha256=" + crypto.createHmac("sha256", APP_SECRET).update(body).digest("hex");
+}
+
+function fakeRes() {
+  const res: { statusCode: number | null; body: unknown; status: jest.Mock; send: jest.Mock } = {
+    statusCode: null,
+    body: null,
+    status: jest.fn(),
+    send: jest.fn(),
+  };
+  res.status.mockImplementation((code: number) => {
+    res.statusCode = code;
+    return res;
+  });
+  res.send.mockImplementation((body: unknown) => {
+    res.body = body;
+    return res;
+  });
+  return res;
+}
+
+function fakePostReq(payload: Record<string, unknown>) {
+  const rawBody = Buffer.from(JSON.stringify(payload));
+  return {
+    method: "POST",
+    rawBody,
+    body: payload,
+    headers: { "x-hub-signature-256": sign(rawBody) },
+    query: {},
+  } as unknown as Parameters<typeof handleMetaWebhookPost>[0];
+}
+
+function wrap(value: Record<string, unknown>) {
+  return { entry: [{ id: "waba_pilot_budget", changes: [{ field: "messages", value }] }] };
+}
+
+function msgEvent(id: string, from: string, text: string, timestampSec: number) {
+  return wrap({
+    metadata: { phone_number_id: "1" },
+    messages: [{ id, from, timestamp: String(timestampSec), type: "text", text: { body: text } }],
+  });
+}
+
+function okOpenAiFetchMock() {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+    calls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+    if (url.includes("api.openai.com")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: "Oi! Recebido." }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 120, completion_tokens: 18 },
+          model: "gpt-5-mini",
+        }),
+      };
+    }
+    if (url.includes("graph.facebook.com") || url.includes("/messages")) {
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: `wamid.OUT_${calls.length}` }] }) };
+    }
+    throw new Error(`fetch inesperado nesta prova: ${url}`);
+  });
+  return calls;
+}
+
+beforeEach(() => {
+  resetAllCols();
+  process.env.META_APP_SECRET = APP_SECRET;
+  process.env.META_WEBHOOK_VERIFY_TOKEN = "verify_token_pilot_budget";
+  process.env.META_ACCESS_TOKEN = "fake_graph_access_token";
+  process.env[REAL_BRAIN_ACTIVATION_ENV_VAR] = "true";
+  process.env[OPENAI_API_KEY_ENV_VAR] = "sk-teste-nunca-uma-credencial-real";
+
+  colStore("erp_vr")["valeria_meta_config"] = {
+    provider: "homolog",
+    autoSendEnabled: true,
+    authorizedPhoneNumberIds: ["1"],
+    authorizedTestNumbers: [PILOT_PHONE, OUTRO_NUMERO],
+  };
+  colStore("erp_vr")["valeria_meta_brain_config"] = {
+    enabled: true,
+    provider: "openai",
+    model: "gpt-5-mini",
+    maxToolIterations: 4,
+    maxOutputTokens: 1024,
+    authorizedNumbers: [PILOT_PHONE],
+  };
+});
+
+afterEach(() => {
+  delete process.env[REAL_BRAIN_ACTIVATION_ENV_VAR];
+  delete process.env[OPENAI_API_KEY_ENV_VAR];
+  jest.restoreAllMocks();
+});
+
+describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_budget_guard.ts)", () => {
+  test("1ª, 2ª e 3ª mensagens do número autorizado chegam à OpenAI (mockada) e ao envio; 4ª é bloqueada ANTES de qualquer chamada paga", async () => {
+    const calls = okOpenAiFetchMock();
+
+    for (let i = 1; i <= 3; i++) {
+      const req = fakePostReq(msgEvent(`wamid.PILOTO${i}`, PILOT_PHONE, `mensagem ${i}`, 1700000100 + i));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+      expect(res.statusCode).toBe(200);
+    }
+
+    const openAiCallsAte3 = calls.filter((c) => c.url.includes("api.openai.com")).length;
+    expect(openAiCallsAte3).toBe(3); // PROVA: as 3 primeiras chegaram de verdade à OpenAI (mockada).
+
+    const status3 = await getPilotBudgetStatus();
+    expect(status3.messagesCount).toBe(3);
+    expect(status3.messagesRemaining).toBe(0);
+
+    // 4ª mensagem — mesma allowlist, mesmo número, mas o piloto já esgotou a cota.
+    const req4 = fakePostReq(msgEvent("wamid.PILOTO4", PILOT_PHONE, "mensagem 4", 1700000200));
+    const res4 = fakeRes();
+    await handleMetaWebhookPost(req4, res4 as never);
+    expect(res4.statusCode).toBe(200); // nunca vira erro — só não processa de verdade (mesmo padrão de kill switch silencioso).
+
+    const openAiCallsApos4 = calls.filter((c) => c.url.includes("api.openai.com")).length;
+    expect(openAiCallsApos4).toBe(3); // PROVA CENTRAL: a 4ª NUNCA chegou a api.openai.com — bloqueada antes de qualquer chamada paga.
+  });
+
+  test("evento duplicado (Meta reenvia o mesmo wamid) — a 2ª entrega não gera uma 2ª chamada à OpenAI nem consome uma 2ª vaga do piloto", async () => {
+    const calls = okOpenAiFetchMock();
+    const payload = msgEvent("wamid.DUPLICADO1", PILOT_PHONE, "mensagem única", 1700000300);
+
+    await handleMetaWebhookPost(fakePostReq(payload), fakeRes() as never);
+    await handleMetaWebhookPost(fakePostReq(payload), fakeRes() as never); // mesmo wamid — reenvio típico da Meta.
+
+    const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com")).length;
+    expect(openAiCalls).toBe(1); // nunca 2 — o dedup de evento (meta_idempotency.ts) já barra antes de chegar ao piloto.
+
+    const status = await getPilotBudgetStatus();
+    expect(status.messagesCount).toBe(1); // nunca 2.
+  });
+
+  test("kill switch autoSendEnabled=false — nunca chega ao guard de orçamento, nunca chama OpenAI, agregado do piloto permanece zerado", async () => {
+    colStore("erp_vr")["valeria_meta_config"] = {
+      provider: "homolog",
+      autoSendEnabled: false, // kill switch desligado.
+      authorizedPhoneNumberIds: ["1"],
+      authorizedTestNumbers: [PILOT_PHONE],
+    };
+    const calls = okOpenAiFetchMock();
+
+    const req = fakePostReq(msgEvent("wamid.KILLSWITCH1", PILOT_PHONE, "mensagem com IA desligada", 1700000400));
+    const res = fakeRes();
+    await handleMetaWebhookPost(req, res as never);
+    expect(res.statusCode).toBe(200);
+
+    expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false);
+    const status = await getPilotBudgetStatus();
+    expect(status.messagesCount).toBe(0); // kill switch desligado nem chega a reservar — confirma que o piloto não "gasta" cota à toa.
+  });
+
+  test("número fora da allowlist do piloto (mas dentro da allowlist geral de homologação) — NoOpBrain, nunca chama OpenAI, nunca consome cota do piloto", async () => {
+    const calls = okOpenAiFetchMock();
+
+    const req = fakePostReq(msgEvent("wamid.OUTRONUMERO1", OUTRO_NUMERO, "mensagem de outro autorizado de homolog", 1700000500));
+    const res = fakeRes();
+    await handleMetaWebhookPost(req, res as never);
+    expect(res.statusCode).toBe(200);
+
+    expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false); // bloqueado já na 4ª camada (meta_brain_wiring.ts authorizedNumbers), antes mesmo do guard do piloto.
+    const status = await getPilotBudgetStatus();
+    expect(status.messagesCount).toBe(0);
+  });
+
+  test("falha inesperada DENTRO de brain.handleInboundEvent (resultado incerto) — reserva do piloto NUNCA é liberada automaticamente; webhook responde 500 para a Meta retry", async () => {
+    // NOTA: `ValeriaLlmBrain` real já captura toda falha de provedor
+    // internamente (nunca lança) — este teste simula o caso em que,
+    // apesar disso, algo lança de dentro de `handleInboundEvent` (bug
+    // real, OOM, etc.), que é exatamente o cenário "resultado incerto"
+    // que o requisito do piloto pede para nunca tratar como se a
+    // chamada não tivesse ocorrido.
+    (resolveBrainForEvent as jest.Mock).mockResolvedValueOnce({
+      brain: { handleInboundEvent: () => Promise.reject(new Error("falha inesperada simulada entre reserva e reconciliação")) },
+      authorization: "AUTHORIZED",
+    });
+
+    const req = fakePostReq(msgEvent("wamid.FALHAINCERTA1", PILOT_PHONE, "mensagem com falha simulada", 1700000600));
+    const res = fakeRes();
+    await handleMetaWebhookPost(req, res as never);
+
+    expect(res.statusCode).toBe(500); // Meta deve fazer retry — comportamento já existente de handleMetaWebhookPost, inalterado.
+
+    const status = await getPilotBudgetStatus();
+    expect(status.messagesCount).toBe(1); // a reserva FOI feita (requisito: reservar ANTES da chamada) e continua contando.
+    expect(status.costUsdReserved).toBeCloseTo(PILOT_BUDGET_CONFIG.perMessageReserveUsd, 6); // nunca devolvida — reconcilePilotBudgetAfterCall nunca foi chamada, porque o `await` lançou.
+  });
+
+  test("timeout de rede real da OpenAI — ValeriaLlmBrain captura internamente (nunca lança); webhook responde 200 e reconcilia para o custo real observado (zero)", async () => {
+    // Diferente do teste anterior: aqui a falha é a REAL (fetch
+    // rejeitando), que `OpenAiToolCallingClient`/`ValeriaLlmBrain` JÁ
+    // tratam com segurança hoje — documentado aqui para nunca confundir
+    // os dois caminhos: este é um resultado CONHECIDO (zero tokens
+    // cobrados), não incerto, então reconciliar para US$0 é o
+    // comportamento correto, não um bug.
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string) => {
+      if (url.includes("api.openai.com")) throw new Error("ETIMEDOUT — simula timeout real de rede");
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: "wamid.OUT" }] }) };
+    });
+
+    const req = fakePostReq(msgEvent("wamid.TIMEOUTREAL1", PILOT_PHONE, "mensagem com timeout real de rede", 1700000700));
+    const res = fakeRes();
+    await handleMetaWebhookPost(req, res as never);
+
+    expect(res.statusCode).toBe(200); // ValeriaLlmBrain não lança — comportamento já existente, inalterado por este piloto.
+    const status = await getPilotBudgetStatus();
+    expect(status.messagesCount).toBe(1); // a mensagem contou para a cota do piloto mesmo sem resposta — é uma tentativa real.
+    expect(status.costUsdReserved).toBeCloseTo(0, 6); // reconciliado para o custo real (zero tokens cobrados nesta falha de rede) — nunca o pior caso.
+  });
+});

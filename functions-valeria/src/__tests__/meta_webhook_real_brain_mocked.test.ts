@@ -130,7 +130,16 @@ function wrap(value: Record<string, unknown>) {
   return { entry: [{ id: "waba_real_brain", changes: [{ field: "messages", value }] }] };
 }
 
-const PILOT_PHONE = "556299991111";
+// Rodada "piloto real restrito" (2026-10-28) — meta_webhook.ts agora
+// SEMPRE passa por meta_pilot_budget_guard.ts quando as 4 camadas
+// liberam uma chamada real (teto persistente adicional, nunca
+// substituindo as 4 camadas). O número de teste deste arquivo precisa
+// ser o MESMO autorizado nesse guard (PILOT_BUDGET_CONFIG.authorizedNumber),
+// senão a prova "4 camadas satisfeitas → brain real invocado" seria
+// bloqueada por um motivo que nada tem a ver com o que este arquivo
+// testa — nunca um número arbitrário divergente de novo.
+import { PILOT_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
+const PILOT_PHONE = PILOT_BUDGET_CONFIG.authorizedNumber;
 
 beforeEach(() => {
   process.env.META_APP_SECRET = APP_SECRET;
