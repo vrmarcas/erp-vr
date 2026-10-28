@@ -98,7 +98,26 @@ export async function resolveBrainForEvent(fromNumber: string, session: CostGuar
   }
 
   const client = new CostGuardedLlmClient(new OpenAiToolCallingClient(apiKey), DEFAULT_COST_GUARD_LIMITS, session);
-  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxToolIterations: cfg.maxToolIterations, maxOutputTokens: cfg.maxOutputTokens };
+  // Rodada "piloto real restrito" (2026-10-28) — achado real AO VIVO
+  // (1ª chamada paga de verdade do piloto): `erp_vr/valeria_meta_brain_config.
+  // maxOutputTokens` foi configurado como 1024 (copiado sem perceber de um
+  // fixture de teste), reintroduzindo EXATAMENTE o bug já documentado e
+  // corrigido na "Etapa 9B" (ver o comentário completo em
+  // `BrainLimits.maxOutputTokens`, meta_brain_llm.ts): um orçamento de
+  // saída abaixo de ~4.000 tokens é insuficiente para o GPT-5-mini (modelo
+  // de raciocínio — tokens de raciocínio interno consomem o MESMO
+  // orçamento antes de qualquer texto visível), produzindo
+  // TRUNCATED_RESPONSE/MAX_TOKENS sem nunca chegar a uma resposta final.
+  // Nunca mais confia cegamente no valor do Firestore para este campo
+  // específico — usa o MAIOR entre o configurado e o já comprovado seguro
+  // (`DEFAULT_BRAIN_LIMITS.maxOutputTokens`, 4.000), nunca o contrário:
+  // um operador pode pedir MAIS tokens de saída se um dia precisar, nunca
+  // menos que o piso seguro já provado. `maxResponseChars` (tamanho do
+  // texto VISÍVEL enviado ao WhatsApp, já um campo separado desde a
+  // Etapa 9B) continua controlando o tamanho da resposta ao cliente —
+  // nunca este piso de tokens.
+  const safeMaxOutputTokens = Math.max(cfg.maxOutputTokens, DEFAULT_BRAIN_LIMITS.maxOutputTokens);
+  const limits: BrainLimits = { ...DEFAULT_BRAIN_LIMITS, maxToolIterations: cfg.maxToolIterations, maxOutputTokens: safeMaxOutputTokens };
   // toolExecutor NÃO é passado — usa o padrão do construtor (`executeTool`
   // real, meta_brain_tools.ts), o MESMO caminho já wired à ponte
   // Central→ERP (REAL_ATUALIZAR_QUALIFICACAO_DEPS). historyLoader/

@@ -191,6 +191,55 @@ function okOpenAiFetchMock() {
   return calls;
 }
 
+/** Fila de respostas sucessivas da OpenAI (1 por chamada real), para simular turnos de múltiplas chamadas (tool call → resultado → chamada seguinte). Graph API sempre OK, mockada. */
+function sequencedOpenAiFetchMock(responses: Array<Record<string, unknown>>) {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  let openAiCallIndex = 0;
+  (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
+    calls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+    if (url.includes("api.openai.com")) {
+      const resp = responses[Math.min(openAiCallIndex, responses.length - 1)];
+      openAiCallIndex++;
+      return { ok: true, status: 200, json: async () => resp };
+    }
+    if (url.includes("graph.facebook.com") || url.includes("/messages")) {
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: `wamid.OUT_${calls.length}` }] }) };
+    }
+    throw new Error(`fetch inesperado nesta prova: ${url}`);
+  });
+  return calls;
+}
+
+function openAiTextResponse(content: string, promptTokens: number, completionTokens: number) {
+  return {
+    choices: [{ message: { content }, finish_reason: "stop" }],
+    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+    model: "gpt-5-mini",
+  };
+}
+
+function openAiToolCallResponse(toolName: string, args: Record<string, unknown>, promptTokens: number, completionTokens: number) {
+  return {
+    choices: [
+      {
+        message: { content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: toolName, arguments: JSON.stringify(args) } }] },
+        finish_reason: "tool_calls",
+      },
+    ],
+    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+    model: "gpt-5-mini",
+  };
+}
+
+function openAiTruncatedNoContentResponse(promptTokens: number, completionTokens: number) {
+  // Simula o achado real da Etapa 9B: raciocínio consumiu todo o orçamento, sem texto visível nem tool_calls.
+  return {
+    choices: [{ message: { content: null }, finish_reason: "length" }],
+    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+    model: "gpt-5-mini",
+  };
+}
+
 beforeEach(() => {
   resetAllCols();
   process.env.META_APP_SECRET = APP_SECRET;
@@ -338,5 +387,109 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     const status = await getPilotBudgetStatus();
     expect(status.messagesCount).toBe(1); // a mensagem contou para a cota do piloto mesmo sem resposta — é uma tentativa real.
     expect(status.costUsdReserved).toBeCloseTo(0, 6); // reconciliado para o custo real (zero tokens cobrados nesta falha de rede) — nunca o pior caso.
+  });
+
+  describe("achados AO VIVO da 2ª mensagem paga real do piloto (2026-10-28) — MAX_TOKENS e soma de custos", () => {
+    test("piso de maxOutputTokens — mesmo com Firestore configurado para 1024 (valor que causou o MAX_TOKENS real), a chamada à OpenAI usa o piso seguro de 4000", async () => {
+      const calls = okOpenAiFetchMock();
+      const req = fakePostReq(msgEvent("wamid.PISOTOKENS1", PILOT_PHONE, "oi", 1700000800));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const openAiCall = calls.find((c) => c.url.includes("api.openai.com"));
+      expect(openAiCall).toBeDefined();
+      const body = openAiCall!.body as { max_completion_tokens: number };
+      expect(body.max_completion_tokens).toBe(4000); // nunca 1024 — meta_brain_wiring.ts aplica o piso, mesmo com o Firestore configurado baixo.
+    });
+
+    test("resposta simples sem ferramentas — Valéria produz uma resposta final para uma solicitação simples de placa personalizada e ela é enviada ao WhatsApp", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiTextResponse("Claro! Pra fazer a placa personalizada, me conta: qual o tamanho e o material que você imagina?", 400, 60),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.SIMPLES1", PILOT_PHONE, "Oi, quero uma placa personalizada pra minha empresa", 1700000900));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200);
+      expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(1); // resposta simples — nunca precisa de 2ª chamada.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // PROVA: a resposta chegou de verdade ao envio (Graph API, mockada).
+
+      const status = await getPilotBudgetStatus();
+      expect(status.messagesCount).toBe(1);
+      // custo = 1 chamada só (400 in / 60 out, preço gpt-5-mini): (400/1e6)*0.25 + (60/1e6)*2.00
+      expect(status.costUsdReserved).toBeCloseTo((400 / 1_000_000) * 0.25 + (60 / 1_000_000) * 2.0, 6);
+    });
+
+    test("resposta com uma ferramenta (tool call real, meta_brain_tools.ts) seguida de resposta final — 2 chamadas reais, 1 execução de ferramenta", async () => {
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 500, 40),
+        openAiTextResponse("Pra te ajudar com a placa, só preciso saber o tamanho e o material.", 600, 50),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.UMATOOL1", PILOT_PHONE, "quero uma placa personalizada", 1700001000));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com"));
+      expect(openAiCalls.length).toBe(2); // 1ª chamada pediu a ferramenta, 2ª trouxe a resposta final.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // resposta final chegou a ser enviada.
+    });
+
+    test("resposta com múltiplas chamadas — reconciliação SOMA o custo das 2 chamadas reais, nunca só a última (correção do achado ao vivo)", async () => {
+      sequencedOpenAiFetchMock([
+        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3822, 151), // mesmos números observados na 2ª mensagem real do piloto.
+        openAiTextResponse("Show! Me conta o tamanho e o material que você quer pra placa.", 3897, 284),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.SOMACUSTO1", PILOT_PHONE, "quero uma placa personalizada", 1700001100));
+      await handleMetaWebhookPost(req, fakeRes() as never);
+
+      const custoEsperadoChamada1 = (3822 / 1_000_000) * 0.25 + (151 / 1_000_000) * 2.0;
+      const custoEsperadoChamada2 = (3897 / 1_000_000) * 0.25 + (284 / 1_000_000) * 2.0;
+      const somaEsperada = custoEsperadoChamada1 + custoEsperadoChamada2; // ≈ US$0,002799 — o valor real observado no piloto.
+
+      const status = await getPilotBudgetStatus();
+      expect(status.messagesCount).toBe(1); // 1 mensagem do usuário = 1 unidade de cota, mesmo com 2 chamadas internas.
+      expect(status.costUsdReserved).toBeCloseTo(somaEsperada, 6); // NUNCA só custoEsperadoChamada2 (≈0,00154) — esse era o bug.
+      expect(status.costUsdReserved).toBeGreaterThan(custoEsperadoChamada2); // prova direta de que a 1ª chamada não foi perdida.
+    });
+
+    test("MAX_TOKENS — turno encerra sem resposta quando o orçamento cumulativo do turno estoura; nenhuma resposta é enviada, custo reconciliado é a soma do que foi gasto até o corte", async () => {
+      // 2 chamadas pesadas o suficiente para estourar BrainLimits.maxTotalTokens (8.000, inalterado) antes de uma 3ª chamada — reproduz o achado real.
+      const calls = sequencedOpenAiFetchMock([
+        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 200),
+        openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 200),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.MAXTOKENS1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700001200));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200); // MAX_TOKENS é um encerramento limpo, nunca um erro/exceção.
+      expect(calls.some((c) => c.url.includes("/messages"))).toBe(false); // sem texto final, nunca envia nada ao WhatsApp.
+      const status = await getPilotBudgetStatus();
+      expect(status.messagesCount).toBe(1);
+      expect(status.costUsdReserved).toBeGreaterThan(0); // as chamadas que rodaram ANTES do corte continuam contabilizadas — nunca perdidas.
+      expect(status.costUsdReserved).toBeLessThan(PILOT_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
+    });
+
+    test("falha de ferramenta (tool não registrada) — tratada graciosamente por meta_brain_tools.ts, nunca derruba o webhook; reconciliação ainda soma corretamente", async () => {
+      sequencedOpenAiFetchMock([
+        openAiToolCallResponse("ferramenta_inexistente_simulada", {}, 500, 30),
+        openAiTextResponse("Desculpa, deixa eu confirmar: qual o tamanho e o material da placa?", 650, 40),
+      ]);
+
+      const req = fakePostReq(msgEvent("wamid.FALHATOOL1", PILOT_PHONE, "quero uma placa personalizada", 1700001300));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+
+      expect(res.statusCode).toBe(200); // executeTool devolve TOOL_NOT_REGISTERED de forma controlada (meta_brain_tools.ts:1674) — nunca lança.
+      const status = await getPilotBudgetStatus();
+      expect(status.messagesCount).toBe(1);
+      expect(status.costUsdReserved).toBeGreaterThan(0); // as 2 chamadas reais (mesmo com a 1ª pedindo uma ferramenta inexistente) foram contabilizadas.
+    });
+
+    test("nenhuma escrita no ERP real em nenhum cenário deste arquivo — erp_bridge_config nunca foi semeado, logo a ponte nunca teria como funcionar mesmo que uma ferramenta tentasse", () => {
+      expect(colStore("erp_bridge_config")).toEqual({}); // nunca semeado por nenhum teste — replica o estado real de erp-vrmarcas-homolog hoje.
+    });
   });
 });

@@ -176,6 +176,15 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       }
     }
 
+    // Achado real AO VIVO (rodada "piloto real restrito", 2ª mensagem
+    // paga de verdade) — um ÚNICO turno pode fazer MAIS DE UMA chamada
+    // real (laço de tool-calling, meta_brain_llm.ts); a reconciliação
+    // somava só a ÚLTIMA entrada da telemetria da sessão, subcontando
+    // qualquer turno com mais de 1 chamada. Marca o tamanho ANTES da
+    // chamada e soma só as entradas adicionadas DURANTE ESTE turno
+    // (nunca a sessão inteira, que também acumula turnos anteriores).
+    const telemetryLengthBeforeCall = brainCostGuardSession.telemetry.length;
+
     const reply = await brain.handleInboundEvent({
       message: evt,
       conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
@@ -189,8 +198,8 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       // (meta_idempotency.ts) para permitir retry — nunca esta reserva
       // de orçamento, de propósito (requisito explícito do piloto:
       // resultado incerto fica como se tivesse ocorrido).
-      const lastCall = brainCostGuardSession.telemetry[brainCostGuardSession.telemetry.length - 1];
-      const actualCostUsd = lastCall && !lastCall.blocked ? lastCall.costUsd : 0;
+      const callsThisTurn = brainCostGuardSession.telemetry.slice(telemetryLengthBeforeCall);
+      const actualCostUsd = callsThisTurn.reduce((sum, call) => sum + (call.blocked ? 0 : call.costUsd), 0);
       await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd);
     }
 
