@@ -106,7 +106,7 @@ async function writeAccessAudit(action: string, uid: string, detail: Record<stri
 }
 
 /** Deriva e valida (READ-ONLY, nunca cria) o vínculo atendimento ↔ registro de imagem a partir do `conversationId` persistido. */
-async function resolveLinkedAtendimentoId(conversationId: string): Promise<string | null> {
+export async function resolveLinkedAtendimentoId(conversationId: string): Promise<string | null> {
   const parts = conversationId.split("__");
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   const [phoneNumberId, from] = parts;

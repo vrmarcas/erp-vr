@@ -145,6 +145,22 @@ export const PILOT_3_BUDGET_CONFIG: PilotBudgetConfig = {
   perMessageReserveUsd: 0.05,
 };
 
+/**
+ * Rodada "primeira análise visual real" (2026-10-29) — cota ISOLADA e
+ * dedicada à ÚNICA chamada multimodal de teste (run_real_vision_analysis_cli.ts),
+ * nunca misturada com os pilotos 1/2/3 (documento agregado próprio,
+ * `pilotId` nunca reaproveitado). `maxMessages:1`/`maxCostUsdTotal:0.05`
+ * — nunca mais que uma análise, nunca mais que US$0,05 no total. Mesmo
+ * número de teste autorizado de sempre (nunca um novo número/canal).
+ */
+export const PILOT_VISION_TEST_BUDGET_CONFIG: PilotBudgetConfig = {
+  pilotId: "vision_analise_unica_2026-10-29",
+  authorizedNumber: "556299396135",
+  maxMessages: 1,
+  maxCostUsdTotal: 0.05,
+  perMessageReserveUsd: 0.05,
+};
+
 export type PilotBudgetBlockReason = "NUMBER_NOT_IN_PILOT" | "MAX_MESSAGES_REACHED" | "BUDGET_INSUFFICIENT";
 
 export type PilotBudgetReserveResult =

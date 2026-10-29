@@ -246,7 +246,7 @@ function conversationKeyOf(phoneNumberId: string, from: string): string {
  * Mídia não-imagem (áudio/documento/vídeo) continua como antes — este
  * módulo nunca analisa esses tipos, só reporta que chegaram.
  */
-function describeInboundForLlm(text: string | null, type: string, caption?: string | null): string {
+export function describeInboundForLlm(text: string | null, type: string, caption?: string | null): string {
   if (text) return text;
   if (type === "image") {
     return caption ? `[cliente enviou uma foto. Legenda do cliente: "${caption}"]` : "[cliente enviou uma foto, sem legenda]";
