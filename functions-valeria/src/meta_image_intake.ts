@@ -23,7 +23,7 @@
  */
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
-import { getMediaUrl, downloadMediaBytes, MAX_MEDIA_BYTES, type MetaMediaError } from "./meta_media_client";
+import { getMediaUrl, downloadMediaBytes, MAX_MEDIA_BYTES, valeriaImagesBucket, type MetaMediaError } from "./meta_media_client";
 import type { MetaMediaRef } from "./meta_types";
 
 const INTAKE_COL = "valeria_meta_image_intake";
@@ -93,7 +93,7 @@ export async function intakeInboundImage(
   }
 
   const storagePath = stableStoragePath(phoneNumberId, externalMessageId, urlResult.mimeType);
-  const bucket = admin.storage().bucket();
+  const bucket = valeriaImagesBucket();
   try {
     // `timeout` (ms) — SaveOptions/CreateWriteStreamOptions do
     // @google-cloud/storage, nunca documentado como obrigatório mas

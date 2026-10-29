@@ -51,6 +51,12 @@ const ENTRY_MODULES = [
   'meta_media_client.ts',
   'meta_message_sender.ts',
   'meta_webhook.ts',
+  // Rodada "finalizar storage e revisão humana em homologação"
+  // (2026-10-28) — endpoints de revisão humana autenticada da foto,
+  // nunca alcançados pelo fecho a partir de meta_webhook.ts (são
+  // callables independentes, chamados pelo ERP, nunca pelo webhook).
+  // Precisam ser uma entrada própria, senão o fecho nunca os inclui.
+  'meta_image_review_access.ts',
   // Fase 3.1A — isolamento homologação/produção
   'environment_guard.ts',
   'commercial_effects_gateway.ts',
@@ -137,13 +143,16 @@ const INDEX_TS = `/**
  * NÃO EDITAR À MÃO — editar os módulos de origem em functions-valeria/src/
  * e rodar o script de novo.
  *
- * Exporta SOMENTE valeriaMetaWebhook — nenhuma outra função, nenhuma
+ * Exporta SOMENTE valeriaMetaWebhook + os dois callables de revisão
+ * humana autenticada da foto (rodada "finalizar storage e revisão
+ * humana em homologação", 2026-10-28) — nenhuma outra função, nenhuma
  * dependência de secret do Chatvolt (VALERIA_BEARER_SECRET/CHATVOLT_API_KEY).
  * meta_brain_tools.ts e os módulos comerciais são incluídos só como
  * BIBLIOTECA (usados internamente por um futuro cérebro, Fase 3.2+) —
  * nenhum deles vira endpoint próprio nesta fase.
  */
 export { valeriaMetaWebhook } from "./meta_webhook";
+export { vendedorListarFotosAtendimento, vendedorVisualizarFotoAtendimento } from "./meta_image_review_access";
 `;
 
 function main() {

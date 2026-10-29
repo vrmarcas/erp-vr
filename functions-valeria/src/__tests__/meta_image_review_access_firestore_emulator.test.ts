@@ -19,8 +19,15 @@ if (!RUN_REAL) {
   console.warn("[meta_image_review_access_firestore_emulator.test.ts] FIRESTORE_EMULATOR_HOST não configurado — suíte pulada.");
 }
 
+let fakeObjectExists = true;
+
 jest.mock("../meta_media_client", () => ({
   signPrivateMediaUrl: jest.fn(async (storagePath: string, ttlMs: number) => `https://storage.googleapis.com/FAKE-SIGNED/${encodeURIComponent(storagePath)}?ttl=${ttlMs}`),
+  valeriaImagesBucket: () => ({
+    file: () => ({
+      exists: async () => [fakeObjectExists],
+    }),
+  }),
 }));
 
 d("Revisão humana — acesso autenticado à fotografia original (rodada visão)", () => {
@@ -45,6 +52,7 @@ d("Revisão humana — acesso autenticado à fotografia original (rodada visão)
 
   beforeEach(() => {
     signPrivateMediaUrlMock.mockClear();
+    fakeObjectExists = true;
   });
 
   function uniq(prefix: string): string {
@@ -202,6 +210,41 @@ d("Revisão humana — acesso autenticado à fotografia original (rodada visão)
     const detail = JSON.stringify(auditSnap.docs[0].data());
     expect(detail).toContain(atendimentoId);
     expect(detail).not.toMatch(/storagePath|signedUrl|dataUrl|googleapis\.com/i);
+  });
+
+  test("16. Objeto no Storage não existe mais (retenção/lifecycle já atuou) — nunca gera URL, marca o registro como 'expired'", async () => {
+    const uid = uniq("uid_comercial_expirado");
+    await seedUsuario(uid, "comercial");
+    const phoneNumberId = "1";
+    const from = uniq("556299666666");
+    await seedAtendimentoReal(phoneNumberId, from);
+    const externalMessageId = uniq("wamid_expirado");
+    await seedImagemIntake(externalMessageId, `${phoneNumberId}__${from}`);
+
+    fakeObjectExists = false; // simula exclusão assíncrona pelo lifecycle já ter ocorrido.
+    await expect(vendedorVisualizarFotoAtendimento.run({ externalMessageId }, callerFor(uid, "comercial"))).rejects.toMatchObject({ code: "failed-precondition" });
+    expect(signPrivateMediaUrlMock).not.toHaveBeenCalled();
+
+    const atualizado = await admin.firestore().collection("valeria_meta_image_intake").doc(externalMessageId).get();
+    expect(atualizado.data()?.status).toBe("expired"); // nunca mais aparece como "stored"/disponível para a próxima listagem.
+  });
+
+  test("17. Listagem nunca apresenta como disponível uma foto mais antiga que o prazo de retenção (90 dias)", async () => {
+    const uid = uniq("uid_comercial_list_retencao");
+    await seedUsuario(uid, "comercial");
+    const phoneNumberId = "1";
+    const from = uniq("556299777777");
+    const atendimentoId = await seedAtendimentoReal(phoneNumberId, from);
+    const antigaId = uniq("wamid_antiga");
+    const novaId = uniq("wamid_nova");
+    const noventaEUmDiasAtras = Date.now() - 91 * 24 * 60 * 60 * 1000;
+    await seedImagemIntake(antigaId, `${phoneNumberId}__${from}`, { receivedAt: noventaEUmDiasAtras });
+    await seedImagemIntake(novaId, `${phoneNumberId}__${from}`);
+
+    const r = (await vendedorListarFotosAtendimento.run({ atendimentoId }, callerFor(uid, "comercial"))) as { fotos: Array<{ externalMessageId: string }> };
+    const ids = r.fotos.map((f) => f.externalMessageId);
+    expect(ids).toContain(novaId);
+    expect(ids).not.toContain(antigaId); // mais velha que 90 dias — nunca listada como disponível.
   });
 
   // ── Listagem por atendimento ───────────────────────────────────────────

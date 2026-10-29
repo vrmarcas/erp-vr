@@ -31,13 +31,23 @@
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
-import { signPrivateMediaUrl } from "./meta_media_client";
+import { signPrivateMediaUrl, valeriaImagesBucket } from "./meta_media_client";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
 
 const INTAKE_COL = "valeria_meta_image_intake";
 const SIGNED_URL_TTL_MS = 60_000; // 60s — requisito explícito desta rodada, nunca mais longo.
 const AUDIT_COL = "atendimentos_audit_log"; // MESMA coleção já usada por auth_helper.ts::writeAudit/cia_local_auth.ts::writeLocalAudit — nunca uma segunda tabela.
+// Rodada "finalizar storage e revisão humana em homologação" (2026-10-28)
+// — MESMO prazo da lifecycle rule do bucket (scripts/valeria_meta_images_
+// lifecycle_...json). A exclusão por lifecycle do GCS é ASSÍNCRONA (pode
+// levar até ~24h depois de cruzar a idade configurada) — por isso a
+// aplicação NUNCA confia só na idade para decidir "disponível": sempre
+// confirma a existência real do objeto no passo de oferecer a foto
+// (abaixo). A idade aqui só filtra a LISTAGEM (custo zero de I/O extra),
+// nunca decide por si só se a foto pode ser aberta.
+const RETENTION_DAYS = 90;
+const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 type SellerRole = "comercial" | "master";
 
@@ -136,15 +146,24 @@ export const vendedorListarFotosAtendimento = functions.https.onCall(async (data
     .orderBy("receivedAt", "desc")
     .get();
 
-  const fotos = querySnap.docs.map((d) => {
-    const v = d.data();
-    return {
-      externalMessageId: String(v.externalMessageId ?? d.id),
-      caption: typeof v.caption === "string" ? v.caption : null,
-      receivedAt: typeof v.receivedAt === "number" ? v.receivedAt : null,
-      hasVisualObservations: Array.isArray(v.visualObservations) && v.visualObservations.length > 0,
-    };
-  });
+  const now = Date.now();
+  const fotos = querySnap.docs
+    .map((d) => {
+      const v = d.data();
+      return {
+        externalMessageId: String(v.externalMessageId ?? d.id),
+        caption: typeof v.caption === "string" ? v.caption : null,
+        receivedAt: typeof v.receivedAt === "number" ? v.receivedAt : null,
+        hasVisualObservations: Array.isArray(v.visualObservations) && v.visualObservations.length > 0,
+      };
+    })
+    // Filtro barato por idade (mesmo prazo da lifecycle rule do bucket) —
+    // nunca a checagem definitiva (essa só acontece ao efetivamente abrir
+    // a foto, em vendedorVisualizarFotoAtendimento, porque a exclusão
+    // real no GCS é assíncrona e pode atrasar em relação a este cálculo).
+    // Só evita listar como "disponível" algo que certamente já passou do
+    // prazo configurado.
+    .filter((f) => f.receivedAt === null || now - f.receivedAt < RETENTION_MS);
 
   return { ok: true, fotos };
 });
@@ -182,6 +201,20 @@ export const vendedorVisualizarFotoAtendimento = functions.https.onCall(async (d
       "failed-precondition",
       "Nenhum atendimento vinculado a esta conversa ainda — a foto só pode ser revisada depois que a conversa gerar um atendimento real no ERP."
     );
+  }
+
+  // Checagem DEFINITIVA de disponibilidade — a exclusão por lifecycle do
+  // GCS é assíncrona (pode levar até ~24h depois da idade configurada),
+  // então o campo `status:"stored"` do Firestore por si só NUNCA é
+  // garantia de que o objeto ainda existe. Confirma aqui, na hora de
+  // oferecer a foto, nunca antes (evita um TOCTOU inútil — o objeto pode
+  // ser excluído entre a checagem e o uso da signed URL de qualquer
+  // forma, mas isso só resulta em 404 ao abrir, nunca em dado exposto).
+  const [objectExists] = await valeriaImagesBucket().file(intake.storagePath).exists();
+  if (!objectExists) {
+    // Nunca deixa o registro como "disponível" para a próxima listagem.
+    await intakeSnap.ref.set({ status: "expired", expiredAt: Date.now() }, { merge: true });
+    throw new functions.https.HttpsError("failed-precondition", "Foto expirada (retenção de 90 dias já encerrada) — não está mais disponível para revisão.");
   }
 
   const signedUrl = await signPrivateMediaUrl(intake.storagePath, SIGNED_URL_TTL_MS);

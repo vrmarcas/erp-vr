@@ -13,6 +13,30 @@
  * Usa `fetch` global (Node 22, já disponível sem dependência nova).
  */
 import * as admin from "firebase-admin";
+import { resolveRuntimeEnvironment } from "./environment_guard";
+
+// Rodada "finalizar storage e revisão humana em homologação"
+// (2026-10-28) — bucket PRÓPRIO, criado nesta rodada
+// (erp-vrmarcas-homolog-valeria-images), nunca o bucket padrão
+// .appspot.com/.firebasestorage.app (que nunca existiu neste projeto —
+// confirmado via `gcloud storage buckets list`, e os domínios
+// reservados do Firebase não podem ser criados por `gcloud storage
+// buckets create` direto). Nome EXPLÍCITO, nunca por auto-detecção do
+// Admin SDK — único jeito de garantir, sem ambiguidade, que o código
+// aponta para o MESMO bucket que foi provisionado e tem a política de
+// retenção aplicada. Produção nunca teve este bucket provisionado
+// nesta rodada (fora da autorização) — `null` preserva o mesmo
+// comportamento de falha controlada que já existia antes (nunca grava
+// em nenhum bucket por engano).
+export function resolveValeriaImagesBucketName(): string | null {
+  return resolveRuntimeEnvironment() === "homologacao" ? "erp-vrmarcas-homolog-valeria-images" : null;
+}
+
+/** Único ponto de resolução do bucket de imagens — reaproveitado por todo este módulo e por meta_image_intake.ts, nunca um `admin.storage().bucket()` solto espalhado pelo código. */
+export function valeriaImagesBucket(): ReturnType<ReturnType<typeof admin.storage>["bucket"]> {
+  const name = resolveValeriaImagesBucketName();
+  return name ? admin.storage().bucket(name) : admin.storage().bucket();
+}
 
 export const META_API_VERSION = "v21.0";
 export const META_GRAPH_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -134,14 +158,14 @@ export async function downloadMediaBytes(url: string, accessToken: string, timeo
  * sob demanda, com TTL curto, nunca persistida como pública.
  */
 export async function storeMediaPrivately(buffer: Buffer, destPath: string, contentType: string | null): Promise<{ storagePath: string }> {
-  const bucket = admin.storage().bucket();
+  const bucket = valeriaImagesBucket();
   const file = bucket.file(destPath);
   await file.save(buffer, { resumable: false, contentType: contentType ?? "application/octet-stream" });
   return { storagePath: destPath };
 }
 
 export async function signPrivateMediaUrl(storagePath: string, ttlMs: number): Promise<string> {
-  const bucket = admin.storage().bucket();
+  const bucket = valeriaImagesBucket();
   const [url] = await bucket.file(storagePath).getSignedUrl({ action: "read", expires: Date.now() + ttlMs });
   return url;
 }
