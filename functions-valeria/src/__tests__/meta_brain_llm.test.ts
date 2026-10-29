@@ -383,14 +383,46 @@ describe("21. Histórico longo ou incompleto", () => {
     expect(mockGetRecentHomologMessages).toHaveBeenCalledWith("123", "556299990000", DEFAULT_BRAIN_LIMITS.historyLimit);
   });
 
-  test("mensagem de histórico sem texto (mídia) vira um placeholder, nunca quebra nem fica undefined", async () => {
-    mockGetRecentHomologMessages.mockResolvedValueOnce([{ externalMessageId: "wamid.IMG", direction: "inbound", type: "image", text: null, timestampMs: 1 }]);
-    const client = new ScriptedLlmClient([okResult({ text: "Recebi sua imagem!" })]);
+  test("mensagem de histórico sem texto (mídia não-imagem) vira um placeholder, nunca quebra nem fica undefined", async () => {
+    mockGetRecentHomologMessages.mockResolvedValueOnce([{ externalMessageId: "wamid.DOC", direction: "inbound", type: "document", text: null, timestampMs: 1 }]);
+    const client = new ScriptedLlmClient([okResult({ text: "Recebi seu arquivo!" })]);
     const brain = new ValeriaLlmBrain(client, "test-model");
     await brain.handleInboundEvent(makeEvent());
     const historyMsg = client.calls[0].messages[1];
     expect(historyMsg.text).toContain("arquivo");
-    expect(historyMsg.text).toContain("image");
+    expect(historyMsg.text).toContain("document");
+  });
+
+  // Rodada "visão e briefing comercial" (2026-10-28) — achado real do
+  // diagnóstico anterior: `type==="image"` sempre tinha `text:null` (a
+  // legenda vem em `mediaRef.caption`, campo separado) — sem este
+  // tratamento específico, a legenda era descartada silenciosamente,
+  // mesmo preenchida.
+  test("imagem no histórico SEM legenda vira um placeholder específico de foto, nunca o genérico de 'arquivo'", async () => {
+    mockGetRecentHomologMessages.mockResolvedValueOnce([{ externalMessageId: "wamid.IMG1", direction: "inbound", type: "image", text: null, timestampMs: 1 }]);
+    const client = new ScriptedLlmClient([okResult({ text: "Recebi sua foto!" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    await brain.handleInboundEvent(makeEvent());
+    const historyMsg = client.calls[0].messages[1];
+    expect(historyMsg.text).toBe("[cliente enviou uma foto, sem legenda]");
+  });
+
+  test("imagem no histórico COM legenda preserva o texto da legenda — achado real: antes, a legenda era descartada mesmo preenchida", async () => {
+    mockGetRecentHomologMessages.mockResolvedValueOnce([
+      {
+        externalMessageId: "wamid.IMG2",
+        direction: "inbound",
+        type: "image",
+        text: null,
+        timestampMs: 1,
+        mediaRef: { mediaId: "m1", mimeType: "image/jpeg", sha256: null, filename: null, caption: "Quero algo parecido com isso, tamanho médio" },
+      },
+    ]);
+    const client = new ScriptedLlmClient([okResult({ text: "Entendido!" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    await brain.handleInboundEvent(makeEvent());
+    const historyMsg = client.calls[0].messages[1];
+    expect(historyMsg.text).toBe('[cliente enviou uma foto. Legenda do cliente: "Quero algo parecido com isso, tamanho médio"]');
   });
 });
 

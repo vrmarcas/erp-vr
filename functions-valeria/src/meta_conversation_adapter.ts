@@ -12,7 +12,7 @@
  * conjunto referencia essas coleções operacionais.
  */
 import * as admin from "firebase-admin";
-import type { MetaInboundMessage, MetaStatusEvent } from "./meta_types";
+import type { MetaInboundMessage, MetaStatusEvent, MetaMediaRef } from "./meta_types";
 import { shouldApplyStatusTransition } from "./meta_idempotency";
 
 export const HOMOLOG_CONVERSAS_COL = "valeria_meta_homolog_conversas";
@@ -50,6 +50,14 @@ export interface HomologMensagem {
   text: string | null;
   timestampMs: number;
   origem?: "backend" | "humano";
+  /**
+   * Rodada "visão e briefing comercial" (2026-10-28) — já era gravado por
+   * `persistInboundHomolog` (linha abaixo), mas faltava na interface;
+   * adicionado aqui para permitir ler `mediaRef.caption` no histórico
+   * (ver `historyToLlmMessages`, meta_brain_llm.ts) — nunca uma mudança
+   * de escrita, só do tipo já refletindo o que já era persistido.
+   */
+  mediaRef?: MetaMediaRef | null;
 }
 
 /**

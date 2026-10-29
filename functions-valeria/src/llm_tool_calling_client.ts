@@ -28,6 +28,16 @@ export interface LlmMessage {
    * confiável quando há múltiplas chamadas na mesma resposta).
    */
   toolCallId?: string;
+  /**
+   * Rodada "visão e briefing comercial" (2026-10-28) — imagens anexadas
+   * (role:"user" apenas). `url` é SEMPRE um data URL base64 nesta
+   * integração (nunca um link público/assinado — a imagem nunca sai do
+   * nosso backend para nenhum lugar além da própria chamada à OpenAI).
+   * Opcional e ausente por padrão — preserva 100% a compatibilidade com
+   * mensagens só de texto (nenhum código existente passa a enviar isto;
+   * só o caminho novo de imagem o preenche).
+   */
+  images?: Array<{ url: string }>;
 }
 
 /** Uma solicitação de chamada de ferramenta feita pelo modelo — SEMPRE com um id para correlacionar o resultado de volta. */

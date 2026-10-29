@@ -423,6 +423,18 @@ export interface AtualizarQualificacaoInput {
    * (meta_name_identification.ts), nunca aqui.
    */
   clientStatedFirstName: string | null;
+  /**
+   * Rodada "visão e briefing comercial" (2026-10-28) — observações
+   * visuais EXTRAÍDAS pelo LLM ao analisar uma fotografia enviada pelo
+   * cliente nesta mensagem (nunca de memória, nunca de turnos sem
+   * imagem). SEMPRE inferência, nunca dado confirmado — nunca gravado em
+   * `CatalogDraft`/`mergeSignalsIntoDraft` (que são exclusivos de dados
+   * CONFIRMADOS pelo cliente, motor maduro e delicado, nunca
+   * reaproveitado para isto) — persistido isolado, em
+   * `valeria_meta_image_intake` (meta_image_intake.ts), até um vendedor
+   * validar. `null`/ausente no caminho normal (turno sem imagem).
+   */
+  visualObservations: string[] | null;
 }
 
 export interface AtualizarQualificacaoOutput {
@@ -487,6 +499,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
       "customerExplicitlyRequestsProductChange",
       "categoryQualificationSignals",
       "clientStatedFirstName",
+      "visualObservations",
     ],
     "atualizar_qualificacao"
   );
@@ -510,6 +523,7 @@ function validateAtualizarQualificacaoInput(raw: unknown): AtualizarQualificacao
     customerExplicitlyRequestsProductChange: optBoolean(obj.customerExplicitlyRequestsProductChange, "customerExplicitlyRequestsProductChange") === true,
     categoryQualificationSignals: parseCategorySignals(obj.categoryQualificationSignals, "categoryQualificationSignals"),
     clientStatedFirstName: optString(obj.clientStatedFirstName, "clientStatedFirstName"),
+    visualObservations: optStringArray(obj.visualObservations, "visualObservations"),
   };
 }
 
@@ -657,6 +671,17 @@ export async function executeAtualizarQualificacao(
   context: TrustedExecutionContext,
   deps: AtualizarQualificacaoDeps = REAL_ATUALIZAR_QUALIFICACAO_DEPS
 ): Promise<AtualizarQualificacaoOutput> {
+  // Rodada "visão e briefing comercial" (2026-10-28) — isolado de
+  // propósito: NUNCA grava em CatalogDraft (fields/fieldSources, motor
+  // maduro exclusivo de dados CONFIRMADOS pelo cliente) — só anexa ao
+  // registro de intake da própria foto, para revisão humana. Best-effort
+  // (meta_image_intake.ts::attachVisualObservations nunca lança); nunca
+  // bloqueia nem atrasa o resto desta chamada.
+  if (input.visualObservations && input.visualObservations.length > 0) {
+    const { attachVisualObservations } = await import("./meta_image_intake");
+    await attachVisualObservations(context.conversationId, input.visualObservations);
+  }
+
   // Fase 3.6G.1 — identificação por nome: resolvida em TODA chamada
   // (nunca só nos ramos de handoff/orçamento), porque é conversa-level,
   // não produto-específica. Reaproveita a MESMA ponte de identidade
@@ -1570,6 +1595,12 @@ const TOOLS: ReadonlyArray<ToolDefinition<never, unknown>> = [
             'true SÓ quando o cliente pede EXPLICITAMENTE para trocar/substituir o produto que já estava sendo qualificado por outro de categoria diferente (ex.: "na verdade, prefiro uma caixa em vez da placa", "muda para troféu"). NUNCA marque true para uma simples comparação ("uma placa é mais barata que uma caixa?"), desejo de um SEGUNDO produto além do primeiro, ou qualquer menção ambígua — nesses casos, pergunte ao cliente antes de chamar esta ferramenta de novo com um sinal diferente.',
         },
         clientStatedFirstName: { type: ["string", "null"] },
+        visualObservations: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            "Observações visuais curtas extraídas de uma fotografia enviada pelo cliente NESTA mensagem — SÓ quando houver imagem neste turno. Cada item é uma impressão, nunca um dado confirmado (ex.: 'parece ser uma caixa retangular', 'ambiente com pouca luz, cor pode não estar precisa'). NUNCA inclua medida exata sem referência de escala confiável na foto.",
+        },
         customDimensions: {
           type: ["object", "null"],
           properties: { larguraCm: { type: "number" }, alturaCm: { type: "number" }, profundidadeCm: { type: ["number", "null"] } },

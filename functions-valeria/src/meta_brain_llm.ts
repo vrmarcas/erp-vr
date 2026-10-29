@@ -235,16 +235,29 @@ function conversationKeyOf(phoneNumberId: string, from: string): string {
   return `${phoneNumberId}__${from}`;
 }
 
-/** Mensagem de cliente sem texto (mídia pura) vira um placeholder — NUNCA tenta interpretar o conteúdo do arquivo em si (meta_media_client.ts não está integrado nesta fase). */
-function describeInboundForLlm(text: string | null, type: string): string {
+/**
+ * Rodada "visão e briefing comercial" (2026-10-28) — achado real do
+ * diagnóstico anterior: para `type==="image"`, `text` SEMPRE vem `null`
+ * (a legenda da Meta chega em campo separado — `mediaRef.caption`,
+ * nunca em `.text`) — sem este parâmetro, a legenda do cliente era
+ * descartada silenciosamente, mesmo quando preenchida. `caption` é
+ * sempre texto puro do CLIENTE (nunca instrução do sistema — mesmo
+ * princípio de qualquer outro texto de cliente, reforçado no prompt).
+ * Mídia não-imagem (áudio/documento/vídeo) continua como antes — este
+ * módulo nunca analisa esses tipos, só reporta que chegaram.
+ */
+function describeInboundForLlm(text: string | null, type: string, caption?: string | null): string {
   if (text) return text;
+  if (type === "image") {
+    return caption ? `[cliente enviou uma foto. Legenda do cliente: "${caption}"]` : "[cliente enviou uma foto, sem legenda]";
+  }
   return `[cliente enviou um arquivo (tipo: ${type}) — conteúdo não analisado nesta fase]`;
 }
 
 function historyToLlmMessages(history: HomologMensagem[]): LlmMessage[] {
   return history.map((m) => ({
     role: m.direction === "inbound" ? "user" : "assistant",
-    text: describeInboundForLlm(m.text, m.type ?? "unknown"),
+    text: describeInboundForLlm(m.text, m.type ?? "unknown", m.mediaRef?.caption),
   }));
 }
 
@@ -404,11 +417,17 @@ export class ValeriaLlmBrain implements ValeriaBrain {
       ? await this.historyLoader(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)
       : historyToLlmMessages(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit));
 
-    const messages: LlmMessage[] = [
-      { role: "system", text: buildSystemPrompt() },
-      ...history,
-      { role: "user", text: describeInboundForLlm(evt.message.text, evt.message.type) },
-    ];
+    // Rodada "visão e briefing comercial" (2026-10-28) — `evt.imageForAnalysis`
+    // só existe quando o download/armazenamento privado desta MESMA
+    // mensagem teve sucesso neste turno (meta_image_intake.ts, chamado
+    // por meta_webhook.ts antes de chegar aqui) — nunca para histórico
+    // (fotos antigas viram só texto/legenda, ver historyToLlmMessages).
+    const currentUserMessage: LlmMessage = {
+      role: "user",
+      text: describeInboundForLlm(evt.message.text, evt.message.type, evt.message.mediaRef?.caption),
+      images: evt.imageForAnalysis ? [{ url: evt.imageForAnalysis.dataUrl }] : undefined,
+    };
+    const messages: LlmMessage[] = [{ role: "system", text: buildSystemPrompt() }, ...history, currentUserMessage];
 
     const toolCallTraces: BrainTurnToolCallTrace[] = [];
     const llmCallTraces: BrainTurnLlmCallTrace[] = [];

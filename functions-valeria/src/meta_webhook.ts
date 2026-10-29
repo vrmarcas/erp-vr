@@ -58,6 +58,7 @@ import {
 import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
 import { paraE164BR } from "./telefone";
+import { intakeInboundImage, persistImageIntakeRecord } from "./meta_image_intake";
 import * as crypto from "crypto";
 // Rodada "conexão final do GPT-5-mini ao webhook" (2026-10-28) — ver
 // meta_brain_wiring.ts para as 4 camadas obrigatórias que decidem se
@@ -161,6 +162,32 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
 
     await persistInboundHomolog(evt);
 
+    // Rodada "visão e briefing comercial" (2026-10-28) — intake de
+    // imagem ANTES de qualquer decisão de cérebro/orçamento: nunca
+    // consome cota do piloto por si só (só baixa/valida/armazena),
+    // nunca chama a OpenAI. Falha aqui NUNCA derruba o webhook — sem
+    // imagem utilizável, o atendimento segue normalmente só com texto/
+    // legenda (describeInboundForLlm, meta_brain_llm.ts).
+    const accessToken = process.env.META_ACCESS_TOKEN ?? "";
+    let imageForAnalysis: { dataUrl: string; mimeType: string } | null = null;
+    if (evt.type === "image" && evt.mediaRef) {
+      const intake = await intakeInboundImage(evt.phoneNumberId, evt.externalMessageId, evt.mediaRef, accessToken);
+      await persistImageIntakeRecord({
+        externalMessageId: evt.externalMessageId,
+        conversationId: `${evt.phoneNumberId}__${evt.from}`,
+        phoneNumberId: evt.phoneNumberId,
+        from: evt.from,
+        mediaId: evt.mediaRef.mediaId,
+        caption: evt.mediaRef.caption,
+        result: intake,
+      });
+      if (intake.status !== "stored") {
+        console.warn(`[meta_webhook] intake de imagem não concluído (motivo=${intake.status}/${intake.errorCode}) — atendimento segue só com texto/legenda.`);
+      } else if (intake.dataUrl && intake.mimeType) {
+        imageForAnalysis = { dataUrl: intake.dataUrl, mimeType: intake.mimeType };
+      }
+    }
+
     const conversaState = await getHomologConversaState(evt.phoneNumberId, evt.from);
     if (conversaState?.modoAtendimento === "humano") {
       // Requisito explícito: nunca responder automaticamente com humano atendendo.
@@ -202,6 +229,7 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
     const reply = await brain.handleInboundEvent({
       message: evt,
       conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
+      imageForAnalysis,
     });
 
     if (authorization === "AUTHORIZED") {
@@ -216,8 +244,6 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       const actualCostUsd = callsThisTurn.reduce((sum, call) => sum + (call.blocked ? 0 : call.costUsd), 0);
       await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd, ACTIVE_PILOT_BUDGET_CONFIG);
     }
-
-    const accessToken = process.env.META_ACCESS_TOKEN ?? "";
 
     if (!reply) {
       // Rodada "correção de latência e conclusão do atendimento"

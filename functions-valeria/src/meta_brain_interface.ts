@@ -28,6 +28,18 @@ export interface BrainConversationState {
 export interface InboundConversationEvent {
   message: MetaInboundMessage;
   conversationState: BrainConversationState;
+  /**
+   * Rodada "visão e briefing comercial" (2026-10-28) — presente SÓ
+   * quando `message.type==="image"` E o download/armazenamento privado
+   * (meta_image_intake.ts) teve sucesso NESTE turno. `dataUrl` é base64
+   * inline — NUNCA um link (assinado ou não), por isso nunca sai desta
+   * memória de processo além da própria chamada à OpenAI. Transitório de
+   * propósito: nunca persistido em `MetaInboundMessage`/Firestore (que
+   * guarda só a referência estável — `mediaRef`/`storagePath` — nunca os
+   * bytes). `null`/ausente = cérebro processa só texto, mesmo
+   * comportamento de sempre.
+   */
+  imageForAnalysis?: { dataUrl: string; mimeType: string } | null;
 }
 
 export interface OutboundReplyRequest {

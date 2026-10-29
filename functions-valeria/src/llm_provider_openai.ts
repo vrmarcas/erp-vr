@@ -28,13 +28,24 @@ interface OpenAiToolCall {
   function: { name: string; arguments: string };
 }
 
+type OpenAiContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "auto" } };
+
 interface OpenAiChatMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  content: string | OpenAiContentPart[] | null;
   tool_calls?: OpenAiToolCall[];
   tool_call_id?: string;
 }
 
+/**
+ * Rodada "visão e briefing comercial" (2026-10-28) — quando `m.images`
+ * está presente (só role:"user"), o `content` vira o formato multimodal
+ * (array de partes) exigido pela API de visão da OpenAI, nunca mais uma
+ * string simples SÓ PARA essa mensagem específica — todas as outras
+ * mensagens da mesma conversa continuam com `content` string, formato
+ * inalterado (compatibilidade 100% preservada: nenhum teste/caminho
+ * existente que nunca usa `images` muda de comportamento).
+ */
 function toOpenAiMessages(messages: LlmMessage[]): OpenAiChatMessage[] {
   return messages.map((m) => {
     if (m.role === "tool") {
@@ -46,6 +57,10 @@ function toOpenAiMessages(messages: LlmMessage[]): OpenAiChatMessage[] {
         content: m.text,
         tool_calls: m.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.toolName, arguments: JSON.stringify(tc.arguments) } })),
       };
+    }
+    if (m.role === "user" && m.images && m.images.length > 0) {
+      const parts: OpenAiContentPart[] = [{ type: "text", text: m.text ?? "" }, ...m.images.map((img) => ({ type: "image_url" as const, image_url: { url: img.url, detail: "auto" as const } }))];
+      return { role: "user", content: parts };
     }
     return { role: m.role, content: m.text ?? "" };
   });
