@@ -263,14 +263,16 @@ d("Revisão humana — acesso autenticado à fotografia original (rodada visão)
     const okId = uniq("wamid_list_ok");
     const rejId = uniq("wamid_list_rejeitada");
     const outraConversaId = uniq("wamid_outra_conversa");
-    await seedImagemIntake(okId, `${phoneNumberId}__${from}`, { caption: "foto 1" });
+    await seedImagemIntake(okId, `${phoneNumberId}__${from}`, { caption: "foto 1", visualObservations: ["parece madeira MDF", "acabamento fosco"] });
     await seedImagemIntake(rejId, `${phoneNumberId}__${from}`, { status: "rejected", storagePath: null, caption: "foto 2 rejeitada" });
     await seedImagemIntake(outraConversaId, `${phoneNumberId}__${uniq("outro_numero")}`, { caption: "foto de outro atendimento" });
 
     const r = (await vendedorListarFotosAtendimento.run({ atendimentoId }, callerFor(uid, "comercial"))) as {
-      ok: boolean; fotos: Array<{ externalMessageId: string; caption: string | null }>;
+      ok: boolean; fotos: Array<{ externalMessageId: string; caption: string | null; visualObservations: string[] }>;
     };
     expect(r.ok).toBe(true);
+    const fotoOk = r.fotos.find((f) => f.externalMessageId === okId);
+    expect(fotoOk?.visualObservations).toEqual(["parece madeira MDF", "acabamento fosco"]); // conteúdo real, nunca só um booleano — o vendedor precisa LER a observação.
     const ids = r.fotos.map((f) => f.externalMessageId);
     expect(ids).toContain(okId);
     expect(ids).not.toContain(rejId); // nunca lista a rejeitada.

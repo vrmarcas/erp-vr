@@ -150,11 +150,17 @@ export const vendedorListarFotosAtendimento = functions.https.onCall(async (data
   const fotos = querySnap.docs
     .map((d) => {
       const v = d.data();
+      // `visualObservations` é SEMPRE inferência da Valéria sobre a foto
+      // — nunca dado confirmado pelo cliente (mesma distinção reforçada
+      // em meta_brain_prompt.ts/meta_brain_tools.ts). A interface do ERP
+      // deve exibir isto claramente rotulado como observação visual,
+      // nunca misturado com os campos confirmados do item.
+      const visualObservations = Array.isArray(v.visualObservations) ? v.visualObservations.filter((o: unknown) => typeof o === "string") : [];
       return {
         externalMessageId: String(v.externalMessageId ?? d.id),
         caption: typeof v.caption === "string" ? v.caption : null,
         receivedAt: typeof v.receivedAt === "number" ? v.receivedAt : null,
-        hasVisualObservations: Array.isArray(v.visualObservations) && v.visualObservations.length > 0,
+        visualObservations,
       };
     })
     // Filtro barato por idade (mesmo prazo da lifecycle rule do bucket) —
