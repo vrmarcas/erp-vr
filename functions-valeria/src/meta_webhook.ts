@@ -91,6 +91,7 @@ import { OPENAI_API_KEY_SECRET_NAME } from "./local_shadow_harness";
 // Function para existir em process.env no momento em que
 // resolveBrainForEvent/executeTool chamarem a ponte.
 import { ERP_BRIDGE_SECRET_NAME } from "./erp_bridge_client";
+import { resolveRuntimeEnvironment } from "./environment_guard";
 
 // ACHADO (rodada "preparação final para publicação", 2026-10-28): a
 // Function hoje publicada em erp-vrmarcas-homolog (deploy de 2026-10-21,
@@ -107,7 +108,26 @@ import { ERP_BRIDGE_SECRET_NAME } from "./erp_bridge_client";
 // o valor em si continua exclusivamente no Secret Manager).
 const SECRET_NAMES = ["META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN", "META_ACCESS_TOKEN", OPENAI_API_KEY_SECRET_NAME, ERP_BRIDGE_SECRET_NAME];
 
-const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES });
+// Rodada "visão — timeout para imagens" (2026-10-28) — o orçamento de
+// tempo do turno (`PILOT_SAFE_MAX_WALL_CLOCK_MS`, meta_brain_wiring.ts)
+// nunca muda aqui (requisito explícito: preservar os limites internos
+// do cérebro). O que muda é só o teto da própria Cloud Function — com
+// intake de imagem (download + armazenamento, ambos com timeout próprio,
+// ver meta_image_intake.ts/meta_media_client.ts) somado ao orçamento do
+// cérebro, o padrão de 60s do Gen 1 passa a correr risco real de ser
+// insuficiente (ver auditoria do commit cede01c). Resolvido SÓ para
+// homologação — nunca produção, que seguiria com o padrão de sempre
+// mesmo que este código seja um dia deployado lá sem decisão explícita
+// nova. `resolveRuntimeEnvironment()` aqui é avaliado no momento em que
+// o Firebase CLI materializa as opções da Function durante o deploy
+// (mesmo ambiente/projeto-alvo que decide `secrets`/`memory` hoje) —
+// nunca em runtime dinâmico, nunca em cache.
+const FUNCTION_TIMEOUT_SECONDS = resolveRuntimeEnvironment() === "homologacao" ? 120 : undefined;
+
+const RUN_OPTS = functions.runWith({
+  secrets: SECRET_NAMES,
+  ...(FUNCTION_TIMEOUT_SECONDS !== undefined ? { timeoutSeconds: FUNCTION_TIMEOUT_SECONDS } : {}),
+});
 
 // Compartilhado entre eventos da MESMA instância quente desta Function —
 // permite que o teto de custo "por sessão" do cost guard acumule de

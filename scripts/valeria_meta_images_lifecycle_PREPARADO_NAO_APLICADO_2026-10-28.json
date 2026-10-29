@@ -1,0 +1,19 @@
+{
+  "_leia_antes_de_aplicar": [
+    "PREPARADO, NUNCA APLICADO — rodada 'resolver bloqueadores da visão e revisão humana' (2026-10-28), seção 3.",
+    "Escopo EXCLUSIVO do prefixo valeria_meta_images_private/ — nunca afeta nenhum outro objeto/diretório do bucket.",
+    "BLOQUEADO para aplicar hoje: o bucket padrão do Firebase Storage NAO EXISTE ainda em erp-vrmarcas-homolog (confirmado via `gcloud storage buckets list --project=erp-vrmarcas-homolog`, só retorna o bucket de fontes do Cloud Functions, gcf-sources-...). É preciso provisionar o Storage do projeto primeiro (ação única, via Firebase Console ou `firebase init storage` — mudança remota, fora da autorização desta rodada).",
+    "Depois que o bucket existir, aplicar com (comando de REFERÊNCIA — não autorizado a rodar sem confirmação explícita):",
+    "  gcloud storage buckets update gs://<bucket-do-projeto-homolog> --lifecycle-file=valeria_meta_images_lifecycle_PREPARADO_NAO_APLICADO_2026-10-28.json",
+    "Metadados associados (Firestore, coleção valeria_meta_image_intake): a regra abaixo só apaga o OBJETO BINÁRIO no Storage. O documento Firestore correspondente permanece — nunca é apagado automaticamente por esta regra (lifecycle do GCS não aciona nenhum código, nunca um Cloud Function trigger). Tratamento definido para quando o objeto expirar: o endpoint de recuperação (meta_image_review_access.ts::vendedorVisualizarFotoAtendimento) já trata a ausência do objeto de forma segura — signPrivateMediaUrl contra um storagePath inexistente simplesmente devolve uma URL assinada que resulta em 404 ao ser aberta, nunca um erro que exponha detalhe interno. Avaliação explícita feita nesta rodada: não foi criado nenhum Cloud Function trigger (onObjectDeleted) para marcar o Firestore automaticamente como 'expirado' — seria uma nova função a implantar remotamente, fora do escopo autorizado agora. Recomendação registrada para decisão futura do Gabriel, não implementada."
+  ],
+  "rule": [
+    {
+      "action": { "type": "Delete" },
+      "condition": {
+        "age": 90,
+        "matchesPrefix": ["valeria_meta_images_private/"]
+      }
+    }
+  ]
+}

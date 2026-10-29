@@ -94,7 +94,23 @@ export async function intakeInboundImage(
 
   const storagePath = stableStoragePath(phoneNumberId, externalMessageId, urlResult.mimeType);
   const bucket = admin.storage().bucket();
-  await bucket.file(storagePath).save(downloadResult.buffer, { resumable: false, contentType: urlResult.mimeType });
+  try {
+    // `timeout` (ms) — SaveOptions/CreateWriteStreamOptions do
+    // @google-cloud/storage, nunca documentado como obrigatório mas
+    // SEMPRE necessário aqui: sem ele, um upload travado (rede lenta)
+    // ficaria sujeito só ao retry/deadline padrão da biblioteca (minutos),
+    // nunca ao orçamento real desta Function. Mesma disciplina já
+    // aplicada a getMediaUrl/downloadMediaBytes (meta_media_client.ts) —
+    // nunca um I/O sem teto explícito neste módulo.
+    await bucket.file(storagePath).save(downloadResult.buffer, { resumable: false, contentType: urlResult.mimeType, timeout: 15_000 });
+  } catch (e) {
+    // Nunca lança — mesma garantia do resto deste módulo (falha de
+    // armazenamento NUNCA derruba o webhook; a mensagem já foi
+    // persistida antes deste ponto, meta_webhook.ts). A legenda/texto
+    // continua disponível mesmo sem a foto armazenada.
+    console.error("[meta_image_intake] falha ao armazenar imagem (atendimento segue só com texto/legenda):", (e as Error).message);
+    return { status: "failed", storagePath: null, dataUrl: null, mimeType: urlResult.mimeType, errorCode: "MEDIA_DOWNLOAD_FAILED" };
+  }
 
   const dataUrl = `data:${urlResult.mimeType};base64,${downloadResult.buffer.toString("base64")}`;
   return { status: "stored", storagePath, dataUrl, mimeType: urlResult.mimeType, errorCode: null };
