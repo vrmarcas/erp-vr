@@ -12,12 +12,14 @@
  * conjunto referencia essas coleções operacionais.
  */
 import * as admin from "firebase-admin";
-import type { MetaInboundMessage, MetaStatusEvent, MetaMediaRef } from "./meta_types";
+import type { MetaInboundMessage, MetaStatusEvent, MetaMediaRef, MetaHumanEchoMessage, MetaAppStateSyncEvent, MetaHistorySyncEvent } from "./meta_types";
 import { shouldApplyStatusTransition } from "./meta_idempotency";
 
 export const HOMOLOG_CONVERSAS_COL = "valeria_meta_homolog_conversas";
 export const HOMOLOG_MENSAGENS_SUBCOL = "mensagens";
 export const HOMOLOG_REJEITADOS_COL = "valeria_meta_homolog_rejeitados";
+/** Coexistence — eventos de sincronização (app_state_sync/history), nunca uma conversa real — isolado de propósito, nunca lido por getHomologConversaState/getRecentHomologMessages. */
+export const HOMOLOG_COEXISTENCE_SYNC_COL = "valeria_meta_homolog_coexistence_sync";
 
 function conversaDocId(phoneNumberId: string, from: string): string {
   return `${phoneNumberId}__${from}`;
@@ -213,4 +215,128 @@ function redactRaw(raw: unknown): unknown {
 export async function setModoAtendimentoHomolog(phoneNumberId: string, from: string, modo: ModoAtendimentoHomolog): Promise<void> {
   const conversaId = conversaDocId(phoneNumberId, from);
   await admin.firestore().collection(HOMOLOG_CONVERSAS_COL).doc(conversaId).set({ modoAtendimento: modo, updatedAt: Date.now() }, { merge: true });
+}
+
+// ── Coexistence ──────────────────────────────────────────────────────────
+
+/**
+ * Persiste um echo de mensagem enviada pelo PRÓPRIO vendedor (app WhatsApp
+ * Business/companion device) — NUNCA grava como `direction:"inbound"`
+ * (seria confundir com mensagem do cliente) nem alimenta a IA como
+ * instrução do cliente (o cérebro só lê `direction:"inbound"`, ver
+ * meta_brain_llm.ts::historyToLlmMessages — um echo nunca aparece lá como
+ * mensagem de usuário).
+ *
+ * Reutiliza o MESMO campo `modoAtendimento` já usado pelo resto do
+ * pipeline (nunca um segundo mecanismo de bloqueio) — transação única:
+ * ou a mensagem é registrada E o modo vira "humano", ou nenhuma das duas
+ * coisas acontece (nunca um estado parcial).
+ */
+export async function persistHumanEchoHomolog(echo: MetaHumanEchoMessage): Promise<void> {
+  const db = admin.firestore();
+  const conversaId = conversaDocId(echo.phoneNumberId, echo.to);
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaId);
+  const msgRef = ref.collection(HOMOLOG_MENSAGENS_SUBCOL).doc(echo.externalMessageId);
+  const now = Date.now();
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const existing = snap.exists ? (snap.data() as HomologConversaState) : null;
+
+    tx.set(
+      ref,
+      {
+        conversaId,
+        phoneNumberId: echo.phoneNumberId,
+        from: echo.to,
+        modoAtendimento: "humano" as ModoAtendimentoHomolog,
+        resolvido: existing?.resolvido ?? false,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        lastInboundAt: existing?.lastInboundAt ?? null,
+        lastHumanEchoAt: now,
+      } as HomologConversaState & { lastHumanEchoAt: number },
+      { merge: true }
+    );
+
+    tx.set(
+      msgRef,
+      {
+        externalMessageId: echo.externalMessageId,
+        direction: "outbound",
+        origem: "humano",
+        type: echo.type,
+        text: echo.text,
+        timestampMs: echo.timestampMs,
+        createdAt: now,
+      },
+      { merge: true } // merge:true — um reenvio do MESMO echo (mesmo doc id) nunca duplica nem perde dado já gravado.
+    );
+  });
+}
+
+/** `smb_app_state_sync` — tratamento mínimo deliberado: só registra que o evento chegou (idempotente pela dedupeKey), nunca interpreta conteúdo, nunca toca em `valeria_meta_homolog_conversas`. */
+export async function persistAppStateSyncEvent(evt: MetaAppStateSyncEvent): Promise<void> {
+  await admin
+    .firestore()
+    .collection(HOMOLOG_COEXISTENCE_SYNC_COL)
+    .doc(evt.dedupeKey)
+    .set({ kind: "app_state_sync", phoneNumberId: evt.phoneNumberId, wabaId: evt.wabaId, receivedAt: Date.now() }, { merge: true });
+}
+
+/**
+ * `history` — tratamento mínimo deliberado (nunca sincronização completa
+ * mensagem-a-mensagem nesta fase): só metadados do chunk (fase/ordem/
+ * progresso/contagens), nunca o conteúdo das mensagens, nunca cria ou
+ * atualiza `valeria_meta_homolog_conversas`, nunca cria orçamento/efeito
+ * financeiro, nunca promove um contato sincronizado a cadastro comercial
+ * confirmado.
+ */
+export async function persistHistorySyncEvent(evt: MetaHistorySyncEvent): Promise<void> {
+  await admin
+    .firestore()
+    .collection(HOMOLOG_COEXISTENCE_SYNC_COL)
+    .doc(evt.dedupeKey)
+    .set(
+      {
+        kind: "history_sync",
+        phoneNumberId: evt.phoneNumberId,
+        wabaId: evt.wabaId,
+        phase: evt.phase,
+        chunkOrder: evt.chunkOrder,
+        progress: evt.progress,
+        threadCount: evt.threadCount,
+        messageCount: evt.messageCount,
+        hasErrors: evt.hasErrors,
+        receivedAt: Date.now(),
+      },
+      { merge: true }
+    );
+}
+
+export type AutoSendClaimResult = { allowed: true } | { allowed: false; reason: "HUMANO_ATIVO" };
+
+/**
+ * Checagem TARDIA (imediatamente antes de qualquer envio automático real
+ * — nunca só no início do processamento, requisito explícito desta
+ * rodada): releitura do estado da conversa DENTRO de uma transação,
+ * exatamente antes de `sendMetaMessage`. Reduz a janela de corrida entre
+ * "IA decidiu responder" e "o envio de fato sai", mas não a elimina por
+ * completo — ver limite documentado em meta_webhook.ts (o envio em si é
+ * uma chamada HTTP externa à Meta, fora do alcance de qualquer transação
+ * Firestore; se o echo humano for persistido DEPOIS desta checagem e
+ * ANTES do envio completar, a corrida ainda pode se concretizar).
+ */
+export async function claimAutoSendIfIaMode(phoneNumberId: string, from: string): Promise<AutoSendClaimResult> {
+  const db = admin.firestore();
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaDocId(phoneNumberId, from));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const state = snap.exists ? (snap.data() as HomologConversaState) : null;
+    if (state?.modoAtendimento === "humano") {
+      return { allowed: false, reason: "HUMANO_ATIVO" } as const;
+    }
+    tx.set(ref, { lastAutoSendClaimedAt: Date.now() }, { merge: true });
+    return { allowed: true } as const;
+  });
 }

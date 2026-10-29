@@ -21,8 +21,11 @@
  */
 import * as crypto from "crypto";
 import type {
+  MetaAppStateSyncEvent,
   MetaCanonicalEvent,
   MetaDeliveryStatus,
+  MetaHistorySyncEvent,
+  MetaHumanEchoMessage,
   MetaInboundMessage,
   MetaMediaRef,
   MetaMessageType,
@@ -178,6 +181,108 @@ function parseOneStatus(
 }
 
 /**
+ * `message_echoes[]` — formato verbatim confirmado na documentação oficial
+ * (2026-10-29): `{from: BUSINESS_NUMBER, to: CUSTOMER_NUMBER, id, timestamp,
+ * type, <type>: {...}}`. Estrutura DIFERENTE de `messages[]` — nunca o
+ * mesmo parser (nenhum `context`/`contacts` aqui; `to`, não `from`, é quem
+ * identifica a conversa).
+ */
+function parseOneHumanEcho(
+  echo: Record<string, unknown>,
+  phoneNumberId: string,
+  wabaId: string | null
+): MetaHumanEchoMessage | MetaUnsupportedWrapped {
+  const externalMessageId = typeof echo.id === "string" ? echo.id : null;
+  const from = typeof echo.from === "string" ? echo.from : null;
+  const to = typeof echo.to === "string" ? echo.to : null;
+
+  if (!externalMessageId || !from || !to) {
+    return { unsupported: true, reason: "ECHO_SEM_ID_OU_DESTINATARIOS", raw: echo };
+  }
+
+  const timestampMs = toEpochMs(echo.timestamp);
+  const typeRaw = typeof echo.type === "string" ? echo.type : "unsupported";
+  const type: MetaMessageType = (
+    ["text", "image", "audio", "document", "video", "sticker", "location", "contacts", "button", "interactive"] as const
+  ).includes(typeRaw as never)
+    ? (typeRaw as MetaMessageType)
+    : "unsupported";
+
+  let text: string | null = null;
+  if (type === "text" && echo.text && typeof (echo.text as Record<string, unknown>).body === "string") {
+    text = (echo.text as Record<string, unknown>).body as string;
+  }
+
+  return {
+    kind: "human_echo",
+    provider: "meta_whatsapp",
+    phoneNumberId,
+    wabaId,
+    externalMessageId,
+    from,
+    to,
+    timestampMs,
+    type,
+    text,
+    dedupeKey: `human_echo:${externalMessageId}`,
+    raw: echo,
+  };
+}
+
+/**
+ * `smb_app_state_sync` — sincronização de contatos/estado do app. Payload
+ * nunca totalmente especificado publicamente (achado desta rodada); por
+ * isso o tratamento é deliberadamente mínimo — só uma chave de dedupe
+ * estável, nunca interpretação de conteúdo.
+ */
+function parseAppStateSync(change: Record<string, unknown>, phoneNumberId: string, wabaId: string | null): MetaAppStateSyncEvent {
+  const raw = JSON.stringify(change);
+  const hash = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+  return {
+    kind: "app_state_sync",
+    phoneNumberId,
+    wabaId,
+    dedupeKey: `app_state_sync:${phoneNumberId}:${hash}`,
+    raw: change,
+  };
+}
+
+/**
+ * `history` — formato verbatim confirmado (2026-10-29):
+ * `value.history[].{metadata:{phase,chunk_order,progress}, threads[].messages[]}`,
+ * ou, quando o compartilhamento foi recusado pelo vendedor, um payload SEM
+ * `entry` com `history[].errors[]` (código 2593109). Tratamento
+ * deliberadamente mínimo (nunca sincroniza mensagem a mensagem nesta fase —
+ * só metadados do chunk, nunca cria/atualiza conversa real).
+ */
+function parseHistorySync(value: Record<string, unknown>, phoneNumberId: string, wabaId: string | null): MetaHistorySyncEvent {
+  const historyArr = Array.isArray(value.history) ? (value.history as Array<Record<string, unknown>>) : [];
+  const first = historyArr[0] ?? {};
+  const metadata = (first.metadata as Record<string, unknown> | undefined) ?? {};
+  const threads = Array.isArray(first.threads) ? (first.threads as Array<Record<string, unknown>>) : [];
+  const messageCount = threads.reduce((sum, t) => sum + (Array.isArray(t.messages) ? (t.messages as unknown[]).length : 0), 0);
+  const hasErrors = historyArr.some((h) => Array.isArray(h.errors) && (h.errors as unknown[]).length > 0);
+
+  const phase = typeof metadata.phase === "number" ? metadata.phase : null;
+  const chunkOrder = typeof metadata.chunk_order === "number" ? metadata.chunk_order : null;
+  const progress = typeof metadata.progress === "number" ? metadata.progress : null;
+
+  return {
+    kind: "history_sync",
+    phoneNumberId,
+    wabaId,
+    dedupeKey: `history_sync:${phoneNumberId}:${phase ?? "x"}:${chunkOrder ?? "x"}`,
+    phase,
+    chunkOrder,
+    progress,
+    threadCount: threads.length,
+    messageCount,
+    hasErrors,
+    raw: { phase, chunkOrder, progress, threadCount: threads.length, messageCount, hasErrors }, // NUNCA o conteúdo das mensagens — só metadados, mesmo em diagnóstico.
+  };
+}
+
+/**
  * Nunca lança. Payload totalmente alheio ao formato esperado vira um único
  * MetaUnsupportedEvent — o chamador decide se loga/ignora, mas o processo
  * nunca derruba o restante do lote por causa de uma `change` malformada.
@@ -189,7 +294,23 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
     return [{ kind: "unsupported", reason: "CORPO_NAO_E_OBJETO", raw: body }];
   }
 
-  const entries = (body as Record<string, unknown>).entry;
+  // `history` com compartilhamento RECUSADO pelo vendedor no app — formato
+  // verbatim confirmado (2026-10-29): SEM `entry` nenhum, só
+  // `{messaging_product, metadata, history:[{errors:[...]}]}`. Única
+  // exceção ao formato padrão `entry[]` — detectada antes da checagem
+  // genérica de `entry`, senão cairia em "SEM_ENTRY_ARRAY" sem rastro do
+  // motivo real (histórico recusado é um evento observável, não um erro de
+  // formato).
+  const bodyObj = body as Record<string, unknown>;
+  if (!("entry" in bodyObj) && Array.isArray(bodyObj.history)) {
+    const phoneNumberId =
+      typeof (bodyObj.metadata as Record<string, unknown> | undefined)?.phone_number_id === "string"
+        ? ((bodyObj.metadata as Record<string, unknown>).phone_number_id as string)
+        : "desconhecido";
+    return [parseHistorySync(bodyObj, phoneNumberId, null)];
+  }
+
+  const entries = bodyObj.entry;
   if (!Array.isArray(entries) || entries.length === 0) {
     return [{ kind: "unsupported", reason: "SEM_ENTRY_ARRAY", raw: body }];
   }
@@ -212,27 +333,10 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
         continue;
       }
       const field = (change as Record<string, unknown>).field;
-
-      // Campos de Coexistence (smb_message_echoes — mensagem enviada manualmente
-      // pelo app WhatsApp Business; smb_app_state_sync — sincronização de
-      // histórico/contatos) — Fase 2B, item A das lacunas da Fase 2. A
-      // documentação oficial consultada na Fase 1 só descreveu esses webhooks
-      // de forma resumida/não verbatim (ver relatório da auditoria), sem
-      // especificação suficiente para interpretar o payload com segurança.
-      // Decisão deliberada: reconhecer o campo PELO NOME (para nunca cair no
-      // genérico "CHANGE_FIELD_NAO_SUPORTADO" sem rastro), mas NUNCA tratá-lo
-      // como mensagem processável nem gerar qualquer resposta automática —
-      // ver meta_webhook.ts, que nunca encaminha um evento deste tipo ao
-      // "cérebro". Revisar quando a Coexistence for avaliada (Fase 5) e a
-      // especificação completa estiver confirmada com a Meta/suporte.
-      if (field === "smb_message_echoes" || field === "smb_app_state_sync") {
-        events.push({ kind: "unsupported", reason: `COEXISTENCE_NAO_IMPLEMENTADO:${String(field)}`, raw: change });
-        continue;
-      }
-
       const value = (change as Record<string, unknown>).value as Record<string, unknown> | undefined;
-      if (field !== "messages" || !value || typeof value !== "object") {
-        events.push({ kind: "unsupported", reason: `CHANGE_FIELD_NAO_SUPORTADO:${String(field)}`, raw: change });
+
+      if (!value || typeof value !== "object") {
+        events.push({ kind: "unsupported", reason: `CHANGE_SEM_VALUE:${String(field)}`, raw: change });
         continue;
       }
 
@@ -243,6 +347,46 @@ export function parseMetaWebhookPayload(body: unknown): MetaCanonicalEvent[] {
 
       if (!phoneNumberId) {
         events.push({ kind: "unsupported", reason: "VALUE_SEM_PHONE_NUMBER_ID", raw: value });
+        continue;
+      }
+
+      // Coexistence — mensagem enviada pelo próprio vendedor direto no app
+      // WhatsApp Business (`message_echoes[]`, formato verbatim confirmado
+      // em 2026-10-29). Implementado de verdade (achado da Fase 2B
+      // fechado nesta rodada) — ver meta_conversation_adapter.ts para a
+      // persistência e meta_webhook.ts para o bloqueio de resposta
+      // automática concorrente.
+      if (field === "smb_message_echoes") {
+        const echoes = Array.isArray(value.message_echoes) ? (value.message_echoes as Array<Record<string, unknown>>) : [];
+        if (echoes.length === 0) {
+          events.push({ kind: "unsupported", reason: "ECHO_SEM_MESSAGE_ECHOES", raw: value });
+          continue;
+        }
+        for (const echo of echoes) {
+          const parsed = parseOneHumanEcho(echo, phoneNumberId, wabaId);
+          events.push(isUnsupportedWrapped(parsed) ? { kind: "unsupported", reason: parsed.reason, raw: parsed.raw } : parsed);
+        }
+        continue;
+      }
+
+      // Coexistence — sincronização de contatos/estado do app. Payload
+      // nunca totalmente especificado publicamente — tratamento mínimo
+      // deliberado (só reconhece e registra, nunca interpreta conteúdo).
+      if (field === "smb_app_state_sync") {
+        events.push(parseAppStateSync(change as Record<string, unknown>, phoneNumberId, wabaId));
+        continue;
+      }
+
+      // Coexistence — sincronização de histórico (one-time, formato
+      // verbatim confirmado em 2026-10-29). Tratamento mínimo deliberado —
+      // ver parseHistorySync (nunca persiste mensagem a mensagem).
+      if (field === "history") {
+        events.push(parseHistorySync(value, phoneNumberId, wabaId));
+        continue;
+      }
+
+      if (field !== "messages") {
+        events.push({ kind: "unsupported", reason: `CHANGE_FIELD_NAO_SUPORTADO:${String(field)}`, raw: change });
         continue;
       }
 

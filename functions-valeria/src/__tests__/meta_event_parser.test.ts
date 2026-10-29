@@ -36,20 +36,20 @@ describe("parseMetaWebhookPayload — corpos malformados", () => {
     expect(events[0].kind).toBe("unsupported");
   });
 
-  test("smb_message_echoes (Coexistence — mensagem enviada manualmente pelo app) → unsupported rotulado explicitamente, nunca processado como mensagem — Fase 2B, lacuna A", () => {
+  test("smb_message_echoes sem metadata.phone_number_id → unsupported (mesma exigência de qualquer outro campo)", () => {
     const events = parseMetaWebhookPayload({
-      entry: [{ id: "waba_123", changes: [{ field: "smb_message_echoes", value: { messages: [{ id: "echo1" }] } }] }],
+      entry: [{ id: "waba_123", changes: [{ field: "smb_message_echoes", value: { message_echoes: [{ id: "echo1" }] } }] }],
     });
     expect(events).toHaveLength(1);
     expect(events[0].kind).toBe("unsupported");
-    expect((events[0] as { reason: string }).reason).toBe("COEXISTENCE_NAO_IMPLEMENTADO:smb_message_echoes");
+    expect((events[0] as { reason: string }).reason).toBe("VALUE_SEM_PHONE_NUMBER_ID");
   });
 
-  test("smb_app_state_sync (Coexistence — sincronização de histórico) → unsupported rotulado explicitamente", () => {
+  test("smb_app_state_sync sem metadata.phone_number_id → unsupported", () => {
     const events = parseMetaWebhookPayload({
       entry: [{ id: "waba_123", changes: [{ field: "smb_app_state_sync", value: {} }] }],
     });
-    expect((events[0] as { reason: string }).reason).toBe("COEXISTENCE_NAO_IMPLEMENTADO:smb_app_state_sync");
+    expect((events[0] as { reason: string }).reason).toBe("VALUE_SEM_PHONE_NUMBER_ID");
   });
 
   test("change com field != 'messages' → unsupported, não processado como mensagem", () => {
@@ -234,5 +234,122 @@ describe("parseMetaWebhookPayload — timestamp", () => {
     );
     const msg = events[0] as MetaInboundMessage;
     expect(msg.timestampMs).toBe(1700000000000);
+  });
+});
+
+describe("parseMetaWebhookPayload — Coexistence (implementado de verdade nesta rodada)", () => {
+  test("smb_message_echoes — formato verbatim (message_echoes[], from=negócio, to=cliente) vira MetaHumanEchoMessage", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [
+        {
+          id: "waba_123",
+          changes: [
+            {
+              field: "smb_message_echoes",
+              value: {
+                messaging_product: "whatsapp",
+                metadata: METADATA,
+                message_echoes: [
+                  { from: "1234567890", to: "556299990000", id: "wamid.ECHO1", timestamp: "1700000030", type: "text", text: { body: "Já te atendo!" } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].kind).toBe("human_echo");
+    const echo = events[0] as { kind: "human_echo"; phoneNumberId: string; from: string; to: string; externalMessageId: string; text: string | null; dedupeKey: string };
+    expect(echo.phoneNumberId).toBe("1234567890");
+    expect(echo.from).toBe("1234567890");
+    expect(echo.to).toBe("556299990000"); // é o CLIENTE — quem identifica a conversa
+    expect(echo.externalMessageId).toBe("wamid.ECHO1");
+    expect(echo.text).toBe("Já te atendo!");
+    expect(echo.dedupeKey).toBe("human_echo:wamid.ECHO1");
+  });
+
+  test("smb_message_echoes — nunca confundido com inbound_message (vendedor não é 'cliente')", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [
+        {
+          id: "waba_123",
+          changes: [
+            {
+              field: "smb_message_echoes",
+              value: { metadata: METADATA, message_echoes: [{ from: "1234567890", to: "556299990000", id: "wamid.ECHO2", timestamp: "1700000031", type: "text", text: { body: "oi" } }] },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events.every((e) => e.kind !== "inbound_message")).toBe(true);
+  });
+
+  test("smb_message_echoes — echo sem id/from/to → unsupported, nunca processado às cegas", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [{ id: "waba_123", changes: [{ field: "smb_message_echoes", value: { metadata: METADATA, message_echoes: [{ timestamp: "1700000032" }] } }] }],
+    });
+    expect(events[0].kind).toBe("unsupported");
+  });
+
+  test("smb_message_echoes — message_echoes[] vazio → unsupported, nunca um evento fantasma", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [{ id: "waba_123", changes: [{ field: "smb_message_echoes", value: { metadata: METADATA, message_echoes: [] } }] }],
+    });
+    expect(events[0].kind).toBe("unsupported");
+  });
+
+  test("smb_app_state_sync — reconhecido e vira app_state_sync, dedupeKey estável para o MESMO payload", () => {
+    const payload = { field: "smb_app_state_sync", value: { metadata: METADATA, contacts: [{ wa_id: "556299990000" }] } };
+    const e1 = parseMetaWebhookPayload({ entry: [{ id: "waba_123", changes: [payload] }] })[0];
+    const e2 = parseMetaWebhookPayload({ entry: [{ id: "waba_123", changes: [payload] }] })[0];
+    expect(e1.kind).toBe("app_state_sync");
+    expect((e1 as { dedupeKey: string }).dedupeKey).toBe((e2 as { dedupeKey: string }).dedupeKey);
+  });
+
+  test("history — formato verbatim (phase/chunk_order/progress/threads[].messages[]) vira history_sync só com metadados, nunca o conteúdo", () => {
+    const events = parseMetaWebhookPayload({
+      entry: [
+        {
+          id: "waba_123",
+          changes: [
+            {
+              field: "history",
+              value: {
+                metadata: METADATA,
+                history: [
+                  {
+                    metadata: { phase: 0, chunk_order: 1, progress: 50 },
+                    threads: [{ id: "556299990000", messages: [{ from: "556299990000", id: "wamid.H1", timestamp: "1700000040", type: "text", text: { body: "segredo do cliente" } }] }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].kind).toBe("history_sync");
+    const h = events[0] as { phase: number | null; chunkOrder: number | null; progress: number | null; threadCount: number; messageCount: number; hasErrors: boolean; raw: unknown };
+    expect(h.phase).toBe(0);
+    expect(h.chunkOrder).toBe(1);
+    expect(h.progress).toBe(50);
+    expect(h.threadCount).toBe(1);
+    expect(h.messageCount).toBe(1);
+    expect(h.hasErrors).toBe(false);
+    expect(JSON.stringify(h.raw)).not.toContain("segredo do cliente"); // nunca o conteúdo, só metadados
+  });
+
+  test("history — compartilhamento RECUSADO pelo vendedor (sem entry, history[].errors[]) é reconhecido com hasErrors:true", () => {
+    const events = parseMetaWebhookPayload({
+      messaging_product: "whatsapp",
+      metadata: METADATA,
+      history: [{ errors: [{ code: 2593109, title: "History sync is turned off by the business from the WhatsApp Business App" }] }],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].kind).toBe("history_sync");
+    expect((events[0] as { hasErrors: boolean }).hasErrors).toBe(true);
   });
 });

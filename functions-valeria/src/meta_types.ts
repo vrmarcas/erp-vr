@@ -90,7 +90,72 @@ export interface MetaUnsupportedEvent {
   raw: unknown;
 }
 
-export type MetaCanonicalEvent = MetaInboundMessage | MetaStatusEvent | MetaUnsupportedEvent;
+/**
+ * Coexistence — mensagem enviada pelo PRÓPRIO vendedor, direto pelo app
+ * WhatsApp Business (ou dispositivo companion), nunca pelo backend. NUNCA
+ * confundir com `MetaInboundMessage` (cliente) nem com `MetaStatusEvent`
+ * (confirmação de uma mensagem que NÓS enviamos) — é um terceiro tipo de
+ * evento, estruturalmente distinto no payload da Meta (`message_echoes`,
+ * nunca `messages`/`statuses`).
+ */
+export interface MetaHumanEchoMessage {
+  kind: "human_echo";
+  provider: "meta_whatsapp";
+  phoneNumberId: string;
+  wabaId: string | null;
+  /** `wamid` da mensagem enviada pelo vendedor. */
+  externalMessageId: string;
+  /** Número de negócio que enviou (o nosso, não o do cliente). */
+  from: string;
+  /** Cliente que recebeu — é com QUEM a conversa precisa ser associada. */
+  to: string;
+  timestampMs: number;
+  type: MetaMessageType;
+  text: string | null;
+  dedupeKey: string;
+  raw: unknown;
+}
+
+/**
+ * Coexistence — sincronização de estado do app (contatos/app state), nunca
+ * mensagem nova. Tratamento mínimo: reconhecer, registrar de forma
+ * idempotente, nunca alimentar conversa/IA/comercial.
+ */
+export interface MetaAppStateSyncEvent {
+  kind: "app_state_sync";
+  phoneNumberId: string;
+  wabaId: string | null;
+  dedupeKey: string;
+  raw: unknown;
+}
+
+/**
+ * Coexistence — sincronização de histórico (one-time, até 6 meses de
+ * conversa). Tratamento mínimo deliberado (nunca sincronização completa
+ * mensagem-a-mensagem nesta fase): só metadados do chunk, nunca cria
+ * conversa/orçamento/efeito comercial.
+ */
+export interface MetaHistorySyncEvent {
+  kind: "history_sync";
+  phoneNumberId: string;
+  wabaId: string | null;
+  dedupeKey: string;
+  phase: number | null;
+  chunkOrder: number | null;
+  progress: number | null;
+  threadCount: number;
+  messageCount: number;
+  hasErrors: boolean;
+  raw: unknown;
+}
+
+export type MetaCanonicalEvent =
+  | MetaInboundMessage
+  | MetaStatusEvent
+  | MetaHumanEchoMessage
+  | MetaAppStateSyncEvent
+  | MetaHistorySyncEvent
+  | MetaUnsupportedEvent;
 
 // ── Envio ──────────────────────────────────────────────────────────────────
 

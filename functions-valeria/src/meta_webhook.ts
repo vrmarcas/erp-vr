@@ -54,6 +54,10 @@ import {
   persistStatusHomolog,
   persistRejectedUnauthorized,
   getHomologConversaState,
+  persistHumanEchoHomolog,
+  persistAppStateSyncEvent,
+  persistHistorySyncEvent,
+  claimAutoSendIfIaMode,
 } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
@@ -170,6 +174,38 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
 
   if (isStatus(evt)) {
     await persistStatusHomolog(evt);
+    return;
+  }
+
+  // Coexistence — mensagem enviada pelo próprio vendedor no app WhatsApp
+  // Business. Reusa a MESMA checagem de elegibilidade (business
+  // phone_number_id + contraparte autorizados) que filtra mensagens de
+  // cliente — nunca um segundo mecanismo de allowlist — aplicada aqui com
+  // `evt.to` (o cliente da conversa) no lugar do remetente, já que o
+  // "remetente" de um echo é sempre o próprio número de negócio. Nunca
+  // chega ao "cérebro" — só registra a intervenção humana e bloqueia
+  // resposta automática concorrente (reusa modoAtendimento).
+  if (evt.kind === "human_echo") {
+    const elig = await metaEligibilityForEvent(evt.phoneNumberId, evt.to);
+    if (!elig.eligible) {
+      await persistRejectedUnauthorized(elig.reason, evt.raw);
+      return;
+    }
+    await persistHumanEchoHomolog(evt);
+    return;
+  }
+
+  // Coexistence — sincronização de estado do app/contatos. Nunca mensagem
+  // nova, nunca alimenta IA, nunca cria/atualiza conversa real.
+  if (evt.kind === "app_state_sync") {
+    await persistAppStateSyncEvent(evt);
+    return;
+  }
+
+  // Coexistence — sincronização de histórico (one-time). Tratamento
+  // mínimo deliberado — ver meta_conversation_adapter.ts::persistHistorySyncEvent.
+  if (evt.kind === "history_sync") {
+    await persistHistorySyncEvent(evt);
     return;
   }
 
@@ -296,21 +332,40 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       // `paraE164BR` da resposta real (revisão 11) — nunca um
       // passthrough do "from" cru.
       if (authorization === "AUTHORIZED") {
-        const to = paraE164BR(evt.from)?.replace(/^\+/, "") ?? evt.from;
-        const idempotencyKey = `meta_brain_contingency_${crypto.createHash("sha256").update(evt.externalMessageId).digest("hex").slice(0, 32)}`;
-        await sendMetaMessage(
-          {
-            kind: "text",
-            phoneNumberId: evt.phoneNumberId,
-            to,
-            idempotencyKey,
-            text: "Recebi sua mensagem! Só um instante, já volto com você.",
-            replyToMessageId: evt.externalMessageId,
-          },
-          accessToken
-        );
+        // Checagem TARDIA (requisito explícito desta rodada — "verificar
+        // novamente o estado da conversa antes do envio", nunca só no
+        // início): o `brain.handleInboundEvent` acima pode ter levado
+        // segundos; um echo humano pode ter chegado enquanto isso. Releitura
+        // transacional imediatamente antes do envio — ver limite real
+        // documentado em claimAutoSendIfIaMode (a corrida nunca é 100%
+        // eliminável quando o próprio envio é uma chamada HTTP externa).
+        const claim = await claimAutoSendIfIaMode(evt.phoneNumberId, evt.from);
+        if (!claim.allowed) {
+          console.warn(`[meta_webhook] envio de contingência suprimido — humano assumiu durante o processamento (motivo=${claim.reason}).`);
+        } else {
+          const to = paraE164BR(evt.from)?.replace(/^\+/, "") ?? evt.from;
+          const idempotencyKey = `meta_brain_contingency_${crypto.createHash("sha256").update(evt.externalMessageId).digest("hex").slice(0, 32)}`;
+          await sendMetaMessage(
+            {
+              kind: "text",
+              phoneNumberId: evt.phoneNumberId,
+              to,
+              idempotencyKey,
+              text: "Recebi sua mensagem! Só um instante, já volto com você.",
+              replyToMessageId: evt.externalMessageId,
+            },
+            accessToken
+          );
+        }
       }
-      return; // NoOpBrain, piloto bloqueado pelo orçamento, atendimento humano, ou contingência já enviada acima.
+      return; // NoOpBrain, piloto bloqueado pelo orçamento, atendimento humano, ou contingência já enviada/suprimida acima.
+    }
+
+    // Mesma checagem tardia (ver comentário acima) antes da resposta real.
+    const claimReply = await claimAutoSendIfIaMode(evt.phoneNumberId, evt.from);
+    if (!claimReply.allowed) {
+      console.warn(`[meta_webhook] envio de resposta real suprimido — humano assumiu durante o processamento (motivo=${claimReply.reason}).`);
+      return;
     }
 
     await sendMetaMessage(
