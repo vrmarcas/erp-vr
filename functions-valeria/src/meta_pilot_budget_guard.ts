@@ -161,6 +161,23 @@ export const PILOT_VISION_TEST_BUDGET_CONFIG: PilotBudgetConfig = {
   perMessageReserveUsd: 0.05,
 };
 
+/**
+ * Rodada "corrigir análise visual sem texto" (2026-10-29) — a primeira
+ * chamada real (`vision_analise_unica_2026-10-29`) já consumiu sua
+ * única mensagem (`finish_reason="length"`, sem texto) — aquele
+ * documento NUNCA é apagado nem reaproveitado (resultado incerto já
+ * commitado permanece como histórico). Esta é uma SEGUNDA cota
+ * totalmente isolada, para uma nova tentativa com `maxOutputTokens`
+ * corrigido — mesmos limites de sempre (1 mensagem, US$0,05).
+ */
+export const PILOT_VISION_TEST_2_BUDGET_CONFIG: PilotBudgetConfig = {
+  pilotId: "vision_analise_unica_2_2026-10-29",
+  authorizedNumber: "556299396135",
+  maxMessages: 1,
+  maxCostUsdTotal: 0.05,
+  perMessageReserveUsd: 0.05,
+};
+
 export type PilotBudgetBlockReason = "NUMBER_NOT_IN_PILOT" | "MAX_MESSAGES_REACHED" | "BUDGET_INSUFFICIENT";
 
 export type PilotBudgetReserveResult =

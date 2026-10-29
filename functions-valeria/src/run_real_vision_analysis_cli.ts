@@ -14,13 +14,24 @@
  *      pelos pilotos reais anteriores) + `checkOpenAiModelAvailability`.
  *   2. CHAMADA PAGA (só com `VALERIA_ALLOW_REAL_LLM_CALLS=true` E
  *      `VALERIA_CONFIRM_PAID_CALL=true`) — reserva orçamento dedicado
- *      (`PILOT_VISION_TEST_BUDGET_CONFIG`, meta_pilot_budget_guard.ts —
- *      NUNCA os documentos dos pilotos 1/2/3), faz UMA chamada
- *      multimodal (`tools:[]`/`toolChoice:"none"` — nenhuma ferramenta
- *      comercial é alcançável nesta execução, por construção, nunca por
- *      disciplina de prompt) e anexa as observações visuais ao PRÓPRIO
- *      registro de intake (`attachVisualObservations`, já isolado do
- *      `CatalogDraft`).
+ *      (parâmetro `budgetConfig` de `runVisionAnalysisOnce`, nunca um
+ *      default implícito — `main()` usa
+ *      `PILOT_VISION_TEST_2_BUDGET_CONFIG`, meta_pilot_budget_guard.ts,
+ *      NUNCA os documentos dos pilotos 1/2/3 nem o da 1ª tentativa já
+ *      consumida), faz UMA chamada multimodal (`tools:[]`/
+ *      `toolChoice:"none"` — nenhuma ferramenta comercial é alcançável
+ *      nesta execução, por construção, nunca por disciplina de prompt)
+ *      e anexa as observações visuais ao PRÓPRIO registro de intake
+ *      (`attachVisualObservations`, já isolado do `CatalogDraft`).
+ *
+ * Rodada "corrigir análise visual sem texto" (2026-10-29) — achado real
+ * da 1ª tentativa (pilotId `vision_analise_unica_2026-10-29`,
+ * `finish_reason="length"`, zero texto visível): `maxOutputTokens`
+ * elevado de 1200 para 4000 (mesmo piso de `DEFAULT_BRAIN_LIMITS`) e
+ * prompt trocado para `buildVisionOnlySystemPrompt()` (enxuto — nunca
+ * carrega negociação/preço/catálogo, que não fazem sentido nesta
+ * chamada isolada) — menos tokens de instrução, mais orçamento de saída
+ * sobrando pro texto visível.
  *
  * NUNCA importa `sendMetaMessage`/`meta_message_sender.ts` nem
  * `erp_bridge_client.ts`/`erp_bridge_orchestrator.ts` — nenhuma mensagem
@@ -37,12 +48,12 @@ import { checkOpenAiModelAvailability } from "./meta_brain_model_availability";
 import { OpenAiToolCallingClient } from "./llm_provider_openai";
 import { CostGuardedLlmClient, newCostGuardSessionState, type CostGuardLimits } from "./meta_brain_cost_guard";
 import type { LlmToolCallingClient, LlmChatRequest } from "./llm_tool_calling_client";
-import { buildSystemPrompt, PROMPT_VERSION } from "./meta_brain_prompt";
+import { buildVisionOnlySystemPrompt, PROMPT_VERSION } from "./meta_brain_prompt";
 import { describeInboundForLlm } from "./meta_brain_llm";
 import { attachVisualObservations } from "./meta_image_intake";
 import { valeriaImagesBucket } from "./meta_media_client";
 import { resolveLinkedAtendimentoId } from "./meta_image_review_access";
-import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall, PILOT_VISION_TEST_BUDGET_CONFIG } from "./meta_pilot_budget_guard";
+import { reservePilotBudgetForMessage, reconcilePilotBudgetAfterCall, PILOT_VISION_TEST_2_BUDGET_CONFIG, type PilotBudgetConfig } from "./meta_pilot_budget_guard";
 
 const CONFIRM_PAID_CALL_ENV_VAR = "VALERIA_CONFIRM_PAID_CALL";
 const EXTERNAL_MESSAGE_ID_ENV_VAR = "VALERIA_VISION_TEST_EXTERNAL_MESSAGE_ID";
@@ -111,7 +122,7 @@ export function buildVisionAnalysisRequest(params: { dataUrl: string; caption: s
   return {
     model: params.model,
     messages: [
-      { role: "system", text: buildSystemPrompt() },
+      { role: "system", text: buildVisionOnlySystemPrompt() },
       { role: "user", text: userText, images: [{ url: params.dataUrl }] },
     ],
     tools: [],
@@ -152,13 +163,15 @@ export async function runVisionAnalysisOnce(params: {
   client: LlmToolCallingClient;
   model: string;
   maxOutputTokens: number;
+  /** Nunca um default implícito — cada execução real precisa dizer explicitamente qual cota isolada usa (nunca reaproveita a de uma tentativa anterior já consumida por engano). */
+  budgetConfig: PilotBudgetConfig;
 }): Promise<VisionAnalysisOutcome> {
   const recovered = await recoverAndValidateImage(params.externalMessageId);
   if (!recovered.ok) {
     return { status: "BLOCKED_BEFORE_CALL", reason: recovered.reason, message: recovered.message };
   }
 
-  const reserve = await reservePilotBudgetForMessage(params.externalMessageId, params.from, PILOT_VISION_TEST_BUDGET_CONFIG);
+  const reserve = await reservePilotBudgetForMessage(params.externalMessageId, params.from, params.budgetConfig);
   if (!reserve.allowed) {
     return { status: "BUDGET_BLOCKED", reason: reserve.reason, message: `orçamento dedicado da análise de visão bloqueou: ${reserve.reason}` };
   }
@@ -176,7 +189,7 @@ export async function runVisionAnalysisOnce(params: {
   }
 
   const costUsd = result.usage.inputTokens != null || result.usage.outputTokens != null ? estimateActualCostFromResult(params.model, result) : 0;
-  await reconcilePilotBudgetAfterCall(params.externalMessageId, costUsd, PILOT_VISION_TEST_BUDGET_CONFIG);
+  await reconcilePilotBudgetAfterCall(params.externalMessageId, costUsd, params.budgetConfig);
 
   const observations = result.ok ? parseVisualObservations(result.text) : [];
   if (observations.length > 0) {
@@ -262,14 +275,26 @@ async function main(): Promise<void> {
   console.log("[run_real_vision_analysis_cli] >>> prosseguindo para a CHAMADA PAGA REAL (análise visual única) <<<");
   const session = newCostGuardSessionState();
   const client = new CostGuardedLlmClient(new OpenAiToolCallingClient(precondition.apiKey), VISION_TEST_COST_GUARD_LIMITS, session);
-  const maxOutputTokens = Number(process.env.VALERIA_MAX_OUTPUT_TOKENS || 1200);
+  // Rodada "corrigir análise visual sem texto" (2026-10-29) — achado
+  // real da 1ª tentativa: 1200 tokens de saída eram consumidos
+  // INTEIRAMENTE em raciocínio interno do gpt-5-mini
+  // (finish_reason="length", reasoningTokens=1200, zero texto visível).
+  // 4000 é o MESMO piso já usado pelo cérebro principal
+  // (DEFAULT_BRAIN_LIMITS.maxOutputTokens, meta_brain_llm.ts) — nunca um
+  // valor novo/arbitrário. `maxOutputTokens` vai DIRETO para
+  // `max_completion_tokens` na requisição real à OpenAI (ver
+  // llm_provider_openai.ts linha ~134 — nunca `max_tokens`, depreciado,
+  // e nunca um campo que o modelo/cost guard reinterprete por conta
+  // própria).
+  const maxOutputTokens = Number(process.env.VALERIA_MAX_OUTPUT_TOKENS || 4000);
 
   const outcome = await runVisionAnalysisOnce({
     externalMessageId,
-    from: PILOT_VISION_TEST_BUDGET_CONFIG.authorizedNumber,
+    from: PILOT_VISION_TEST_2_BUDGET_CONFIG.authorizedNumber,
     client,
     model,
     maxOutputTokens,
+    budgetConfig: PILOT_VISION_TEST_2_BUDGET_CONFIG,
   });
 
   const outDir = path.join(__dirname, "..", "reports", "real_runs");
