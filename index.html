@@ -40707,7 +40707,6 @@ function _planCalcAndMerge() {
   var _matElM = _planIdx!==null ? document.getElementById('oi_mat_'+_planIdx) : null;
   var _matKeyM = _matElM ? _matElM.value : 'ac3';
   var _priceM2M = _matGetRsm2(_matKeyM, _planIdx);
-  var _espItemM = parseFloat((document.getElementById('oi_esp_'+_planIdx)||{}).value) || 0;
   var manualCost = 0;
   planManualPieces.forEach(function(p){
     if(p.larg>0 && p.alt>0) {
@@ -40727,52 +40726,44 @@ function _planCalcAndMerge() {
       if(tbody) tbody.appendChild(tr);
     }
   });
-  if(!manualArea) {
-    // Bug real (homologação Fase F, 2026-08-05): planSumBox é um único
-    // elemento DOM reaproveitado entre TODOS os itens do orçamento. Sem
-    // este reset, um item sem peça manual herdava dataset.planManualMatCost/
-    // planManualAreaM2 deixados pelo item ANTERIOR (que tinha peça manual),
-    // subtraindo área e distorcendo custo/preço do item errado em
-    // planAplicar(). Precisa zerar aqui mesmo quando não há peça manual.
-    var _sumBoxNoManual = document.getElementById('planSumBox');
-    if(_sumBoxNoManual) {
-      _sumBoxNoManual.dataset.planManualMatCost = '0';
-      _sumBoxNoManual.dataset.planManualAreaM2  = '0';
-    }
-    return;
-  }
-  // merge com base totals (totalArea set by _planCalcOrig)
+  // RODADA PÓS-AUDITORIA DE PREÇO 2026-11-25 — achado real (auditoria
+  // numérica completa, orçamento com área total 1,0032 m² exibida vs
+  // 0,7216 m² correta, custo R$112,28 exibido vs R$79,17 correto,
+  // R$515,04 cobrado vs R$363,16 correto): esta função reconstruía
+  // area/custo total ("merge") somando a peça manual POR CIMA de
+  // sumBox.dataset.totalArea — mas _planRecompute() (chamada acima) JÁ
+  // recalcula totalArea/totalQty/planManualMatCost/planManualAreaM2/
+  // custo/venda/fórmula/espBreakdown numa ÚNICA passada sobre
+  // _planEditPieces+planManualPieces, e JÁ grava esses mesmos campos em
+  // sumBox.dataset. O "merge" daqui somava a área/custo da peça manual
+  // de novo sobre um total que já a incluía — dobrando-a tanto na área
+  // quanto no custo persistidos (row.dataset.planArea/planManualMatCost,
+  // lidos por orcRecalc() para o preço REAL do pedido — PDF/WhatsApp/
+  // Preview/linha principal todos derivam de lá), enquanto o texto
+  // "Preço de venda"/"Fórmula" do modal (nunca reescrito por este
+  // "merge") continuava mostrando o valor correto de _planRecompute() —
+  // daí a divergência entre o que o modal "dizia" e o que o orçamento de
+  // fato cobrava. _planRecompute() é agora a ÚNICA fonte de verdade para
+  // esses números; esta função só desenha as linhas da tabela de peças
+  // manuais (acima) e reflete os totais JÁ corretos no texto/tfoot —
+  // nunca soma nada por cima deles.
+  if(!manualArea) return; // _planRecompute() acima já zera/recalcula tudo corretamente mesmo sem peça manual.
   var sumBox = document.getElementById('planSumBox');
-  var prevTot = sumBox ? parseFloat(sumBox.dataset.totalArea||'0') : 0;   // FIX: era planTotCm (bug)
-  var prevQty = sumBox ? parseInt(sumBox.dataset.totalQty||'0') : 0;
-  var newArea = prevTot + manualArea;
-  var newQty  = prevQty + manualQty;
-  // Custo base (área base × preço do material principal) + custo peças manuais
-  // + correção por peça automática com espessura própria diferente da do
-  // item (mesma técnica de orcRecalc(), reaproveitada via _planDeltaEspecificoPecas).
-  var baseCost = (prevTot/10000) * _priceM2M + _planDeltaEspecificoPecas(_planEditPieces, _matKeyM, _espItemM, _priceM2M);
-  var totalCusto = baseCost + manualCost;
   if(sumBox) {
-    sumBox.dataset.totalArea = newArea;          // FIX: inclui área manual agora
-    sumBox.dataset.totalQty  = newQty;
-    sumBox.dataset.planManualMatCost = manualCost;
-    sumBox.dataset.planManualAreaM2  = manualArea/10000;
-    var aEl=document.getElementById('planSumArea');
+    var totalAreaCorreta = parseFloat(sumBox.dataset.totalArea)||0;
+    var totalQtyCorreto  = parseInt(sumBox.dataset.totalQty)||0;
     var pEl=document.getElementById('planSumPecas');
-    var cEl=document.getElementById('planSumCusto');
-    if(aEl) aEl.textContent=(newArea/10000).toFixed(4)+' m²  ('+Math.round(newArea)+' cm²)';
-    if(pEl) pEl.textContent=newQty+' peças (inclui '+manualQty+(manualQty>1?' manuais':' manual')+')';
-    if(cEl) cEl.textContent='💵 Custo do material ≈ R$ '+totalCusto.toFixed(2).replace('.',',');
+    if(pEl) pEl.textContent=totalQtyCorreto+' peças (inclui '+manualQty+(manualQty>1?' manuais':' manual')+')';
     sumBox.style.display='flex';
     var btn=document.getElementById('planAplicarBtn');
     if(btn){btn.disabled=false;btn.style.opacity='1';}
+    // rewrite tfoot total row — usa os totais JÁ corretos de _planRecompute(), nunca recalculados aqui.
+    var tfoot=document.getElementById('planPiecesFoot');
+    if(tfoot) tfoot.innerHTML='<tr class="tot-row"><td colspan="2" style="font-weight:800">TOTAL geral</td>'
+      +'<td colspan="2" style="text-align:center;font-size:11px;color:var(--muted)">'+totalQtyCorreto+' peças</td>'
+      +'<td class="area-td" style="font-size:15px">'+(totalAreaCorreta/10000).toFixed(4)+'</td>'
+      +'<td></td><td></td></tr>';
   }
-  // rewrite tfoot total row
-  var tfoot=document.getElementById('planPiecesFoot');
-  if(tfoot) tfoot.innerHTML='<tr class="tot-row"><td colspan="2" style="font-weight:800">TOTAL geral</td>'
-    +'<td colspan="2" style="text-align:center;font-size:11px;color:var(--muted)">'+newQty+' peças</td>'
-    +'<td class="area-td" style="font-size:15px">'+(newArea/10000).toFixed(4)+'</td>'
-    +'<td></td><td></td></tr>';
   setTimeout(planDrawCanvas, 0);
   // ver comentário em _planSincronizarComItem() — chamadores de
   // _planCalcAndMerge() (peça manual add/editar/remover) não passam pelo
