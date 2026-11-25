@@ -10669,7 +10669,21 @@ function receitaSnapshotParaItem(produto) {
 // tipo, unidade, obrigatório, mínimo, máximo, default. Puras — não tocam
 // DOM, só validam/combinam dados, para serem testáveis por extração como
 // o resto do motor de receita.
-var RECEITA_CAMPOS_RESERVADOS = ['L', 'A', 'P', 'e'];
+// RODADA PÓS-SMOKE 2026-11-25 — achado real ("Recorte de Letras", área/
+// custo saindo 0,0000): o modal de planificação rotula o 1º campo como
+// "Comprimento" (_planAtualizarLabelsDim, default quando a receita não
+// customiza o label) — mas o contexto de fórmula (planGetRecipe, ver
+// abaixo) só expõe esse valor como `L`, nunca `C`. Um admin cadastrando
+// um produto novo e vendo o rótulo "Comprimento" na tela naturalmente
+// digita `C` na fórmula da peça; `C` não existe no contexto →
+// receitaFormulaAvaliar() falha com PARAMETRO_DESCONHECIDO →
+// planEvalFormula/Ctx() engolem o erro e devolvem 0 silenciosamente
+// (contrato documentado: "0 em qualquer erro") — exatamente o sintoma.
+// Correção aditiva, sem risco a receitas já salvas: `C` passa a ser um
+// ALIAS do mesmo valor que `L` sempre foi (o 1º campo/"Comprimento") —
+// nenhuma fórmula existente com L/A/P muda de valor; só passa a existir
+// uma 4ª letra disponível para quem digitar C pensando em Comprimento.
+var RECEITA_CAMPOS_RESERVADOS = ['L', 'A', 'P', 'e', 'C'];
 
 // Lista efetiva de campos de um produto: os dimensionais embutidos
 // (sempre L/A; P só quando dim3d) + os campos extras declarados pelo
@@ -10702,7 +10716,7 @@ function receitaCamposValidar(campos) {
     var c = campos[i];
     var chave = (c && c.chave || '').trim();
     if (!chave) return { ok: false, erro: 'campo sem chave', indice: i };
-    if (RECEITA_CAMPOS_RESERVADOS.indexOf(chave) >= 0) return { ok: false, erro: 'chave "' + chave + '" é reservada (L/A/P/e)', indice: i, campo: chave };
+    if (RECEITA_CAMPOS_RESERVADOS.indexOf(chave) >= 0) return { ok: false, erro: 'chave "' + chave + '" é reservada (L/A/P/e/C)', indice: i, campo: chave };
     if (vistos[chave]) return { ok: false, erro: 'chave "' + chave + '" duplicada', indice: i, campo: chave };
     vistos[chave] = true;
     if (c.min != null && c.max != null && parseFloat(c.min) > parseFloat(c.max)) {
@@ -11270,7 +11284,11 @@ function planGetRecipe(produto, recipeSnapshot) {
       labelA: resolvido.labelA || '',
       labelP: resolvido.labelP || '',
       pieces: function(L, A, P, e, extra) {
-        var ctx = Object.assign({L:L, A:A, P:P, e:e}, extra||{});
+        // C = alias de L (o 1º campo, rotulado "Comprimento" por padrão —
+        // ver _planAtualizarLabelsDim) — achado real 2026-11-25, "Recorte
+        // de Letras": aditivo, nunca muda o valor de L/A/P/e para nenhuma
+        // fórmula já salva.
+        var ctx = Object.assign({L:L, A:A, P:P, e:e, C:L}, extra||{});
         return (resolvido.pecasFormulas||[]).map(function(peca) {
           return {
             qty:  parseInt(peca.qty)||1,
@@ -11322,7 +11340,11 @@ function planGetRecipe(produto, recipeSnapshot) {
       // de planificação a partir de receitaCamposEfetivos(). Sem `extra`
       // (chamadores antigos), o comportamento é idêntico ao de antes.
       pieces: function(L, A, P, e, extra) {
-        var ctx = Object.assign({L:L, A:A, P:P, e:e}, extra||{});
+        // C = alias de L (o 1º campo, rotulado "Comprimento" por padrão —
+        // ver _planAtualizarLabelsDim) — achado real 2026-11-25, "Recorte
+        // de Letras": aditivo, nunca muda o valor de L/A/P/e para nenhuma
+        // fórmula já salva.
+        var ctx = Object.assign({L:L, A:A, P:P, e:e, C:L}, extra||{});
         return (custom.pecas||[]).map(function(peca) {
           return {
             qty:  parseInt(peca.qty)||1,
