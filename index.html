@@ -7039,6 +7039,20 @@ function _authFirebaseError(code){
             <input type="text" id="planProdDesc" placeholder="Ex: Frente, laterais, base e fundo" style="width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;background:var(--bg);color:var(--text)">
           </div>
 
+          <!-- RODADA CONVENÇÃO VERSIONADA 2026-11-28, seção 2 — indica
+               claramente qual convenção de eixos este produto usa nas
+               fórmulas de peça, e permite converter explicitamente um
+               produto antigo (legacy_v1, L=Comprimento/A=Largura/P=Altura)
+               para a convenção nova (cla_v2, C=Comprimento/L=Largura/
+               A=Altura), com comprovação de equivalência antes×depois. -->
+          <div id="planProdConvencaoBox" style="background:var(--bg);border:1.5px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div id="planProdConvencaoLabel" style="font-size:12px;font-weight:700"></div>
+              <button id="planProdConverterBtn" class="topbar-btn" style="font-size:11px;padding:5px 12px" onclick="planProdConverterParaCla()">Converter para C × L × A →</button>
+            </div>
+            <div id="planProdConversaoResultado" style="display:none;font-size:11px"></div>
+          </div>
+
           <!-- RODADA ESTABILIZAÇÃO 2026-09-04, BLOCO 5 — labels dos campos
                dimensionais são configuráveis por produto (nunca hardcoded
                por nome de produto): as fórmulas continuam usando L/A/P/e,
@@ -7089,10 +7103,7 @@ function _authFirebaseError(code){
               <button class="topbar-btn" style="font-size:11px;padding:5px 12px" onclick="planProdAddPeca()">+ Adicionar Peça</button>
             </div>
             <!-- Dica de fórmulas -->
-            <div style="background:#E3F7FB;border-radius:7px;padding:8px 12px;font-size:10px;color:#983C8F;margin-bottom:8px;line-height:1.6">
-              💡 <strong>Fórmulas:</strong> use <code>L</code>, <code>A</code>, <code>P</code>, <code>e</code> e operadores matemáticos.
-              Exemplos: <code>L - 2*e</code> · <code>(L - 2*e) / 2</code> · <code>A - e</code> · <code>P</code>
-            </div>
+            <div id="planProdFormulaDica" style="background:#E3F7FB;border-radius:7px;padding:8px 12px;font-size:10px;color:#983C8F;margin-bottom:8px;line-height:1.6"></div>
             <div style="overflow-x:auto">
               <table style="width:100%;border-collapse:collapse">
                 <thead id="planProdPecasHead">
@@ -10657,6 +10668,11 @@ function receitaSnapshotParaItem(produto) {
       labelL: produto.labelL || '',
       labelA: produto.labelA || '',
       labelP: produto.labelP || '',
+      // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — qual interpretação de
+      // L/A/P/C a receita usa (ver receitaCtxDimensional); produto sem o
+      // campo (todo cadastro anterior a esta rodada) é legacy_v1 — nenhuma
+      // fórmula já congelada em orçamento muda de significado.
+      formulaVersion: produto.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT,
     },
   };
 }
@@ -10684,6 +10700,45 @@ function receitaSnapshotParaItem(produto) {
 // nenhuma fórmula existente com L/A/P muda de valor; só passa a existir
 // uma 4ª letra disponível para quem digitar C pensando em Comprimento.
 var RECEITA_CAMPOS_RESERVADOS = ['L', 'A', 'P', 'e', 'C'];
+
+// ============================================================
+// RECEITA — CONVENÇÃO VERSIONADA DE EIXOS (RODADA 2026-11-28)
+// ============================================================
+// O fix de 2026-11-25 (16a57d2) tornou `C` um ALIAS fixo do 1º campo
+// dimensional (sempre o mesmo valor que `L` sempre significou:
+// Comprimento) — resolveu o sintoma imediato, mas deixou a convenção
+// AMBÍGUA: uma fórmula com `L`/`A` continua interpretando L=Comprimento,
+// A=Largura (a convenção histórica, aqui chamada `legacy_v1`), enquanto
+// o padrão que o usuário pediu — C=Comprimento, L=Largura, A=Altura —
+// só existia como alias parcial. `cla_v2` é essa convenção nova,
+// explícita: todo produto NOVO nasce em cla_v2; todo produto já
+// cadastrado (sem o campo `formulaVersion` gravado) permanece em
+// legacy_v1 — nenhuma fórmula já salva muda de resultado.
+var RECEITA_FORMULA_VERSAO_DEFAULT = 'legacy_v1';
+var RECEITA_FORMULA_VERSAO_NOVA = 'cla_v2';
+
+// Única função que decide o que `L`/`A`/`P`/`C` significam numa fórmula —
+// monta o contexto {variável:valor} para receitaFormulaAvaliar a partir
+// dos TRÊS campos dimensionais brutos da UI (sempre nesta ordem
+// posicional — 1º/2º/3º campo da tela; são os MESMOS inputs físicos nas
+// duas convenções, só a interpretação muda) + espessura + campos extras
+// já resolvidos. TODO consumidor do motor de fórmulas (planGetRecipe,
+// planCalc, planProdPrevCalc, validação ao salvar) deve montar o ctx
+// chamando esta função — nunca na mão — para nunca haver duas
+// interpretações divergentes da mesma convenção (motor unificado).
+function receitaCtxDimensional(formulaVersion, campo1, campo2, campo3, e, extra) {
+  var base;
+  if (formulaVersion === RECEITA_FORMULA_VERSAO_NOVA) {
+    // cla_v2 — C=Comprimento, L=Largura, A=Altura (convenção oficial nova).
+    base = { C: campo1, L: campo2, A: campo3, e: e };
+  } else {
+    // legacy_v1 (default, cadastro anterior a esta rodada) — L=Comprimento,
+    // A=Largura, P=Altura; C disponível como alias de Comprimento desde o
+    // fix de 2026-11-25 (16a57d2) — nunca removido, mantém aa3b2b6/16a57d2.
+    base = { L: campo1, A: campo2, P: campo3, e: e, C: campo1 };
+  }
+  return Object.assign(base, extra || {});
+}
 
 // Lista efetiva de campos de um produto: os dimensionais embutidos
 // (sempre L/A; P só quando dim3d) + os campos extras declarados pelo
@@ -10902,6 +10957,10 @@ function receitaResolverParaCalculo(item, produtoAtual) {
       labelL: item.recipeSnapshot.labelL || '',
       labelA: item.recipeSnapshot.labelA || '',
       labelP: item.recipeSnapshot.labelP || '',
+      // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — a convenção também faz
+      // parte da receita CONGELADA (mesmo motivo dos campos extras/labels
+      // acima): reabrir um item histórico nunca herda a convenção vigente.
+      formulaVersion: item.recipeSnapshot.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT,
     };
   }
   if (produtoAtual) {
@@ -10916,6 +10975,7 @@ function receitaResolverParaCalculo(item, produtoAtual) {
       labelL: produtoAtual.labelL || '',
       labelA: produtoAtual.labelA || '',
       labelP: produtoAtual.labelP || '',
+      formulaVersion: produtoAtual.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT,
     };
   }
   return null;
@@ -11283,12 +11343,17 @@ function planGetRecipe(produto, recipeSnapshot) {
       labelL: resolvido.labelL || '',
       labelA: resolvido.labelA || '',
       labelP: resolvido.labelP || '',
+      // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — expostos para quem
+      // precisa validar a fórmula ANTES de confiar no resultado (planCalc)
+      // sem reimplementar a resolução da receita.
+      _formulaVersion: resolvido.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT,
+      _pecasFormulas: resolvido.pecasFormulas || [],
       pieces: function(L, A, P, e, extra) {
-        // C = alias de L (o 1º campo, rotulado "Comprimento" por padrão —
-        // ver _planAtualizarLabelsDim) — achado real 2026-11-25, "Recorte
-        // de Letras": aditivo, nunca muda o valor de L/A/P/e para nenhuma
-        // fórmula já salva.
-        var ctx = Object.assign({L:L, A:A, P:P, e:e, C:L}, extra||{});
+        // Motor unificado: mesma função (receitaCtxDimensional) usada por
+        // planCalc, planProdPrevCalc e a validação ao salvar — nunca monta
+        // o ctx na mão aqui. legacy_v1 (default) preserva C como alias de
+        // L (Comprimento) — fix 2026-11-25/16a57d2 nunca muda de valor.
+        var ctx = receitaCtxDimensional(resolvido.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT, L, A, P, e, extra);
         return (resolvido.pecasFormulas||[]).map(function(peca) {
           return {
             qty:  parseInt(peca.qty)||1,
@@ -11325,6 +11390,8 @@ function planGetRecipe(produto, recipeSnapshot) {
         labelA: custom.labelA || _builtinBase.labelA || '',
         labelP: custom.labelP || _builtinBase.labelP || '',
         descontoMontagemOpcional: _builtinBase.descontoMontagemOpcional,
+        _formulaVersion: null, // geometria herdada do código (PLAN_RECIPES), não é fórmula de texto
+        _pecasFormulas: null,
         pieces: _builtinBase.pieces
       };
     }
@@ -11335,16 +11402,17 @@ function planGetRecipe(produto, recipeSnapshot) {
       labelL: custom.labelL || '',
       labelA: custom.labelA || '',
       labelP: custom.labelP || '',
+      // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — idem ao ramo recipeSnapshot
+      // acima: expostos para a validação de planCalc usar sem reimplementar.
+      _formulaVersion: custom.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT,
+      _pecasFormulas: custom.pecas || [],
       // RODADA 6, seção 1 — `extra` (opcional) traz os valores dos campos
       // de entrada adicionais da receita (além de L/A/P/e), lidos pela UI
       // de planificação a partir de receitaCamposEfetivos(). Sem `extra`
       // (chamadores antigos), o comportamento é idêntico ao de antes.
       pieces: function(L, A, P, e, extra) {
-        // C = alias de L (o 1º campo, rotulado "Comprimento" por padrão —
-        // ver _planAtualizarLabelsDim) — achado real 2026-11-25, "Recorte
-        // de Letras": aditivo, nunca muda o valor de L/A/P/e para nenhuma
-        // fórmula já salva.
-        var ctx = Object.assign({L:L, A:A, P:P, e:e, C:L}, extra||{});
+        // Motor unificado — ver comentário equivalente no ramo recipeSnapshot.
+        var ctx = receitaCtxDimensional(custom.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT, L, A, P, e, extra);
         return (custom.pecas||[]).map(function(peca) {
           return {
             qty:  parseInt(peca.qty)||1,
@@ -12016,6 +12084,30 @@ function planCalc() {
     if(_camposAviso) _camposAviso.style.display='none';
     if(_descontoOpcional) extra.descontosMontagemAplicados = !!(_descCb && _descCb.checked);
 
+    // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — validação obrigatória ANTES
+    // de confiar no resultado de rec.pieces(): nunca converter silenciosamente
+    // um erro de fórmula (variável desconhecida, resultado negativo/zerado/
+    // não numérico) em custo zero — era exatamente isso que causava o
+    // sintoma "Recorte de Letras" (área 0,0000 m², custo zerado). Só se
+    // aplica a receitas com fórmula de texto (rec._pecasFormulas) — geometria
+    // herdada do código (PLAN_RECIPES) não passa por aqui, é inerentemente
+    // segura/tipada. Bloqueia "Aplicar" preservando todo dado já digitado
+    // pelo vendedor (dimensões, campos extras) — nada é descartado.
+    if(rec._pecasFormulas && rec._pecasFormulas.length) {
+      var _ctxValid = receitaCtxDimensional(rec._formulaVersion, L, A, P, e, extra);
+      var _validRes = receitaPecasValidar(rec._pecasFormulas, _ctxValid);
+      if(!_validRes.ok) {
+        sumBox.style.display='none';
+        if(btn) btn.disabled=true;
+        tbody.innerHTML='';
+        if(_camposAviso) { _camposAviso.textContent = '⚠️ Fórmula de planificação inválida — ' + receitaValidarErroMsg(_validRes); _camposAviso.style.display='block'; }
+        sumBox.dataset.totalArea = '0';
+        sumBox.dataset.totalQty  = '0';
+        delete sumBox.dataset.pcs;
+        return;
+      }
+    }
+
     var pieces = rec.pieces(L, A, P, e, extra);
 
     // HOTFIX 2026-08-16 (P0.1-P0.4) — fonte única de verdade: nunca substituir
@@ -12123,7 +12215,16 @@ function planAplicar() {
   var sumBox   = document.getElementById('planSumBox');
   var totalArea = parseFloat(sumBox.dataset.totalArea)||0;
   var totalQty  = parseInt(sumBox.dataset.totalQty)||0;
-  if(totalArea<=0) { showToast('Calcule as dimensões primeiro','warn'); return; }
+  if(totalArea<=0) {
+    // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — distingue "fórmula de
+    // planificação inválida" (bloqueio real, dado do vendedor preservado)
+    // de "dimensões ainda não preenchidas" (aviso genérico de sempre).
+    var _avisoEl = document.getElementById('planCamposExtrasAviso');
+    var _avisoTxt = (_avisoEl && _avisoEl.style.display!=='none') ? (_avisoEl.textContent||'') : '';
+    if(_avisoTxt.indexOf('Fórmula de planificação inválida')>=0) showToast(_avisoTxt.replace(/^⚠️\s*/,''),'err');
+    else showToast('Calcule as dimensões primeiro','warn');
+    return;
+  }
 
   // store planArea + dims + peças adicionais no row
   var row = document.getElementById('oir_'+_planIdx);
@@ -34028,6 +34129,126 @@ function receitaFormulaValidar(expr, nomeParams) {
   return { ok: true };
 }
 
+// ============================================================
+// RECEITA — VALIDAÇÃO OBRIGATÓRIA DE PEÇA (RODADA 2026-11-28)
+// ============================================================
+// Prova que a fórmula de uma peça (largura e altura) é segura contra um
+// contexto JÁ MONTADO (ver receitaCtxDimensional) — variável conhecida,
+// resultado numérico finito, não-negativo e maior que zero. Nunca lança,
+// nunca converte um erro em 0 silenciosamente — é exatamente o contrato
+// que faltava (planEvalFormula/Ctx documentam "0 em qualquer erro", a
+// causa raiz do sintoma "Recorte de Letras" ficar com área 0,0000).
+// Usada tanto na validação ao SALVAR a receita (contexto com dimensões
+// de TESTE assimétricas, nunca iguais — ver planProdSalvar) quanto no
+// cálculo em tempo real da planificação (contexto com as dimensões REAIS
+// já digitadas pelo vendedor — ver planCalc) — mesma função, dois
+// contextos diferentes, nunca duas implementações divergentes.
+function receitaPecaValidar(peca, ctx) {
+  var campos = ['larg', 'alt'];
+  for (var i = 0; i < campos.length; i++) {
+    var campo = campos[i];
+    var formula = peca && peca[campo];
+    if (!formula) continue; // campo vazio: já bloqueado por outro check (hasBlankFormula)
+    var nomePeca = (peca && peca.nome) || '(sem nome)';
+    var r = receitaFormulaAvaliar(formula, ctx);
+    if (!r.ok) return { ok: false, peca: nomePeca, campo: campo, formula: formula, erro: r.erro, trecho: r.trecho };
+    if (typeof r.valor !== 'number' || !isFinite(r.valor)) return { ok: false, peca: nomePeca, campo: campo, formula: formula, erro: 'RESULTADO_INVALIDO', trecho: null };
+    if (r.valor < 0) return { ok: false, peca: nomePeca, campo: campo, formula: formula, erro: 'RESULTADO_NEGATIVO', trecho: null };
+    if (r.valor === 0) return { ok: false, peca: nomePeca, campo: campo, formula: formula, erro: 'RESULTADO_ZERO', trecho: null };
+  }
+  return { ok: true };
+}
+function receitaPecasValidar(pecas, ctx) {
+  for (var i = 0; i < (pecas || []).length; i++) {
+    var r = receitaPecaValidar(pecas[i], ctx);
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
+// Dimensões de TESTE fixas e assimétricas (nunca iguais entre si — uma
+// troca de eixos C↔L↔A fica mascarada se os três valores forem iguais)
+// para a validação ao salvar, antes de qualquer orçamento real existir.
+var RECEITA_TESTE_DIM = { campo1: 60, campo2: 40, campo3: 30, e: 0.3 };
+function receitaValidarErroMsg(r) {
+  if (!r || r.ok) return '';
+  var campoLabel = r.campo === 'larg' ? 'largura' : (r.campo === 'alt' ? 'altura' : r.campo);
+  var mapa = {
+    PARAMETRO_DESCONHECIDO: 'usa a variável desconhecida "' + r.trecho + '"',
+    PARAMETRO_INVALIDO: 'usa um parâmetro inválido ("' + r.trecho + '")',
+    RESULTADO_INVALIDO: 'não produz um número válido',
+    RESULTADO_NEGATIVO: 'produz um resultado negativo (dimensão negativa)',
+    RESULTADO_ZERO: 'produz uma dimensão zerada',
+    CARACTERE_NAO_PERMITIDO: 'contém um caractere não permitido ("' + r.trecho + '")',
+    NUMERO_INVALIDO: 'contém um número inválido ("' + r.trecho + '")',
+    EXPRESSAO_INCOMPLETA: 'está incompleta',
+    EXPRESSAO_VAZIA: 'está vazia',
+    PARENTESE_NAO_FECHADO: 'tem parêntese não fechado',
+    TOKEN_INESPERADO: 'tem um token inesperado' + (r.trecho ? ' (' + r.trecho + ')' : ''),
+  };
+  var desc = mapa[r.erro] || ('erro: ' + r.erro);
+  return 'Peça "' + r.peca + '" — fórmula de ' + campoLabel + ' ("' + r.formula + '") ' + desc + '.';
+}
+
+// ============================================================
+// RECEITA — CONVERSÃO legacy_v1 → cla_v2 (RODADA 2026-11-28)
+// ============================================================
+// Renomeia, token a token (nunca por regex/substring — evita renomear
+// parte de um identificador maior ou de um campo extra do usuário),
+// cada variável dimensional para o seu equivalente na convenção nova:
+// legacy L (Comprimento) → cla_v2 C; legacy A (Largura) → cla_v2 L;
+// legacy P (Altura) → cla_v2 A; C já significa Comprimento nas duas
+// convenções (ponto fixo, não muda); `e` e qualquer campo extra
+// (chave custom) também não mudam. A permutação correta exige reescrever
+// a partir dos TOKENS da fórmula original — nunca strings encadeadas
+// (L→C depois A→L transformaria o C recém-criado de volta, por exemplo).
+var RECEITA_CONVERSAO_LEGACY_PARA_CLA = { L: 'C', A: 'L', P: 'A', C: 'C', e: 'e' };
+function receitaConverterFormulaLegacyParaCla(formula) {
+  if (!formula) return { ok: true, formula: formula };
+  try {
+    var tokens = receitaFormulaTokenizar(String(formula));
+    var out = tokens.map(function (t) {
+      if (t.tipo === 'ident') return RECEITA_CONVERSAO_LEGACY_PARA_CLA[t.valor] || t.valor;
+      if (t.tipo === 'num') return String(t.valor);
+      return t.tipo;
+    });
+    return { ok: true, formula: out.join('') };
+  } catch (e) {
+    return { ok: false, erro: (e && e.erro) || 'ERRO_DESCONHECIDO', trecho: e && e.trecho, formula: formula };
+  }
+}
+function receitaConverterPecasLegacyParaCla(pecas) {
+  return (pecas || []).map(function (p) {
+    var rl = receitaConverterFormulaLegacyParaCla(p.larg);
+    var ra = receitaConverterFormulaLegacyParaCla(p.alt);
+    return Object.assign({}, p, {
+      larg: rl.ok ? rl.formula : p.larg,
+      alt: ra.ok ? ra.formula : p.alt,
+      _conversaoErro: (!rl.ok && rl) || (!ra.ok && ra) || null,
+    });
+  });
+}
+// Prova a equivalência geométrica: avalia as peças ANTES (legacy_v1) e
+// DEPOIS (cla_v2, já convertidas) nas MESMAS dimensões reais e confere
+// que toda peça produz exatamente a mesma largura/altura — nunca aceita
+// a conversão só por fé na reescrita de tokens.
+function receitaConversaoProvarEquivalencia(pecasAntes, pecasDepois, campo1, campo2, campo3, e, extra) {
+  var ctxAntes = receitaCtxDimensional(RECEITA_FORMULA_VERSAO_DEFAULT, campo1, campo2, campo3, e, extra);
+  var ctxDepois = receitaCtxDimensional(RECEITA_FORMULA_VERSAO_NOVA, campo1, campo2, campo3, e, extra);
+  var diffs = [];
+  for (var i = 0; i < pecasAntes.length; i++) {
+    ['larg', 'alt'].forEach(function (campo) {
+      var fAntes = pecasAntes[i][campo], fDepois = (pecasDepois[i] || {})[campo];
+      if (!fAntes && !fDepois) return;
+      var rAntes = receitaFormulaAvaliar(fAntes, ctxAntes);
+      var rDepois = receitaFormulaAvaliar(fDepois, ctxDepois);
+      var vAntes = rAntes.ok ? Math.round(rAntes.valor * 10000) / 10000 : null;
+      var vDepois = rDepois.ok ? Math.round(rDepois.valor * 10000) / 10000 : null;
+      if (vAntes !== vDepois) diffs.push({ peca: pecasAntes[i].nome || ('#' + i), campo: campo, antes: vAntes, depois: vDepois });
+    });
+  }
+  return { ok: diffs.length === 0, diffs: diffs };
+}
+
 // HOTFIX CIRÚRGICO 2026-08-12 — causa raiz da corrupção de variantes de
 // materiais (ex.: Acrílico Cristal 3mm/4mm/5mm todos sobrescritos com os
 // dados do 2mm): os merges cloud↔local de erp_config (3 pontos: watch
@@ -41914,6 +42135,12 @@ var _planProdEditId = null;
 // descrição/ativo de um "Produto Padrão" nunca precisa reimplementar a
 // fórmula.
 var _planProdEditBuiltinKey = null;
+// RODADA CONVENÇÃO VERSIONADA 2026-11-28 — qual convenção (legacy_v1/
+// cla_v2) o editor está usando AGORA para montar o contexto de preview e
+// a validação ao salvar; planProdNovoOpen() força cla_v2 (produto novo
+// nasce na convenção nova), planProdEditar() herda a convenção salva do
+// produto (legacy_v1 quando ausente — nenhum produto existente muda).
+var _planProdFormulaVersaoAtual = RECEITA_FORMULA_VERSAO_DEFAULT;
 var _planProdPecas  = [];
 var _planProdCampos = []; // RODADA 6, seção 1 — campos de entrada além de L/A/P
 // Sanitização de SVG (seção 15 — requisito de segurança explícito): remove
@@ -42445,6 +42672,9 @@ function planSvgParsePecas(svgText, sourceKey) {
 function planProdNovoOpen() {
   _planProdEditId = null;
   _planProdEditBuiltinKey = null;
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28, seção 1 — produto novo nasce
+  // obrigatoriamente em cla_v2 (C=Comprimento, L=Largura, A=Altura).
+  _planProdFormulaVersaoAtual = RECEITA_FORMULA_VERSAO_NOVA;
   _planProdPecas  = [];
   _planProdCampos = [];
   document.getElementById('planProdModalTitle').textContent = '📐 Novo Produto';
@@ -42461,6 +42691,7 @@ function planProdNovoOpen() {
   planProdRenderConsumiveis(null);
   planProdRenderMaquinas(null);
   planProdRenderMaterial(null, []);
+  _planProdAtualizarConvencaoUI();
   planProdPrevCalc();
   document.getElementById('planProdOverlay').classList.add('open');
 }
@@ -42481,6 +42712,10 @@ function planProdEditar(id) {
   if(!p) return;
   _planProdEditId = p.id || null;
   _planProdEditBuiltinKey = _builtinNome || p.builtinKey || null;
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — herda a convenção SALVA do
+  // produto; ausente (todo cadastro anterior a esta rodada) é legacy_v1 —
+  // nenhuma fórmula já existente passa a ser interpretada diferente.
+  _planProdFormulaVersaoAtual = p.formulaVersion || RECEITA_FORMULA_VERSAO_DEFAULT;
   _planProdPecas  = JSON.parse(JSON.stringify(p.pecas||[]));
   _planProdCampos = JSON.parse(JSON.stringify(p.campos||[]));
   document.getElementById('planProdModalTitle').textContent = '✏️ Editar: '+p.nome;
@@ -42497,6 +42732,7 @@ function planProdEditar(id) {
   planProdRenderConsumiveis(p.consumiveis||null);
   planProdRenderMaquinas(p.maquinasRelacionadas||[]);
   planProdRenderMaterial(p.materialPadrao||null, p.materiaisPermitidos||[]);
+  _planProdAtualizarConvencaoUI();
   planProdPrevCalc();
   document.getElementById('planProdOverlay').classList.add('open');
 }
@@ -42507,7 +42743,11 @@ function planProdFechar() {
 }
 
 function planProdAddPeca() {
-  _planProdPecas.push({ qty:'1', nome:'', larg:'L', alt:'A' });
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — a fórmula-exemplo semeada
+  // numa peça nova segue a convenção ATIVA no editor: Base/Tampo (C×L) em
+  // cla_v2, mantendo o exemplo histórico (L×A) em legacy_v1.
+  var ex = (_planProdFormulaVersaoAtual === RECEITA_FORMULA_VERSAO_NOVA) ? { larg:'C', alt:'L' } : { larg:'L', alt:'A' };
+  _planProdPecas.push({ qty:'1', nome:'', larg:ex.larg, alt:ex.alt });
   planProdRenderPecas();
   planProdPrevCalc();
 }
@@ -42762,12 +43002,31 @@ function planProdPrevCalc() {
   var result = document.getElementById('planPrevResult');
   if(!result) return;
   if(!_planProdPecas.length) { result.innerHTML='<span style="color:var(--muted)">Adicione peças abaixo para ver a pré-visualização.</span>'; return; }
-  var areaTotal = 0;
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — MOTOR UNIFICADO: a pré-
+  // visualização do editor monta o contexto pela MESMA função
+  // (receitaCtxDimensional) usada por planGetRecipe/planCalc em tempo
+  // real — antes, este preview chamava planEvalFormula(peca.larg,L,A,P,e)
+  // direto, que monta {L,A,P,e} SEM alias C e sem noção de convenção,
+  // divergindo do motor real (achado desta rodada). Também nunca esconde
+  // um erro de fórmula atrás de "0,0 cm": mostra o erro, peça por peça.
+  var ctx = receitaCtxDimensional(_planProdFormulaVersaoAtual, L, A, P, e, {});
+  var areaTotal = 0, temErro = false;
   var rows = _planProdPecas.map(function(peca) {
     var qty  = parseInt(peca.qty)||1;
     var nome = peca.nome||'—';
-    var larg = planEvalFormula(peca.larg, L, A, P, e);
-    var alt  = planEvalFormula(peca.alt,  L, A, P, e);
+    var vr = receitaPecaValidar(peca, ctx);
+    if(!vr.ok) {
+      temErro = true;
+      return '<tr>'
+        +'<td style="padding:3px 8px;font-weight:700">'+qty+'×</td>'
+        +'<td style="padding:3px 8px">'+cfgEsc(nome)+'</td>'
+        +'<td colspan="3" style="padding:3px 8px;color:#DC2626;font-size:10px">⚠️ '+cfgEsc(receitaValidarErroMsg(vr))+'</td>'
+        +'</tr>';
+    }
+    var rLarg = receitaFormulaAvaliar(peca.larg, ctx);
+    var rAlt  = receitaFormulaAvaliar(peca.alt,  ctx);
+    var larg = rLarg.ok ? rLarg.valor : 0;
+    var alt  = rAlt.ok  ? rAlt.valor  : 0;
     var area = qty * larg * alt / 10000; // cm² → m²
     areaTotal += area;
     return '<tr>'
@@ -42778,11 +43037,92 @@ function planProdPrevCalc() {
       +'<td style="padding:3px 8px;color:var(--muted);font-size:10px">'+area.toFixed(4)+' m²</td>'
       +'</tr>';
   }).join('');
-  result.innerHTML = '<table style="width:100%;font-size:11px;border-collapse:collapse">'
+  var _convLabel = (_planProdFormulaVersaoAtual === RECEITA_FORMULA_VERSAO_NOVA)
+    ? 'Convenção ativa: <strong>C×L×A</strong> (C=Comprimento, L=Largura, A=Altura)'
+    : 'Convenção ativa: <strong>L×A×P</strong> (padrão histórico — L=Comprimento, A=Largura, P=Altura; C disponível como alias de Comprimento)';
+  result.innerHTML = '<div style="font-size:10px;color:var(--muted);margin-bottom:6px">'+_convLabel+'</div>'
+    +'<table style="width:100%;font-size:11px;border-collapse:collapse">'
     +'<thead><tr style="color:var(--muted);font-size:10px"><th style="text-align:left;padding:2px 8px">Qtd</th><th style="text-align:left;padding:2px 8px">Peça</th><th style="text-align:left;padding:2px 8px">Larg</th><th style="text-align:left;padding:2px 8px">Alt</th><th style="text-align:left;padding:2px 8px">Área</th></tr></thead>'
     +'<tbody>'+rows+'</tbody>'
-    +'<tfoot><tr style="border-top:1px solid var(--border);font-weight:700;color:var(--ok)"><td colspan="4" style="padding:4px 8px">Área total de material</td><td style="padding:4px 8px">'+areaTotal.toFixed(4)+' m²</td></tr></tfoot>'
+    +(temErro
+      ? '<tfoot><tr><td colspan="5" style="padding:4px 8px;color:#DC2626;font-weight:700;font-size:10px">⚠️ Corrija a(s) fórmula(s) acima antes de salvar — o produto não pode ser salvo com fórmula inválida.</td></tr></tfoot>'
+      : '<tfoot><tr style="border-top:1px solid var(--border);font-weight:700;color:var(--ok)"><td colspan="4" style="padding:4px 8px">Área total de material</td><td style="padding:4px 8px">'+areaTotal.toFixed(4)+' m²</td></tr></tfoot>')
     +'</table>';
+}
+
+// RODADA CONVENÇÃO VERSIONADA 2026-11-28, seção 2 — atualiza o badge de
+// convenção, o botão de conversão e a dica de fórmulas de acordo com
+// _planProdFormulaVersaoAtual. Chamada ao abrir o editor (novo/editar) e
+// depois de uma conversão bem-sucedida — nunca deixa a tela mostrando
+// uma convenção que não é a que está de fato ativa.
+function _planProdAtualizarConvencaoUI() {
+  var isNova = (_planProdFormulaVersaoAtual === RECEITA_FORMULA_VERSAO_NOVA);
+  var labelEl = document.getElementById('planProdConvencaoLabel');
+  var btnEl = document.getElementById('planProdConverterBtn');
+  var dicaEl = document.getElementById('planProdFormulaDica');
+  var resEl = document.getElementById('planProdConversaoResultado');
+  if(resEl) { resEl.style.display='none'; resEl.innerHTML=''; }
+  if(labelEl) {
+    labelEl.innerHTML = isNova
+      ? '📐 Convenção: <span style="color:#1EB8D8">C × L × A</span> (C=Comprimento, L=Largura, A=Altura — padrão novo)'
+      : '📐 Convenção: <span style="color:var(--muted)">L × A × P</span> (padrão histórico — L=Comprimento, A=Largura, P=Altura; <code>C</code> disponível como alias de Comprimento)';
+  }
+  if(btnEl) btnEl.style.display = isNova ? 'none' : '';
+  if(dicaEl) {
+    dicaEl.innerHTML = isNova
+      ? '💡 <strong>Fórmulas (C×L×A):</strong> use <code>C</code> (Comprimento), <code>L</code> (Largura), <code>A</code> (Altura), <code>e</code> (espessura) e operadores matemáticos. '
+        + 'Exemplos: Base/Tampo → <code>C×L</code> · Lateral longitudinal → <code>C×A</code> · Lateral transversal → <code>L×A</code>.'
+      : '💡 <strong>Fórmulas (padrão histórico):</strong> use <code>L</code> (Comprimento), <code>A</code> (Largura), <code>P</code> (Altura), <code>e</code> (espessura) e operadores matemáticos — <code>C</code> também funciona como alias de Comprimento. '
+        + 'Exemplos: <code>L - 2*e</code> · <code>(L - 2*e) / 2</code> · <code>A - e</code> · <code>P</code>.';
+  }
+}
+// Converte explicitamente as fórmulas do produto em edição de legacy_v1
+// para cla_v2 — nunca na mão: reescreve token a token
+// (receitaConverterFormulaLegacyParaCla) e só aplica depois de PROVAR que
+// o resultado geométrico é idêntico nas dimensões de teste atuais
+// (receitaConversaoProvarEquivalencia). Nada é salvo até o usuário clicar
+// em "Salvar" — a conversão só atualiza o estado em memória do editor.
+function planProdConverterParaCla() {
+  if(_planProdFormulaVersaoAtual === RECEITA_FORMULA_VERSAO_NOVA) { showToast('Este produto já está na convenção nova (C×L×A).','ok'); return; }
+  planProdReadPecas();
+  if(!_planProdPecas.length) { showToast('Não há peças para converter.','warn'); return; }
+  var pecasDepois = receitaConverterPecasLegacyParaCla(_planProdPecas);
+  var erroConv = pecasDepois.find(function(p){ return p._conversaoErro; });
+  if(erroConv) { showToast('Não foi possível converter a fórmula de "'+(erroConv.nome||'peça')+'": erro ao reescrever a fórmula.','err'); return; }
+  // Prova a equivalência geométrica nas dimensões REAIS já digitadas na
+  // pré-visualização — nunca com dimensões fictícias iguais entre si.
+  var L = parseFloat((document.getElementById('planPrevL')||{}).value)||60;
+  var A = parseFloat((document.getElementById('planPrevA')||{}).value)||40;
+  var P = parseFloat((document.getElementById('planPrevP')||{}).value)||30;
+  var espMm = parseFloat((document.getElementById('planPrevE')||{}).value)||3;
+  var e = espMm/10;
+  var prova = receitaConversaoProvarEquivalencia(_planProdPecas, pecasDepois, L, A, P, e, {});
+  var resEl = document.getElementById('planProdConversaoResultado');
+  if(!prova.ok) {
+    if(resEl) {
+      resEl.style.display='block';
+      resEl.innerHTML = '<div style="color:#DC2626;font-weight:700;margin-bottom:4px">⚠️ Conversão abortada — o resultado geométrico mudaria:</div>'
+        + prova.diffs.map(function(d){ return '<div>Peça "'+cfgEsc(d.peca)+'" ('+d.campo+'): antes '+d.antes+' cm → depois '+d.depois+' cm</div>'; }).join('');
+    }
+    showToast('Conversão abortada: o resultado geométrico mudaria em pelo menos uma peça — nenhuma fórmula foi alterada.','err');
+    return;
+  }
+  var comparacao = _planProdPecas.map(function(p,i){
+    return '<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><span style="font-weight:700">'+cfgEsc(p.nome||('(peça '+(i+1)+')'))+':</span> '
+      + '<code style="color:var(--muted)">larg='+cfgEsc(p.larg)+', alt='+cfgEsc(p.alt)+'</code> → '
+      + '<code style="color:#1EB8D8">larg='+cfgEsc(pecasDepois[i].larg)+', alt='+cfgEsc(pecasDepois[i].alt)+'</code></div>';
+  }).join('');
+  _planProdPecas = pecasDepois.map(function(p){ return {qty:p.qty, nome:p.nome, larg:p.larg, alt:p.alt, esp:p.esp||'', tipo:p.tipo||'', __src:p.__src||null}; });
+  _planProdFormulaVersaoAtual = RECEITA_FORMULA_VERSAO_NOVA;
+  planProdRenderPecas();
+  _planProdAtualizarConvencaoUI();
+  planProdPrevCalc();
+  var resEl2 = document.getElementById('planProdConversaoResultado');
+  if(resEl2) {
+    resEl2.style.display='block';
+    resEl2.innerHTML = '<div style="color:var(--ok);font-weight:700;margin-bottom:4px">✅ Convertido — equivalência geométrica comprovada (mesma área, nas dimensões de teste atuais). Revise e clique em Salvar para confirmar.</div>' + comparacao;
+  }
+  showToast('Fórmulas convertidas para C×L×A — equivalência geométrica comprovada. Revise e salve.','ok');
 }
 
 function planProdSalvar() {
@@ -42798,6 +43138,21 @@ function planProdSalvar() {
   // valida as fórmulas das peças que o usuário efetivamente adicionou.
   var hasBlankFormula = _planProdPecas.some(function(p){ return !p.larg.trim()||!p.alt.trim(); });
   if(hasBlankFormula) { showToast('Preencha as fórmulas de largura e altura em todas as peças (ou remova as peças incompletas para cadastrar um produto sem planificação)','err'); return; }
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28, seção 3 — validação
+  // OBRIGATÓRIA antes de salvar: cada fórmula de peça é avaliada contra
+  // dimensões de TESTE assimétricas (nunca iguais — mascarariam uma
+  // troca de eixos) na convenção ATUALMENTE ativa no editor. Bloqueia o
+  // save com uma mensagem que nomeia a peça e a fórmula exatas — nunca
+  // salva uma receita cuja fórmula referencia variável desconhecida,
+  // produz resultado negativo/zerado/não numérico.
+  var _ctxTesteExtra = {};
+  _planProdCampos.forEach(function(c){ _ctxTesteExtra[c.chave] = (c.default!=null && c.default!=='') ? (parseFloat(c.default)||1) : 1; });
+  var _ctxTeste = receitaCtxDimensional(_planProdFormulaVersaoAtual, RECEITA_TESTE_DIM.campo1, RECEITA_TESTE_DIM.campo2, RECEITA_TESTE_DIM.campo3, RECEITA_TESTE_DIM.e, _ctxTesteExtra);
+  var _formulaCheck = receitaPecasValidar(_planProdPecas, _ctxTeste);
+  if(!_formulaCheck.ok) {
+    showToast(receitaValidarErroMsg(_formulaCheck),'err');
+    return;
+  }
   // RODADA 6, seção 1 — bloqueia o save se algum campo extra for inválido
   // (chave vazia/reservada/duplicada, mín>máx) — nunca salva silenciosamente.
   var _camposCheck = receitaCamposValidar(_planProdCampos);
@@ -42853,7 +43208,12 @@ function planProdSalvar() {
     consumiveis: _consumiveis,
     maquinasRelacionadas: _maquinasRelacionadas,
     planificacoes: _planifs,
-    svg: _firstSvg || undefined
+    svg: _firstSvg || undefined,
+    // RODADA CONVENÇÃO VERSIONADA 2026-11-28, seção 1 — grava a convenção
+    // ativa no editor (cla_v2 para produto novo; preserva a convenção
+    // existente numa edição, a menos que o usuário tenha explicitamente
+    // convertido via receitaConverterPecasLegacyParaCla antes de salvar).
+    formulaVersion: _planProdFormulaVersaoAtual
   };
 
   // RODADA 5, seção 12 — versionamento: uma edição que muda peças/fórmulas

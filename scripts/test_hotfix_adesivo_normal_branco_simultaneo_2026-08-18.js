@@ -61,6 +61,7 @@ function extractVar(name) {
 }
 
 var FN_NAMES = [
+  'receitaCtxDimensional',
   'orcProdutoNomeResolvido','cfgEsc', 'orcFmt', 'orcSetV', 'orcItemAplicarAjuste', 'osItemMateriaisResumo', 'orcItemDescricaoComercial',
   '_matResolverPrecoFamiliaEspessura', '_planPecaEspOverride', '_planPecaAdesivos', '_planDeltaEspecificoPecas',
   'orcGetItemExtrasTotal', 'orcRecalc', 'orcColetarItensDistribuidos', '_planPieceSlug', '_planReconcilePieces',
@@ -75,6 +76,7 @@ var planRecipesSrc = extractVar('PLAN_RECIPES');
 // F). Com uma declaração `var` local no módulo, a atribuição em global
 // não teria efeito nenhum (bug real encontrado ao escrever este teste).
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   planRecipesSrc,
   FN_NAMES.map(extractFn).join('\n\n'),
   'module.exports = { orcRecalc: orcRecalc, _planPecaAdesivos: _planPecaAdesivos, ' +

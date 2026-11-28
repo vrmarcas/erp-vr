@@ -41,6 +41,8 @@ function extractFn(name) {
 }
 
 var FN_NAMES = [
+  'receitaCtxDimensional', 'receitaFormulaTokenizar', 'receitaFormulaParsear', 'receitaFormulaAvaliar',
+  'receitaPecaValidar', 'receitaPecasValidar', 'receitaValidarErroMsg',
   'receitaMudancaRelevante', 'receitaCriarNovaVersao',
   'receitaCamposValidar', 'receitaMaterialValidar', 'receitaOperacoesValidar', 'receitaConsumiveisValidar',
   'planProdLoad', 'planProdSaveList',
@@ -49,6 +51,13 @@ var FN_NAMES = [
   'planProdSalvar'
 ];
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
+  'var RECEITA_TESTE_DIM = { campo1: 60, campo2: 40, campo3: 30, e: 0.3 };',
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — planProdSalvar() passou a ler
+  // _planProdFormulaVersaoAtual (qual convenção o editor está usando); este
+  // teste predata a convenção versionada — default legacy_v1 preserva
+  // exatamente o comportamento já testado aqui (nenhuma mudança de verdade).
+  'var _planProdFormulaVersaoAtual = "legacy_v1";',
   'var _PLAN_PROD_DATA = global.__PLAN_PROD_DATA__;',
   'var _planProdPecas = global.__planProdPecas__;',
   'var _planProdCampos = global.__planProdCampos__;',

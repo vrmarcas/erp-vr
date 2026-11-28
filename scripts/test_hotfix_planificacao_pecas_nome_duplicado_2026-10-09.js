@@ -84,6 +84,7 @@ function extractBetween(startMarker, endMarker) {
 }
 
 var FN_NAMES = [
+  'receitaCtxDimensional', 'receitaPecaValidar', 'receitaPecasValidar', 'receitaValidarErroMsg',
   '_planAtualizarLabelsDim',
   'orcProdutoNomeResolvido',
   'planGetRecipe', '_matGetRsm2', '_matResolverPrecoFamiliaEspessura', '_planPecaEspOverride', '_planPecaAdesivos', '_planDeltaEspecificoPecas', '_planConsumiveisChip', '_planConsumiveisCelulaHtml', 'planAbrir', 'planFechar', 'planCalc',
@@ -103,6 +104,7 @@ var wrapBlock = extractBetween(
 var planRecipesSrc = extractVar('PLAN_RECIPES');
 
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   'var _planIdx = null;',
   'var planManualPieces = [];',
   'var _planEditPieces = [];',

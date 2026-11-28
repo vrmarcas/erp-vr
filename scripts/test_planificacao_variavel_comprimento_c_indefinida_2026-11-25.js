@@ -79,12 +79,26 @@ function extractFn(name) {
 var FN_NAMES = [
   'receitaFormulaTokenizar', 'receitaFormulaParsear', 'receitaFormulaAvaliar',
   'planEvalFormula', 'planEvalFormulaCtx', 'planGetRecipe', 'receitaCamposValidar',
+  // RODADA CONVENÇÃO VERSIONADA 2026-11-28 — planGetRecipe passou a montar
+  // o ctx via receitaCtxDimensional (motor unificado) em vez do literal
+  // {L,A,P,e,C:L} direto; extração atualizada para acompanhar a dependência
+  // real — nenhuma asserção abaixo foi alterada, só o que é necessário pra
+  // planGetRecipe real continuar executável fora do navegador.
+  'receitaCtxDimensional',
 ];
 var RESERVADOS_MARKER = 'var RECEITA_CAMPOS_RESERVADOS';
 var reservadosStart = html.indexOf(RESERVADOS_MARKER);
 if (reservadosStart < 0) throw new Error('RECEITA_CAMPOS_RESERVADOS não encontrado');
 var reservadosEnd = html.indexOf(';', reservadosStart);
 var reservadosSrc = html.slice(reservadosStart, reservadosEnd + 1);
+function extractVarLine(marker) {
+  var start = html.indexOf(marker);
+  if (start < 0) throw new Error('Variável não encontrada — ' + marker);
+  var end = html.indexOf(';', start);
+  return html.slice(start, end + 1);
+}
+var formulaVersaoDefaultSrc = extractVarLine('var RECEITA_FORMULA_VERSAO_DEFAULT');
+var formulaVersaoNovaSrc = extractVarLine('var RECEITA_FORMULA_VERSAO_NOVA');
 var PLAN_RECIPES_MARKER = 'var PLAN_RECIPES';
 var planRecipesStart = html.indexOf(PLAN_RECIPES_MARKER);
 if (planRecipesStart < 0) throw new Error('PLAN_RECIPES não encontrado');
@@ -96,6 +110,8 @@ var planRecipesSrc = html.slice(planRecipesStart, iPR + 1) + ';';
 var src = [
   planRecipesSrc,
   reservadosSrc,
+  formulaVersaoDefaultSrc,
+  formulaVersaoNovaSrc,
   '// receitaResolverParaCalculo não usada neste teste (sem recipeSnapshot) — stub nunca chamado na prática aqui.',
   'function receitaResolverParaCalculo(){ throw new Error("não deveria ser chamado neste teste"); }',
   '// _PLAN_PROD_DATA / planProdLoad() — produtos CUSTOM (criados via "Produtos & Receitas de Planificação").',
@@ -121,7 +137,11 @@ let passed = 0, failed = 0;
 function ok(desc, cond, extra) { if (cond) { console.log('  ✅  ' + desc); passed++; } else { console.log('  ❌  ' + desc + (extra ? ' — ' + extra : '')); failed++; } }
 function closeTo(a, b, eps) { return Math.abs(a - b) <= (eps == null ? 0.001 : eps); }
 
-var temFixC = html.indexOf(', C:L}, extra||{})') >= 0;
+// RODADA CONVENÇÃO VERSIONADA 2026-11-28 — o literal {L,A,P,e,C:L} virou
+// uma chamada a receitaCtxDimensional(); o alias C→L continua existindo,
+// agora dentro dessa função (ramo legacy_v1) — ver RECEITA_TESTE_DIM/
+// receitaCtxDimensional em index.html.
+var temFixC = html.indexOf('e: e, C: campo1') >= 0;
 console.log('\n=== Variável "C" (Comprimento) no contexto de fórmulas — achado real 2026-11-25 ===\n');
 console.log('Versão de index.html ' + (temFixC ? 'COM' : 'SEM') + ' o alias C→L.\n');
 

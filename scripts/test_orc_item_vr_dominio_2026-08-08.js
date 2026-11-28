@@ -35,10 +35,12 @@ function extractFn(name) {
 }
 
 var FN_NAMES = [
+  'receitaCtxDimensional',
   'receitaSnapshotParaItem', 'receitaResolverParaCalculo',
   'orcItemVRConstruir', 'orcItemVRRestaurarDados', 'osItemMateriaisResumo', 'osProjecaoOperacionalItem',
 ];
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   FN_NAMES.map(extractFn).join('\n\n'),
   'module.exports = { construir: orcItemVRConstruir, restaurar: orcItemVRRestaurarDados, projecaoOS: osProjecaoOperacionalItem, resolverCalculo: receitaResolverParaCalculo };'
 ].join('\n\n');

@@ -76,6 +76,7 @@ function extractVar(name) {
 }
 
 var FN_NAMES = [
+  'receitaCtxDimensional',
   'orcProdutoNomeResolvido','cfgEsc', 'orcFmt', 'orcSetV', 'orcItemAplicarAjuste', 'osItemMateriaisResumo', 'orcItemDescricaoComercial',
   '_matResolverPrecoFamiliaEspessura', '_planPecaEspOverride', '_planPecaAdesivos', '_planDeltaEspecificoPecas', 'orcGetItemExtrasTotal', 'orcRecalc',
   'orcColetarItensDistribuidos', '_planPieceSlug', '_planReconcilePieces', '_planSeedFromPersisted', '_planBuildAllPecas',
@@ -83,6 +84,7 @@ var FN_NAMES = [
   'planEvalFormulaCtx', 'receitaFormulaAvaliar', 'receitaFormulaTokenizar', 'receitaFormulaParsear'];
 var planRecipesSrc = extractVar('PLAN_RECIPES');
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   'var _planIdx = null;',
   'var planManualPieces = [];',
   'var _planEditPieces = [];',

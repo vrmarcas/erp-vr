@@ -101,8 +101,9 @@ test('5. planProdToggleAtivo() alterna o campo `ativo`, nunca remove o produto d
 // PROVA DE EXECUÇÃO — labels dimensionais configuráveis, threaded pelo
 // motor de receita real (planGetRecipe / receitaResolverParaCalculo).
 // ══════════════════════════════════════════════════════════════════════
-var FN_LABELS = ['planGetRecipe', 'receitaResolverParaCalculo'];
-var src2 = FN_LABELS.map(extractFn).join('\n\n') + '\n\nmodule.exports = { planGetRecipe: planGetRecipe };';
+var FN_LABELS = ['planGetRecipe', 'receitaResolverParaCalculo', 'receitaCtxDimensional'];
+var src2 = 'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";\n\n'
+  + FN_LABELS.map(extractFn).join('\n\n') + '\n\nmodule.exports = { planGetRecipe: planGetRecipe };';
 var modPath2 = path.join(__dirname, '_estabilizacao_bloco5_labels_extracted.tmp.js');
 fs.writeFileSync(modPath2, src2);
 

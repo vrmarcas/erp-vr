@@ -76,10 +76,13 @@ console.log('\n=== Bloco 5 — Produtos Padrão editáveis, fonte única ===\n')
   var src = [
     extractVarBlock('PLAN_RECIPES'),
     'var PLAN_BUILTIN_NAMES = Object.keys(PLAN_RECIPES);',
+    'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";',
+    'var RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
     'var _PLAN_PROD_DATA = global.__PLAN_PROD_DATA__;',
     'function planProdLoad(){ return _PLAN_PROD_DATA.slice(); }',
     extractFn('receitaResolverParaCalculo'),
     extractFn('receitaFormulaAvaliar'),
+    extractFn('receitaCtxDimensional'),
     extractFn('planEvalFormulaCtx'),
     extractFn('planGetRecipe'),
     'module.exports = { planGetRecipe: planGetRecipe, PLAN_RECIPES: PLAN_RECIPES };'

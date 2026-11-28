@@ -39,8 +39,10 @@ function extractFn(name) {
   return html.slice(start, i + 1);
 }
 
-var FN_NAMES = ['receitaMudancaRelevante', 'receitaCriarNovaVersao', 'receitaSnapshotParaItem', 'receitaResolverParaCalculo'];
+var FN_NAMES = [
+  'receitaCtxDimensional','receitaMudancaRelevante', 'receitaCriarNovaVersao', 'receitaSnapshotParaItem', 'receitaResolverParaCalculo'];
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   FN_NAMES.map(extractFn).join('\n\n'),
   'module.exports = { mudancaRelevante: receitaMudancaRelevante, criarNovaVersao: receitaCriarNovaVersao, snapshotParaItem: receitaSnapshotParaItem, resolverParaCalculo: receitaResolverParaCalculo };'
 ].join('\n\n');

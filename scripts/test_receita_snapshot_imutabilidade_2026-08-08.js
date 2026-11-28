@@ -46,12 +46,14 @@ function extractFn(name) {
 
 // ── 1. Contrato puro de planGetRecipe/receitaResolverParaCalculo ───────
 var FN_NAMES = [
+  'receitaCtxDimensional',
   '_planAtualizarLabelsDim',
   'orcProdutoNomeResolvido',
   'receitaFormulaTokenizar', 'receitaFormulaParsear', 'receitaFormulaAvaliar', 'receitaFormulaValidar',
   'receitaResolverParaCalculo', 'planEvalFormulaCtx', 'planGetRecipe',
 ];
 var src = [
+  'var RECEITA_FORMULA_VERSAO_DEFAULT = "legacy_v1";\nvar RECEITA_FORMULA_VERSAO_NOVA = "cla_v2";',
   'var PLAN_RECIPES = {};', // stub — sem receitas built-in nestes cenários
   'function planProdLoad(){ return global.__PLAN_PROD_LOAD_FIXTURE || []; }',
   FN_NAMES.map(extractFn).join('\n\n'),
