@@ -10401,12 +10401,20 @@ var _planIdx = null; // current item being planified
 var PLAN_RECIPES = {
   'Armário': {
     dim3d:true, desc:'Laterais, tampo, base, fundo e portas',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — achado real: Tampo/Base
+    // (peças HORIZONTAIS, deveriam ser Comprimento×Largura = L×A, igual
+    // ao padrão já corrigido em Caixa/Urna) usavam Altura(P) em vez de
+    // Largura(A); Fundo/Porta (peças VERTICAS de frente/trás, deveriam
+    // ser Comprimento×Altura = L×P) usavam Largura(A) em vez de Altura
+    // (P). Num guarda-roupa de 100×40×180cm isso gerava um "Tampo" de
+    // 180cm de profundidade e um "Fundo"/"Porta" de só 36,4cm de altura.
+    // Eixo corrigido; Lateral (já usava {P,A}, o par certo) não foi tocado.
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-(2*e)      },
-      {qty:2,nome:'Porta',       larg:(L-(2*e))/2,   alt:A-(2*e)      },
+      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-(2*e)      },
+      {qty:2,nome:'Porta',       larg:(L-(2*e))/2,   alt:P-(2*e)      },
     ];}
   },
   // RODADA DE CORREÇÃO DEFINITIVA (2026-09-01), Bloco 3 — desconto de
@@ -10436,44 +10444,61 @@ var PLAN_RECIPES = {
   },
   'Expositor': {
     dim3d:true, desc:'Laterais, tampo, base e fundo (sem frente)',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado e mesma
+    // correção do Armário (ver comentário lá): Tampo/Base passam a usar
+    // Largura(A); Fundo passa a usar Altura(P).
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-(2*e)      },
+      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-(2*e)      },
     ];}
   },
   'Organizador': {
     dim3d:true, desc:'Laterais, base e fundo',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado do
+    // Armário (ver comentário lá): Base passa a usar Largura(A); Fundo
+    // passa a usar Altura(P), preservando a mesma magnitude de desconto
+    // (e) que antes era (erroneamente) aplicada a A.
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-e          },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-e          },
     ];}
   },
   'Galheteiro': {
     dim3d:true, desc:'Laterais, base, fundo e divisórias',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado do
+    // Armário (ver comentário lá): Base passa a usar Largura(A); Fundo
+    // passa a usar Altura(P). Divisória já usava o mesmo par {P,A} do
+    // Lateral (papel correto) — não fazia parte do bug, não foi tocada.
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-e          },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-e          },
       {qty:2,nome:'Divisória',   larg:P-e,           alt:A-(2*e)      },
     ];}
   },
   'Porta documentos': {
     dim3d:true, desc:'Laterais, base e fundo',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado do
+    // Armário (ver comentário lá): Base passa a usar Largura(A); Fundo
+    // passa a usar Altura(P).
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-e          },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-e          },
     ];}
   },
   'Porta pasta': {
     dim3d:true, desc:'Laterais, base e fundo',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado do
+    // Armário (ver comentário lá): Base passa a usar Largura(A); Fundo
+    // passa a usar Altura(P).
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:A-e          },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Fundo',       larg:L-(2*e),       alt:P-e          },
     ];}
   },
   'Porta tablet': {
@@ -10492,11 +10517,14 @@ var PLAN_RECIPES = {
   },
   'Totem': {
     dim3d:true, desc:'Laterais, tampo, base e frente',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — mesmo achado e mesma
+    // correção do Armário (ver comentário lá): Tampo/Base passam a usar
+    // Largura(A); Frente passa a usar Altura(P).
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Base',        larg:L-(2*e),       alt:P            },
-      {qty:1,nome:'Frente',      larg:L-(2*e),       alt:A-(2*e)      },
+      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Base',        larg:L-(2*e),       alt:A            },
+      {qty:1,nome:'Frente',      larg:L-(2*e),       alt:P-(2*e)      },
     ];}
   },
   'Urna': {

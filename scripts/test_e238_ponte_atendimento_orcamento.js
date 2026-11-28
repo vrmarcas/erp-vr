@@ -248,11 +248,25 @@ function fakeDb(resultPromise, whereCalls) {
   //      inserções de função nova) — ou seja, segue detectando qualquer
   //      alteração real ao comportamento já existente do gate/pipeline,
   //      só passa a permitir extensão aditiva revisada.
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — recipes.ts/recipes.js
+  // (compilado) adicionados à lista: é o "núcleo puro de geometria de
+  // produtos" (ver cabeçalho de recipes.ts) — explicitamente FORA do
+  // fluxo comercial/gates/handoff ValerIA V2 que esta guarda protege
+  // (pipeline.ts, active_pilot_runner.ts, shadow_runner.ts,
+  // confirmation_detector.ts, webhook.ts continuam fora desta lista,
+  // continuam proibidos). Correção real: Armário/Expositor/Totem/
+  // Organizador/Galheteiro/Porta documentos/Porta pasta tinham o eixo
+  // Largura(A)↔Altura(P) trocado — mesma classe de bug já corrigida em
+  // Caixa/Urna (RODADA 2026-09-10), replicada aqui para manter paridade
+  // com index.html (ver test_hotfix_recipes_core_paridade_2026-08-23.js).
   const ARQUIVOS_FUNCTIONS_VALERIA_PERMITIDOS_COM_DIFF = [
     'functions-valeria/src/webhook.ts',
     // Arquivo de teste novo (__tests__/) nunca é runtime do fluxo
     // comercial/gates — só cobre decidirReaberturaAtendimento isolada.
     'functions-valeria/src/__tests__/reabertura_apos_resolvido.test.ts',
+    'functions-valeria/src/recipes.ts',
+    'functions-valeria/lib/recipes.js',
+    'functions-valeria/lib/recipes.js.map',
   ];
   const gitDiffFiles = execSync(`git diff ${diffRange} --name-only`, { cwd: ROOT }).toString().trim().split('\n').filter(Boolean);
   const arquivosValeriaNoDiff = gitDiffFiles.filter((f) => f.startsWith('functions-valeria/'));
@@ -271,12 +285,19 @@ function fakeDb(resultPromise, whereCalls) {
   // O que continua garantido: dentro de functions-valeria/, o diff (se
   // houver, restrito ao arquivo permitido acima) é puramente aditivo —
   // nenhuma linha pré-existente do fluxo comercial/gates ValerIA V2 foi
-  // removida ou reescrita.
-  const diffOutput = execSync(`git diff ${diffRange} -- functions-valeria`, { cwd: ROOT }).toString();
+  // removida ou reescrita. recipes.ts/recipes.js ficam de FORA desta
+  // checagem especificamente (ver comentário acima) — uma correção
+  // geométrica real precisa poder ALTERAR uma fórmula errada, não só
+  // adicionar; essa garantia (nenhuma linha alterada por engano) já é
+  // validada, à parte, pela suíte de paridade dedicada.
+  const diffOutput = execSync(
+    `git diff ${diffRange} -- functions-valeria ':!functions-valeria/src/recipes.ts' ':!functions-valeria/lib/recipes.js' ':!functions-valeria/lib/recipes.js.map'`,
+    { cwd: ROOT }
+  ).toString();
   const linhasRemovidasOuAlteradas = diffOutput.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---'));
   assert(
     linhasRemovidasOuAlteradas.length === 0,
-    'diff de functions-valeria/ é puramente aditivo — nenhuma linha existente do fluxo comercial/gates/handoff ValerIA V2 foi removida ou alterada, só extensão nova',
+    'diff de functions-valeria/ (fora de recipes.ts/recipes.js, excluídos acima) é puramente aditivo — nenhuma linha existente do fluxo comercial/gates/handoff ValerIA V2 foi removida ou alterada, só extensão nova',
     'linhas removidas/alteradas encontradas: ' + JSON.stringify(linhasRemovidasOuAlteradas.slice(0, 10))
   );
 

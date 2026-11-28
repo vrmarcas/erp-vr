@@ -52,14 +52,20 @@ export interface Recipe {
 // Porta fiel de PLAN_RECIPES (index.html ~9267-9385) — mesmas 13 receitas,
 // mesmas fórmulas por peça.
 export const PLAN_RECIPES: Record<string, Recipe> = {
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — paridade com index.html:
+  // Tampo/Base (peças HORIZONTAIS) usavam Altura(P) em vez de Largura(A);
+  // Fundo/Porta (peças VERTICAIS de frente/trás) usavam Largura(A) em vez
+  // de Altura(P) — mesmo padrão de bug já corrigido em Caixa/Urna, agora
+  // também corrigido aqui e em Armário/Expositor/Totem/Organizador/
+  // Galheteiro/Porta documentos/Porta pasta no lado humano.
   "Armário": {
     dim3d: true, desc: "Laterais, tampo, base, fundo e portas",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - 2 * e },
-      { qty: 2, nome: "Porta", larg: (L - 2 * e) / 2, alt: A - 2 * e },
+      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - 2 * e },
+      { qty: 2, nome: "Porta", larg: (L - 2 * e) / 2, alt: P - 2 * e },
     ],
   },
   // RODADA DE CORREÇÃO DEFINITIVA (2026-09-01), Bloco 3 — paridade com
@@ -90,25 +96,25 @@ export const PLAN_RECIPES: Record<string, Recipe> = {
     dim3d: true, desc: "Laterais, tampo, base e fundo (sem frente)",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - 2 * e },
+      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - 2 * e },
     ],
   },
   "Organizador": {
     dim3d: true, desc: "Laterais, base e fundo",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - e },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - e },
     ],
   },
   "Galheteiro": {
     dim3d: true, desc: "Laterais, base, fundo e divisórias",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - e },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - e },
       { qty: 2, nome: "Divisória", larg: P - e, alt: A - 2 * e },
     ],
   },
@@ -116,16 +122,16 @@ export const PLAN_RECIPES: Record<string, Recipe> = {
     dim3d: true, desc: "Laterais, base e fundo",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - e },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - e },
     ],
   },
   "Porta pasta": {
     dim3d: true, desc: "Laterais, base e fundo",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: A - e },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Fundo", larg: L - 2 * e, alt: P - e },
     ],
   },
   "Porta tablet": {
@@ -146,9 +152,9 @@ export const PLAN_RECIPES: Record<string, Recipe> = {
     dim3d: true, desc: "Laterais, tampo, base e frente",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Base", larg: L - 2 * e, alt: P },
-      { qty: 1, nome: "Frente", larg: L - 2 * e, alt: A - 2 * e },
+      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Base", larg: L - 2 * e, alt: A },
+      { qty: 1, nome: "Frente", larg: L - 2 * e, alt: P - 2 * e },
     ],
   },
   // RODADA CIRÚRGICA 2026-09-10 — paridade com index.html: Frente/Fundo

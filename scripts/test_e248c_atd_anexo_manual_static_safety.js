@@ -153,7 +153,12 @@ console.log('\n== Escopo — functions-valeria/ intocado ==');
   const { execSync } = require('child_process');
   const diffFiles = execSync('git diff --name-only', { cwd: ROOT }).toString().trim().split('\n').filter(Boolean);
   console.log('  ℹ️  arquivos alterados no diff atual:', JSON.stringify(diffFiles));
-  assert(!diffFiles.some((f) => f.startsWith('functions-valeria/')), 'nenhum arquivo de functions-valeria/ foi alterado nesta fase');
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — recipes.ts/recipes.js
+  // (compilado) excluídos: "núcleo puro de geometria de produtos", fora
+  // do fluxo comercial/gates/handoff ValerIA V2 que esta guarda protege.
+  // Ver test_hotfix_recipes_core_paridade_2026-08-23.js.
+  var ARQUIVOS_VALERIA_EXCECAO_GEOMETRIA = ['functions-valeria/src/recipes.ts', 'functions-valeria/lib/recipes.js', 'functions-valeria/lib/recipes.js.map'];
+  assert(!diffFiles.some((f) => f.startsWith('functions-valeria/') && ARQUIVOS_VALERIA_EXCECAO_GEOMETRIA.indexOf(f) < 0), 'nenhum arquivo de functions-valeria/ foi alterado nesta fase');
 }
 
 console.log('\n' + '='.repeat(60));

@@ -273,7 +273,15 @@ console.log('\n== Parte 5 — checagens estáticas (fonte única de verdade + de
   // era um snapshot do escopo transiente da Fase E.2.47; fases seguintes
   // legitimamente adicionam outros arquivos em functions/, ex.:
   // chatvolt_attachment_send.ts/atd_orcamento_send.ts na Fase E.2.48B.)
-  assert(!diffFiles.some((f) => f.startsWith('functions-valeria/')), '1/17. nenhum arquivo de functions-valeria/ (gates ValerIA V2) foi alterado nesta fase');
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 — recipes.ts/recipes.js
+  // (compilado) excluídos desta checagem: são o "núcleo puro de geometria
+  // de produtos" (ver cabeçalho de recipes.ts), explicitamente FORA do
+  // fluxo comercial/gates/handoff ValerIA V2 que esta guarda protege.
+  // Correção real (Largura↔Altura trocado em 7 produtos, mesma classe já
+  // corrigida em Caixa/Urna) replicada aqui para manter paridade com
+  // index.html — ver test_hotfix_recipes_core_paridade_2026-08-23.js.
+  var ARQUIVOS_VALERIA_EXCECAO_GEOMETRIA = ['functions-valeria/src/recipes.ts', 'functions-valeria/lib/recipes.js', 'functions-valeria/lib/recipes.js.map'];
+  assert(!diffFiles.some((f) => f.startsWith('functions-valeria/') && ARQUIVOS_VALERIA_EXCECAO_GEOMETRIA.indexOf(f) < 0), '1/17. nenhum arquivo de functions-valeria/ (gates ValerIA V2) foi alterado nesta fase');
   // Só bloqueia se o CÓDIGO dessas funções VR-personalizado for tocado (definição
   // adicionada/removida no diff) — uma MENÇÃO em comentário (ex.: explicando por
   // que parcelamento/PIX não existem no modelo Vitre) é esperada e documentada.

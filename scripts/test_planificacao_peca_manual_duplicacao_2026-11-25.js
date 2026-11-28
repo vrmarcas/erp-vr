@@ -501,6 +501,238 @@ console.log('\n=== AUDITORIA DE PREÇO 2026-11-25 — duplicação de peça manu
 })();
 
 try { fs.unlinkSync(modPath); } catch (e) {}
+
+// ════════════════════════════════════════════════════════════════════
+// K — EVIDÊNCIA REAL ADICIONAL (relatada pelo usuário, 2026-11-28):
+// produto "Caixa" REAL (6 peças do PLAN_RECIPES — 2 Lateral + 2 Frente/
+// Fundo + 1 Base + 1 Tampa — não a fixture sintética "Painel" de 1 peça
+// usada em A-J acima), 30×30×30cm, Acrílico Cristal 5mm, descontos de
+// montagem DESATIVADOS, + 1 peça manual 30×30cm. Usuário reportou: ERP
+// mostrou 8 peças/0,7200 m² (nunca 7/0,6300) — o mesmo padrão de
+// duplicação de aa3b2b6 (ainda só local, não publicado), agora com a
+// receita de produto real (múltiplas peças automáticas, não uma só).
+// Objetivo: provar que aa3b2b6 já cobre este cenário com a receita REAL
+// da Caixa — nunca uma segunda correção, só uma segunda prova.
+// ════════════════════════════════════════════════════════════════════
+(function () {
+  var planRecipesSrc = (function () {
+    var marker = 'var PLAN_RECIPES';
+    var start = html.indexOf(marker);
+    var braceOpen = html.indexOf('{', start);
+    var depth = 0, i = braceOpen;
+    for (; i < html.length; i++) { if (html[i] === '{') depth++; else if (html[i] === '}') { depth--; if (depth === 0) break; } }
+    return html.slice(start, i + 1) + ';';
+  })();
+
+  var srcK = [
+    '// ---- stubs partilhados (idênticos aos de A-J) ----',
+    'var _planIdx = null;',
+    'var _planEditPieces = [];',
+    'var planManualPieces = [];',
+    'var _planSeedPersistedJson = null;',
+    'var ORC_MATS = [];',
+    'var ORC_ITEM_EXTRAS = {}; var ORC_ITEM_AJUSTES = {}; var ORC_ITEM_OPCOES = {}; var ORC_ITEM_MAQUINAS = {};',
+    'var ORC_MAQ_OPS = [{key:"laser",label:"Laser"},{key:"dobra",label:"Dobra"},{key:"pol",label:"Politriz"},{key:"uv",label:"UV"},{key:"lixa",label:"Lixadeira"},{key:"tupia",label:"Tupia"}];',
+    'var _cfgData = { financeiro: { overhead: 41.16, vrml: 20, impostos: 0 } };',
+    'var _orcVitreItensPedido = [];',
+    'function orcVitreItensPedidoTotal(){ return 0; }',
+    'function _matGetRsm2(matKey){ return (global.__PRICE_TABLE && global.__PRICE_TABLE[matKey]) || 100; }',
+    'function planDrawCanvas(){}',
+    'function _planConsumiveisCelulaHtml(){ return ""; }',
+    'function _planGetEspOptions(){ return []; }',
+    'function receitaCamposContexto(){ return { ctx:{}, faltando:[] }; }',
+    'function planLerCamposExtras(){ return {}; }',
+    'function orcProdutoNomeResolvido(){ return "Caixa"; }',
+    'function orcItemDescricaoComercial(d){ return (d && d.prod) || "Item"; }',
+    'function osItemMateriaisResumo(item){ return (item && item.mat) || ""; }',
+    'function orcItemAplicarAjuste(cents){ return { ajusteCents: 0, precoFinalItemCents: cents }; }',
+    'function orcGetItemExtrasTotal(){ return 0; }',
+    'function orcSetV(id, v){ var el = document.getElementById(id); if (el) el.value = v; }',
+    'function _orcMaqInfo(){ return { ok:false, custoMin:0, setup:0, motivo:"nao_vinculada" }; }',
+    'function _itemMaqInfo(){ return { min:0, custoMin:0, setup:0, ok:false }; }',
+    'function showToast(){}',
+    'function receitaSnapshotParaItem(){ return { productId:null, recipeVersion:0, recipeSnapshot:null }; }',
+    'function planProdLoad(){ return []; }',
+    'function planFechar(){}',
+    'function orcAutoLaserSeNecessario(){}',
+    'function orcSincronizarEspPecasHerdadas(){}',
+    'function orcFmt(v){ return "R$"+(v||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }',
+    'function orcRegistroComparativoPendente(){ return false; }',
+    'function cfgEsc(s){ return String(s==null?"":s); }',
+    'function orcMostrarPecasAdicionais(){ return false; }',
+    'function orcOrdemBlocosPagamento(){ return []; }',
+    // ÚNICA diferença real em relação ao módulo A-J: planGetRecipe() usa a
+    // receita REAL da Caixa (PLAN_RECIPES.Caixa — 6 peças, descontoMontagem
+    // Opcional), nunca a fixture sintética de 1 peça.
+    planRecipesSrc,
+    'function planGetRecipe(){ var rec = PLAN_RECIPES["Caixa"]; return { dim3d:true, campos:[], descontoMontagemOpcional:!!rec.descontoMontagemOpcional, pieces: rec.pieces }; }',
+    '',
+    FN_PLAN.map(extractFn).join('\n\n'),
+    '',
+    'var _planCalcOrig = ' + fnPlanCalc.replace(/^function planCalc/, 'function') + ';',
+    '',
+    FN_ORC.map(extractFn).join('\n\n'),
+    '',
+    'module.exports = {',
+    '  planCalcAuto: function(){ _planCalcOrig(); },',
+    '  planCalcAndMerge: function(){ _planCalcAndMerge(); },',
+    '  addManual: function(){ planAddManual(); },',
+    '  removeManual: function(i){ planRemoveManual(i); },',
+    '  setUltimaPecaManual: function(fields){ var p = planManualPieces[planManualPieces.length-1]; Object.assign(p, fields); },',
+    '  aplicar: function(){ planAplicar(); },',
+    '  matChanged: function(idx){ orcMatChanged(idx); },',
+    '  recalc: function(){ orcRecalc(); },',
+    '  coletarItens: function(base){ return orcColetarItensDistribuidos(base); },',
+    '  montarHtml: function(orc){ return orcMontarHtmlOrcamento(orc); },',
+    '  getPlanIdx: function(){ return _planIdx; },',
+    '  setPlanIdx: function(i){ _planIdx = i; },',
+    '  getEditPieces: function(){ return _planEditPieces; },',
+    '  setEditPieces: function(p){ _planEditPieces = p; },',
+    '  getManualPieces: function(){ return planManualPieces; },',
+    '  setManualPieces: function(p){ planManualPieces = p; },',
+    '  setSeedPersistedJson: function(j){ _planSeedPersistedJson = j; },',
+    '  setCfgData: function(v){ _cfgData = v; },',
+    '  getSumBox: function(){ return document.getElementById("planSumBox"); },',
+    '  getCustoText: function(){ return document.getElementById("planSumCusto").textContent; },',
+    '  getVendaText: function(){ return document.getElementById("planSumVenda").textContent; },',
+    '  getEspBreakdownText: function(){ return document.getElementById("planEspBreakdown").innerHTML; },',
+    '};',
+  ].join('\n\n');
+
+  var modPathK = path.join(__dirname, '_tmp_peca_manual_duplicacao_caixa_extracted.js');
+  fs.writeFileSync(modPathK, srcK);
+  delete require.cache[require.resolve(modPathK)];
+  var modK = require(modPathK);
+  try { fs.unlinkSync(modPathK); } catch (e) {}
+
+  function resetK(idx, priceTable) {
+    idx = idx == null ? 0 : idx;
+    global.document = makeDom(['oir_' + idx]);
+    var d = global.document;
+    d.getElementById('oir_' + idx).dataset.idx = String(idx);
+    modK.setPlanIdx(idx);
+    modK.setEditPieces([]);
+    modK.setManualPieces([]);
+    modK.setSeedPersistedJson(null);
+    d.getElementById('oi_prod_' + idx).value = 'Caixa';
+    d.getElementById('oi_qty_' + idx).value = '1';
+    d.getElementById('oi_larg_' + idx).value = '';
+    d.getElementById('oi_alt_' + idx).value = '';
+    d.getElementById('oi_mat_' + idx).value = 'ac5';
+    d.getElementById('oi_esp_' + idx).value = '5';
+    d.getElementById('planLarg').value = '';
+    d.getElementById('planAlt').value = '';
+    d.getElementById('planProf').value = '';
+    d.getElementById('planDescMontagem').checked = false; // "descontos de montagem desativados" — exatamente como relatado
+    d.getElementById('orcDescTipo').value = 'pct'; d.getElementById('orcDesc').value = '0';
+    d.getElementById('orcAcresTipo').value = 'pct'; d.getElementById('orcAcres').value = '0';
+    d.getElementById('orcMontagem').value = '0'; d.getElementById('orcDesl').value = '0';
+    d.getElementById('oc_adh').value = 'nao'; d.getElementById('oc_adhb').value = 'nao';
+    d.getElementById('oc_imp').value = '0'; d.getElementById('oc_spray').value = '0'; d.getElementById('oc_extra').value = '0';
+    d.getElementById('orcSoCorte').checked = false; d.getElementById('orcSoCorteMin').value = '30';
+    global.__PRICE_TABLE = priceTable || { ac5: 150 };
+    return d;
+  }
+
+  console.log('\n=== K — ACHADO REAL 2026-11-28 (usuário): Caixa 30×30×30cm real + 1 peça manual ===\n');
+
+  var PRICE_M2 = 150; // preço de teste (Acrílico Cristal 5mm real não disponível offline — ver checkpoint)
+  var d = resetK(0, { ac5: PRICE_M2 });
+  d.getElementById('planLarg').value = '30'; d.getElementById('planAlt').value = '30'; d.getElementById('planProf').value = '30';
+  modK.planCalcAndMerge();
+
+  // K0 — sem peça manual ainda: confirma a planificação original relatada
+  // (6 peças, 0,5400 m²) ANTES de reproduzir o passo que o usuário deu.
+  var pecasAutoIniciais = modK.getEditPieces().filter(function (p) { return !p._deleted; });
+  var qtyAutoIniciais = pecasAutoIniciais.reduce(function (s, p) { return s + (parseInt(p.qty) || 1); }, 0);
+  ok('K0a. receita real da Caixa gera exatamente 4 entradas (Lateral qty=2, Frente/Fundo qty=2, Base qty=1, Tampa qty=1) somando 6 peças físicas', pecasAutoIniciais.length === 4 && qtyAutoIniciais === 6, 'entradas=' + pecasAutoIniciais.length + ' qtyTotal=' + qtyAutoIniciais);
+  ok('K0b. cada peça automática = 30×30cm (900 cm²) — nenhum eixo trocado com dimensões de cubo', pecasAutoIniciais.every(function (p) { return closeTo(p.larg, 30, 0.01) && closeTo(p.alt, 30, 0.01); }), JSON.stringify(pecasAutoIniciais.map(function(p){return p.nome+':'+p.larg+'x'+p.alt;})));
+  ok('K0c. área total ORIGINAL = 0,5400 m² (5400 cm²) — exatamente como relatado', modK.getSumBox().dataset.totalArea == '5400', 'obtido=' + modK.getSumBox().dataset.totalArea);
+  ok('K0d. custo original = área×preço, uma única vez (R$81,00 = 0,54×R$150)', closeTo(parseReais(modK.getCustoText()), 0.54 * PRICE_M2), 'obtido=' + modK.getCustoText());
+
+  // K1 — adiciona a ÚNICA peça manual exatamente como o usuário descreveu.
+  modK.addManual();
+  modK.setUltimaPecaManual({ larg: 30, alt: 30, qty: 1, precoM2: PRICE_M2, esp: '5' });
+  modK.planCalcAndMerge();
+
+  var qtyTotal = modK.getSumBox().dataset.totalQty;
+  var areaTotalCm2 = modK.getSumBox().dataset.totalArea;
+  var custoTotal = parseReais(modK.getCustoText());
+  var custoEsperado = 0.63 * PRICE_M2; // R$94,50 — nunca 0,72×150=108,00 (duplicado)
+
+  ok('K1. 1 — quantidade total de peças = 7 (nunca 8 — a peça manual NUNCA duplicada)', qtyTotal == '7', 'obtido=' + qtyTotal);
+  ok('K2. 2 — área individual de cada peça (6 auto + 1 manual) = 900 cm² cada, nenhuma dobrada', modK.getEditPieces().filter(function(p){return !p._deleted;}).every(function (p) { return closeTo(p.larg * p.alt, 900, 1); }) && closeTo(modK.getManualPieces()[0].larg * modK.getManualPieces()[0].alt, 900, 1));
+  ok('K3. 3 — área total = 0,6300 m² (6300 cm²) — o "resultado obrigatório" exato do usuário, nunca 0,7200 (8 peças)', areaTotalCm2 == '6300', 'obtido=' + areaTotalCm2);
+  // K4 — área agrupada por espessura: automática e manual são o MESMO
+  // material/espessura (Acrílico Cristal 5mm) — deve aparecer como UM
+  // único grupo de 6300 cm², nunca dois grupos nem 7200 cm².
+  var espBreakdown = modK.getEspBreakdownText();
+  ok('K4. 4 — área agrupada por espessura: grupo único de 5mm soma 6300 cm² (0,6300 m²), nunca 7200/0,7200', espBreakdown.indexOf('0,6300') >= 0 || espBreakdown.indexOf('6300') >= 0, 'obtido="' + espBreakdown + '"');
+  ok('K5. 5 — custo de material = R$94,50 (0,6300×R$150), uma única vez — nunca R$108,00 (0,72×150, duplicado)', closeTo(custoTotal, custoEsperado, 0.02), 'obtido=' + modK.getCustoText());
+  ok('K6. 6 — "Preço de venda" do modal escala a partir do custo CORRETO (R$94,50), nunca do custo duplicado (R$108,00)', closeTo(parseReais(modK.getVendaText()) / custoTotal, parseReais(modK.getVendaText()) / custoEsperado, 0.01));
+
+  // K7 — "7. Preço final do orçamento": salva e lê a linha principal
+  // (orcRecalc/oi_tot_0) — a MESMA fonte que PDF/WhatsApp/OS usam depois.
+  modK.aplicar();
+  modK.recalc();
+  var vendaModalK = parseReais(modK.getVendaText());
+  var totLinhaPrincipalK = parseReais(d.getElementById('oi_tot_0').textContent);
+  ok('K7. 7 — preço final do orçamento (linha principal) = o MESMO número do modal (diferença < 1 centavo)', closeTo(vendaModalK, totLinhaPrincipalK, 0.015), 'modal=' + vendaModalK + ' linha=' + totLinhaPrincipalK);
+
+  // K8 — "8. Layout visual na chapa": o desenho (planDrawCanvas, stub
+  // aqui) lê exatamente _planEditPieces/planManualPieces — já provados
+  // corretos em K2 (7 peças, 900 cm² cada, nenhuma duplicada); não há
+  // fonte de dados separada para o layout, logo a prova estrutural acima
+  // cobre o layout por construção.
+  var qtyChapaAuto = modK.getEditPieces().filter(function (p) { return !p._deleted; }).reduce(function (s, p) { return s + (parseInt(p.qty) || 1); }, 0);
+  var qtyChapaManual = modK.getManualPieces().reduce(function (s, p) { return s + (parseInt(p.qty) || 1); }, 0);
+  ok('K8. 8 — layout visual na chapa: fonte de dados (_planEditPieces + planManualPieces) soma exatamente 7 peças físicas, mesma contagem já provada em K1-K3', (qtyChapaAuto + qtyChapaManual) === 7, 'auto=' + qtyChapaAuto + ' manual=' + qtyChapaManual);
+
+  // K9 — "9. Persistência após salvar e reabrir" (mesmo padrão do
+  // cenário F, agora com a receita real da Caixa).
+  var rowK = d.getElementById('oir_0');
+  ok('K9a. depois de planAplicar(): row.dataset.planArea = 6300 (nunca 7200)', rowK.dataset.planArea == 6300, 'obtido=' + rowK.dataset.planArea);
+  modK.setEditPieces([]);
+  var manuaisPersistidosK = JSON.parse(rowK.dataset.planPecasManual || '[]');
+  modK.setManualPieces(manuaisPersistidosK);
+  modK.setSeedPersistedJson(rowK.dataset.planPecas);
+  modK.planCalcAndMerge(); // 1ª reconciliação pós-reabertura
+  ok('K9b. reaberto: área continua 6300 cm² — reabrir não reintroduz a duplicação', modK.getSumBox().dataset.totalArea == '6300', 'obtido=' + modK.getSumBox().dataset.totalArea);
+
+  // K10/K11 — "10. inclusão e exclusão sucessivas" + "11. ausência de
+  // duplicação após múltiplos recálculos".
+  modK.planCalcAndMerge(); // 2º recálculo na sessão reaberta
+  modK.planCalcAndMerge(); // 3º recálculo — nunca acumula mais uma vez
+  ok('K10a. 3 recálculos sucessivos na mesma sessão: área permanece 6300 cm² (nunca cresce a cada chamada)', modK.getSumBox().dataset.totalArea == '6300', 'obtido=' + modK.getSumBox().dataset.totalArea);
+
+  modK.removeManual(0); // exclui a peça manual
+  modK.planCalcAndMerge();
+  ok('K10b. depois de excluir a peça manual: volta a 6 peças / 0,5400 m² (nunca sobra resíduo)', modK.getSumBox().dataset.totalQty == '6' && modK.getSumBox().dataset.totalArea == '5400', 'qty=' + modK.getSumBox().dataset.totalQty + ' area=' + modK.getSumBox().dataset.totalArea);
+
+  modK.addManual(); // inclui de novo
+  modK.setUltimaPecaManual({ larg: 30, alt: 30, qty: 1, precoM2: PRICE_M2, esp: '5' });
+  modK.planCalcAndMerge();
+  modK.planCalcAndMerge(); // mais um recálculo depois de reincluir
+  ok('K10c. inclusão/exclusão/inclusão sucessivas: volta a 7 peças / 0,6300 m² — nunca duplicada em nenhum passo', modK.getSumBox().dataset.totalQty == '7' && modK.getSumBox().dataset.totalArea == '6300', 'qty=' + modK.getSumBox().dataset.totalQty + ' area=' + modK.getSumBox().dataset.totalArea);
+
+  // K12 — "12. Consistência entre WhatsApp, PDF e OS" (mesmo padrão I1-I3:
+  // essas telas são pass-through puro do que orcRecalc()/o save já
+  // calcularam — nunca recalculam, logo herdam a correção automaticamente).
+  modK.aplicar();
+  modK.recalc();
+  var totFinalK = parseReais(d.getElementById('oi_tot_0').textContent);
+  var itensK = modK.coletarItens(totFinalK);
+  ok('K12a. orcColetarItensDistribuidos() (fonte do WhatsApp/OS) lê o MESMO total da linha principal, nunca recalcula', closeTo(itensK[0].total, totFinalK, 0.01), 'obtido=' + itensK[0].total);
+  var totFmtK = totFinalK.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var orcSalvoK = {
+    marca: 'vr', num: '000901', cliente: 'Cliente Auditoria K', valorFinal: totFinalK, valorBase: totFinalK,
+    condicaoPagamentoTexto: '', prazoDias: '', prazoDiasMax: '', prazo: '', versoes: [],
+    itens: [{ prod: 'Caixa', qty: '1', total: 'R$' + totFmtK, mat: 'Acrílico Cristal', espMm: 5, pieces: [] }],
+  };
+  var htmlPdfK = modK.montarHtml(orcSalvoK);
+  ok('K12b. PDF (orcMontarHtmlOrcamento) mostra o MESMO valor persistido — nunca recalcula a partir das peças de novo', htmlPdfK.indexOf(totFmtK) >= 0, 'procurado="' + totFmtK + '"');
+})();
+
 console.log('\n' + '='.repeat(70));
 console.log(' RESULTADO: ' + passed + ' passaram, ' + failed + ' falharam (' + (passed + failed) + ' total)');
 console.log('='.repeat(70) + '\n');
