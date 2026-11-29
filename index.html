@@ -10510,8 +10510,11 @@ var PLAN_RECIPES = {
   },
   'Prateleira': {
     dim3d:true, desc:'Tampo e suportes laterais',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — mesmo achado
+    // do Armário: Tampo (peça horizontal) usava Altura(P) em vez de
+    // Largura(A). Suporte (papel de Lateral) já estava correto.
     pieces:function(L,A,P,e){return[
-      {qty:1,nome:'Tampo',       larg:L,             alt:P            },
+      {qty:1,nome:'Tampo',       larg:L,             alt:A            },
       {qty:2,nome:'Suporte',     larg:P,             alt:A            },
     ];}
   },
@@ -10551,17 +10554,27 @@ var PLAN_RECIPES = {
   },
   'Púlpito': {
     dim3d:true, desc:'Laterais, frente inclinada, tampo e base',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — mesmo achado
+    // do Armário: Frente (peça vertical de frente/trás) usava Largura(A)
+    // em vez de Altura(P); Tampo (peça horizontal) usava Altura(P) em vez
+    // de Largura(A) — os dois papéis estavam exatamente trocados entre
+    // si. Base.alt (fração de Altura) NÃO foi alterada: é uma fórmula
+    // derivada sem relação com Largura(A), pendente de validação humana
+    // do design original (ver checkpoint da rodada).
     pieces:function(L,A,P,e){return[
       {qty:2,nome:'Lateral',     larg:P,             alt:A            },
-      {qty:1,nome:'Frente',      larg:L-(2*e),       alt:A            },
-      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:P            },
+      {qty:1,nome:'Frente',      larg:L-(2*e),       alt:P-(2*e)      },
+      {qty:1,nome:'Tampo',       larg:L-(2*e),       alt:A            },
       {qty:1,nome:'Base',        larg:L-(2*e),       alt:Math.round(P*0.35*10)/10 },
     ];}
   },
   'Suporte': {
     dim3d:true, desc:'Base e hastes laterais',
+    // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — mesmo achado
+    // do Armário: Base (peça horizontal) usava Altura(P) (com fallback
+    // para Comprimento) em vez de Largura(A). Lateral já estava correto.
     pieces:function(L,A,P,e){return[
-      {qty:1,nome:'Base',        larg:L,             alt:(P||L)       },
+      {qty:1,nome:'Base',        larg:L,             alt:A            },
       {qty:2,nome:'Lateral',     larg:(P||L),        alt:A            },
     ];}
   },

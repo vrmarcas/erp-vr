@@ -141,10 +141,13 @@ export const PLAN_RECIPES: Record<string, Recipe> = {
       { qty: 1, nome: "Base/Apoio", larg: L, alt: P || 10 },
     ],
   },
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — paridade com
+  // index.html: Tampo (peça horizontal) usava Altura(P) em vez de
+  // Largura(A).
   "Prateleira": {
     dim3d: true, desc: "Tampo e suportes laterais",
     pieces: (L, A, P, e) => [
-      { qty: 1, nome: "Tampo", larg: L, alt: P },
+      { qty: 1, nome: "Tampo", larg: L, alt: A },
       { qty: 2, nome: "Suporte", larg: P, alt: A },
     ],
   },
@@ -178,19 +181,28 @@ export const PLAN_RECIPES: Record<string, Recipe> = {
       { qty: 2, nome: "Borda curta", larg: A - 2 * e, alt: P || 5 },
     ],
   },
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — paridade com
+  // index.html: Frente (peça vertical de frente/trás) usava Largura(A) em
+  // vez de Altura(P); Tampo (peça horizontal) usava Altura(P) em vez de
+  // Largura(A) — papéis exatamente trocados entre si. Base.alt (fração de
+  // Altura) NÃO foi alterada — fórmula derivada pendente de validação
+  // humana, ver index.html.
   "Púlpito": {
     dim3d: true, desc: "Laterais, frente inclinada, tampo e base",
     pieces: (L, A, P, e) => [
       { qty: 2, nome: "Lateral", larg: P, alt: A },
-      { qty: 1, nome: "Frente", larg: L - 2 * e, alt: A },
-      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: P },
+      { qty: 1, nome: "Frente", larg: L - 2 * e, alt: P - 2 * e },
+      { qty: 1, nome: "Tampo", larg: L - 2 * e, alt: A },
       { qty: 1, nome: "Base", larg: L - 2 * e, alt: Math.round(P * 0.35 * 10) / 10 },
     ],
   },
+  // RODADA DE AUDITORIA GEOMÉTRICA 2026-11-28 (parte 2) — paridade com
+  // index.html: Base (peça horizontal) usava Altura(P) (com fallback para
+  // Comprimento) em vez de Largura(A).
   "Suporte": {
     dim3d: true, desc: "Base e hastes laterais",
     pieces: (L, A, P, e) => [
-      { qty: 1, nome: "Base", larg: L, alt: P || L },
+      { qty: 1, nome: "Base", larg: L, alt: A },
       { qty: 2, nome: "Lateral", larg: P || L, alt: A },
     ],
   },
