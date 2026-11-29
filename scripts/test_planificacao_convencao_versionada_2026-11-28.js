@@ -229,6 +229,14 @@ console.log('\n=== Convenção versionada legacy_v1 / cla_v2 — 17 cenários (R
   ok('8d. resultado ZERO é bloqueado (peça não pode ter área zerada)', !v3.ok && v3.erro==='RESULTADO_ZERO', JSON.stringify(v3));
   var v4 = mod.receitaPecasValidar([{ nome:'Boa', larg:'L', alt:'A' }, { nome:'Má', larg:'X', alt:'A' }], ctx);
   ok('8e. receitaPecasValidar() para na PRIMEIRA peça inválida da lista', !v4.ok && v4.peca==='Má', JSON.stringify(v4));
+  // RODADA DE ESTABILIZAÇÃO 2026-11-28 — gap de cobertura fechado: a lógica
+  // de divisão por zero e resultado não-numérico já estava correta (mesmo
+  // bloco de isFinite/isNaN que detecta RESULTADO_INVALIDO), mas não tinha
+  // asserção dedicada nomeando esses dois casos explicitamente.
+  var v5 = mod.receitaPecaValidar({ nome:'Peça W', larg:'L/0', alt:'A' }, ctx); // divisão por zero
+  ok('8f. divisão por ZERO ("L/0") é bloqueada, nunca gera Infinity silencioso', !v5.ok && v5.erro==='RESULTADO_INVALIDO', JSON.stringify(v5));
+  var v6 = mod.receitaPecaValidar({ nome:'Peça V', larg:'0/0', alt:'A' }, ctx); // resultado NaN
+  ok('8g. resultado NÃO-NUMÉRICO ("0/0" → NaN) é bloqueado, nunca convertido em 0 silenciosamente', !v6.ok && v6.erro==='RESULTADO_INVALIDO', JSON.stringify(v6));
 })();
 
 // ── 9. Conversão legacy_v1 → cla_v2 com equivalência geométrica comprovada ─
