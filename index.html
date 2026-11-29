@@ -11889,7 +11889,24 @@ function _planResincronizarPecasHerdadas(idx) {
         // peça, nunca da do item; preserva geometria tal como persistida.
         return prev;
       }
-      var novaLarg = Math.round(pc.larg*100)/100, novaAlt = Math.round(pc.alt*100)/100;
+      // RODADA DE ESTABILIZAÇÃO 2026-11-28 — achado real (teste integrado
+      // do fluxo completo): esta função nunca verificava `prev.dimOverride`
+      // (a flag gravada por _planEditField ao vendedor editar largura/
+      // altura manualmente) antes de recalcular novaLarg/novaAlt a partir
+      // da receita fresca — ao contrário de _planReconcilePieces, que já
+      // trata esse mesmo override desde a RODADA CIRÚRGICA 2026-10-27 (ver
+      // comentário ~linha 41374). Resultado: um override manual de
+      // dimensão sobrevivia a excluir/adicionar peça e a recálculos, mas
+      // era revertido silenciosamente na primeira troca de material/
+      // espessura (orcMatChanged → esta função). Mesmo padrão agora
+      // aplicado aqui: congela larg/alt quando `prev.dimOverride` é
+      // verdadeiro, e propaga o próprio `dimOverride` (e `qtyOverride`,
+      // mesmo motivo) no objeto retornado — sem propagá-los, a flag se
+      // perderia na PRÓXIMA reconciliação (ex.: reabrir o modal depois de
+      // trocar o material).
+      var _dimOverrideH = !!(prev && prev.dimOverride);
+      var novaLarg = _dimOverrideH ? prev.larg : Math.round(pc.larg*100)/100;
+      var novaAlt = _dimOverrideH ? prev.alt : Math.round(pc.alt*100)/100;
       // RODADA DE CORREÇÃO DEFINITIVA (2026-09-01), Bloco 3/9 — achado real
       // (regressão introduzida pelo próprio Bloco 3): com o desconto de
       // montagem desligado (default da Caixa), a geometria de Lateral/
@@ -11907,6 +11924,7 @@ function _planResincronizarPecasHerdadas(idx) {
         id: id, nome: pc.nome, qty: prev ? prev.qty : pc.qty,
         larg: novaLarg, alt: novaAlt,
         esp: espMm, espOverride: '', tipo: pc.tipo||'',
+        dimOverride: _dimOverrideH, qtyOverride: !!(prev && prev.qtyOverride),
         adesivoNormal: _adesResync.normal, adesivoBranco: _adesResync.branco,
         gravacao: prev ? (prev.gravacao||0) : 0,
         spray: prev ? (prev.spray||0) : 0,
