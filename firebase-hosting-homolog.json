@@ -1,0 +1,36 @@
+{
+  "hosting": {
+    "predeploy": ["node scripts/guard_hosting_homolog_only_deploy.js"],
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "firebase-valeria.json",
+      "firebase-hosting-homolog.json",
+      "firebase-default-only.json",
+      "**/.*",
+      "**/node_modules/**",
+      "functions/**",
+      "functions-valeria/**",
+      "functions_ponte_homolog/**",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "**/*.ts",
+      "**/*.md",
+      "**/*.bat",
+      "git_push_valeria.js",
+      "git_commit_push.js",
+      "valeria_leads",
+      "marketing-integracoes.html",
+      "**/*.log",
+      "**/*.pdf",
+      "**/*.txt",
+      "Id visual - VR e Vitre/**",
+      "scripts/**",
+      "index [0-9]*.html",
+      "*.gcloudignore*"
+    ],
+    "rewrites": [
+      { "source": "**", "destination": "/index.html" }
+    ]
+  }
+}
