@@ -72,3 +72,9 @@ export { ciaSimularMensagemValeria, ciaExecutarCasoRegressaoLocal } from "./cia_
 // padrão em runtime via `erp_vr/valeria_meta_config.provider="disabled"`
 // (meta_config.ts) independentemente deste export existir ou não.
 export { valeriaMetaWebhook } from "./meta_webhook";
+
+// Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
+// callables chamados pelo painel para Assumir/Resolver/Enviar num
+// atendimento do canal whatsapp_meta. NÃO FAZER DEPLOY sem autorização
+// explícita (mesma disciplina do restante deste arquivo).
+export { vendedorAssumirAtendimentoMeta, vendedorResolverAtendimentoMeta, vendedorEnviarMensagemHumanaMeta } from "./meta_vendedor_callables";
