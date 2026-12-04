@@ -25,6 +25,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import type { TechnicalBriefing } from "./technical_briefing";
 import { emptyTechnicalBriefing, computeTechnicalReadiness, computeQualificationGaps } from "./technical_briefing";
 import { isTrofeuGoJovemAlias, TROFEU_GOJOVEM_PRODUCT_ID, TROFEU_GOJOVEM_ENVELOPE } from "./trofeu_gojovem";
+import { SESSION_INACTIVITY_MS } from "./meta_conversation_adapter";
 
 const COL = "valeria_technical_briefings";
 
@@ -68,10 +69,56 @@ export async function clearLastEligibleSimulation(conversationId: string): Promi
   );
 }
 
+/**
+ * FRENTE 4 (rodada "fechamento de confiabilidade", 2026-12-04) — achado
+ * real do 3º teste: este arquivo nunca teve nenhuma noção de SESSÃO —
+ * ao contrário de `catalog_draft.ts` (que já tem o mesmo gate, aplicado
+ * em `meta_brain_tools.ts::executeAtualizarQualificacao`, linha do
+ * `draftEstaveis`), um `TechnicalBriefing` de SEMANAS atrás era sempre
+ * carregado e mesclado como se pertencesse ao atendimento ATUAL, mesmo
+ * quando o histórico de mensagens (`trimToActiveSession`) e o
+ * CatalogDraft já estavam corretamente isolados por sessão — o único
+ * remédio existente era uma limpeza MANUAL de Firestore antes de cada
+ * teste (nunca mais necessária depois desta correção).
+ *
+ * Mesma janela de 24h (`SESSION_INACTIVITY_MS`), mesmo critério
+ * (`updatedAt` do próprio documento — o momento da ÚLTIMA escrita,
+ * sempre avançado por `saveTechnicalBriefing`/`mergeTechnicalBriefing`
+ * em QUALQUER patch, mesmo um patch parcial): se o documento não foi
+ * tocado por mais tempo que isso, pertence a uma sessão encerrada —
+ * devolve um briefing VAZIO (nunca um documento "quase vazio" com
+ * alguns campos antigos sobrevivendo) para que a PRÓXIMA mesclagem desta
+ * conversa comece do zero. O documento antigo em si NUNCA é apagado
+ * (histórico/auditoria preservados, igual a `catalog_draft.ts`) — só
+ * deixa de ser a base da conversa atual; a próxima escrita
+ * (`saveTechnicalBriefing`/`applyTechnicalBriefingPatchOrdered`, mesmo
+ * `conversationId`) sobrescreve o documento normalmente.
+ *
+ * ACHADO CRÍTICO (seção do pedido: "não confunda atualização recente do
+ * documento com confirmação recente de TODOS os campos"): `updatedAt` é
+ * um único timestamp para o documento INTEIRO — um patch que só toca UM
+ * campo (ex.: `quantity`) avança `updatedAt` para "agora", mesmo que
+ * outros campos (ex.: `modeloReferencia`, `dimensions`) tenham sido
+ * confirmados numa sessão de semanas atrás e NUNCA tenham sido
+ * revalidados nesta sessão nova. Esta função sozinha NÃO resolve esse
+ * caso — ela só decide "o documento inteiro pertence à sessão atual ou
+ * não". A proteção REAL contra esse caso específico é a mesma que já
+ * existe para TODO patch, independente de sessão:
+ * `confirmed_field_guard.ts` (chamado por `meta_brain_tools.ts` antes de
+ * qualquer merge) exige EVIDÊNCIA na mensagem atual para sobrescrever um
+ * campo já confirmado — nunca permite que um campo "sobreviva" sendo
+ * tratado como confirmado sem reconfirmação textual quando a mensagem
+ * atual o contradiz. As duas proteções são COMPLEMENTARES (sessão
+ * expirada descarta tudo de uma vez; o guard de campo confirmado protege
+ * dentro da MESMA sessão) — nunca uma substituta da outra.
+ */
 export async function loadTechnicalBriefing(conversationId: string): Promise<TechnicalBriefing> {
   const doc = await admin.firestore().collection(COL).doc(conversationId).get();
   if (!doc.exists) return emptyTechnicalBriefing();
-  const data = doc.data() as Partial<TechnicalBriefing> | undefined;
+  const data = doc.data() as (Partial<TechnicalBriefing> & { updatedAt?: number }) | undefined;
+  if (typeof data?.updatedAt === "number" && Date.now() - data.updatedAt > SESSION_INACTIVITY_MS) {
+    return emptyTechnicalBriefing();
+  }
   return { ...emptyTechnicalBriefing(), ...(data || {}) };
 }
 
@@ -149,7 +196,14 @@ export async function applyTechnicalBriefingPatchOrdered(
     if (eventSeq <= lastAppliedSeq) {
       return { applied: false, reason: "stale_event", lastAppliedSeq, eventSeq };
     }
-    const atual: TechnicalBriefing = { ...emptyTechnicalBriefing(), ...(raw || {}) };
+    // FRENTE 4 — mesmo gate de sessão de `loadTechnicalBriefing` (ver
+    // comentário completo lá), aplicado aqui também porque este caminho
+    // lê o documento diretamente (`tx.get`), nunca por `loadTechnicalBriefing`
+    // — sem isto, o caminho ordenado continuaria vulnerável à mesma
+    // contaminação entre sessões mesmo depois da correção acima.
+    const rawUpdatedAt = (raw as { updatedAt?: number } | undefined)?.updatedAt;
+    const sessaoExpirada = typeof rawUpdatedAt === "number" && Date.now() - rawUpdatedAt > SESSION_INACTIVITY_MS;
+    const atual: TechnicalBriefing = sessaoExpirada ? emptyTechnicalBriefing() : { ...emptyTechnicalBriefing(), ...(raw || {}) };
     const mesclado = mergeTechnicalBriefing(atual, patch);
     tx.set(ref, { ...mesclado, lastAppliedSeq: eventSeq, updatedAt: Date.now() }, { merge: true });
     return { applied: true, briefing: mesclado };
