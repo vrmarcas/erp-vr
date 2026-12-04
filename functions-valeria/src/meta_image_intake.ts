@@ -159,6 +159,13 @@ export function intakeTraceId(): string {
 }
 
 /**
+ * Janela máxima entre o recebimento real de uma imagem e a chamada que
+ * tenta anexar observações visuais a ela — mesmo turno/requisição
+ * sempre fica em segundos, nunca minutos (ver `attachVisualObservations`).
+ */
+export const VISUAL_OBSERVATION_ATTACH_WINDOW_MS = 5 * 60 * 1000;
+
+/**
  * Anexa observações visuais (extraídas pelo LLM, SEMPRE inferência —
  * nunca dado confirmado) ao registro de intake da imagem MAIS RECENTE
  * desta conversa — nunca em `CatalogDraft`/`mergeSignalsIntoDraft`
@@ -168,6 +175,18 @@ export function intakeTraceId(): string {
  * imagem real neste turno — não deveria acontecer, mas o prompt nunca é
  * a única linha de defesa) nunca lança, só não grava nada — a conversa
  * continua normalmente de qualquer forma.
+ *
+ * ACHADO REAL (rodada "diagnóstico pós-3º teste", 2026-12-04): sem
+ * limite de tempo, "a imagem mais recente desta conversa" podia ser uma
+ * foto de SEMANAS atrás — se o modelo relatasse observações num turno
+ * sem foto nova real (ex.: alucinação a partir de texto antigo), esta
+ * função sobrescrevia silenciosamente o registro da foto antiga com
+ * observações fabricadas, sem nenhuma relação com ela (reproduzido:
+ * exatamente o que corrompeu o registro da foto de 29/10 durante o 1º
+ * teste real do Piloto 4). Corrigido: só anexa quando a imagem mais
+ * recente foi recebida DENTRO da mesma janela de turno (minutos, nunca
+ * dias/semanas) — caso contrário, mesmo comportamento best-effort de
+ * "nenhuma imagem real para anexar": não grava nada.
  */
 export async function attachVisualObservations(conversationId: string, observations: string[]): Promise<void> {
   if (observations.length === 0) return;
@@ -175,7 +194,10 @@ export async function attachVisualObservations(conversationId: string, observati
     const db = admin.firestore();
     const snap = await db.collection(INTAKE_COL).where("conversationId", "==", conversationId).orderBy("receivedAt", "desc").limit(1).get();
     if (snap.empty) return;
-    await snap.docs[0].ref.set({ visualObservations: observations, visualObservationsAt: Date.now() }, { merge: true });
+    const doc = snap.docs[0];
+    const receivedAt = (doc.data() as { receivedAt?: number }).receivedAt;
+    if (typeof receivedAt !== "number" || Date.now() - receivedAt > VISUAL_OBSERVATION_ATTACH_WINDOW_MS) return;
+    await doc.ref.set({ visualObservations: observations, visualObservationsAt: Date.now() }, { merge: true });
   } catch (e) {
     console.error("[meta_image_intake] falha ao anexar observações visuais (best-effort, nunca bloqueia o atendimento):", (e as Error).message);
   }
