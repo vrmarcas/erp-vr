@@ -39061,10 +39061,18 @@ function atdRenderThreadHeader(atd){
 
   var podeAgir = atdSouMaster() || (typeof _currentSession!=='undefined' && _currentSession && _currentSession.funcao==='comercial');
   var resolvido = atd.status==='resolvido';
+  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
+  // canal whatsapp_meta tem callables próprios (vendedor*AtendimentoMeta,
+  // ver atdAssumir/atdResolver/atdEnviar) e NUNCA tem "Devolver"/"Limpar
+  // Teste" equivalentes publicados em homolog — exibir esses dois botões
+  // para um atendimento Meta reproduziria o mesmo "Erro: internal" já
+  // diagnosticado (callable inexistente), nunca um risco de dado, mas uma
+  // ação sempre fadada a falhar; por isso ficam escondidos para este canal.
+  var ehCanalMeta = atd.channel==='whatsapp_meta';
   document.getElementById('atdBtnAssumir').style.display = (podeAgir && atd.modoAtendimento!=='humano' && !resolvido) ? '' : 'none';
-  document.getElementById('atdBtnDevolver').style.display = (podeAgir && atd.modoAtendimento==='humano' && !resolvido) ? '' : 'none';
+  document.getElementById('atdBtnDevolver').style.display = (podeAgir && atd.modoAtendimento==='humano' && !resolvido && !ehCanalMeta) ? '' : 'none';
   document.getElementById('atdBtnResolver').style.display = (podeAgir && !resolvido) ? '' : 'none';
-  document.getElementById('atdBtnLimparTeste').style.display = (atdSouMaster() && atd.isTeste) ? '' : 'none';
+  document.getElementById('atdBtnLimparTeste').style.display = (atdSouMaster() && atd.isTeste && !ehCanalMeta) ? '' : 'none';
 
   // Sprint P1.3 — fluxo Pix Valéria: orçamento vinculado a este atendimento,
   // ainda não pago. _ORC_ENVIADOS_DATA já é mantido ao vivo (_cloudWatch),
@@ -39088,6 +39096,10 @@ function atdRenderThreadHeader(atd){
     if(atd.modoAtendimento==='humano'){
       input.placeholder = 'Responder como '+((typeof _currentSession!=='undefined'&&_currentSession&&_currentSession.user)||'atendente')+'…';
       input.disabled = !podeAgir;
+    } else if(ehCanalMeta){
+      // Canal Meta real: nunca "não conectado" — só ainda não assumido.
+      input.placeholder = 'Assuma o atendimento para responder ao cliente…';
+      input.disabled = true;
     } else if(atd.isTeste && atdSouMaster()){
       input.placeholder = 'Simular mensagem do cliente…';
       input.disabled = false;
@@ -39266,9 +39278,21 @@ function atdEnviar(){
   var btn = document.getElementById('atdBtnEnviar');
   ATD_SENDING = true; if(btn){ btn.disabled = true; btn.textContent = 'Enviando…'; } input.disabled = true;
   var requestId = atdGerarRequestId();
-  var fnName = atd.modoAtendimento==='humano' ? 'atdEnviarMensagemHumano' : 'atdSimularMensagemCliente';
+  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
+  // canal whatsapp_meta em modo humano usa vendedorEnviarMensagemHumanaMeta
+  // (envio real pela mesma Meta Cloud API, token só no servidor). O MESMO
+  // requestId já gerado acima serve de clientMessageId — preservado entre
+  // um clique duplo/retry do mesmo compose, nunca um valor novo por
+  // tentativa (é isso que torna o envio idempotente contra duplo clique).
+  var ehCanalMetaEnvio = atd.channel==='whatsapp_meta';
+  var usaMetaHomolog = atd.modoAtendimento==='humano' && ehCanalMetaEnvio;
+  var fnName = atd.modoAtendimento!=='humano' ? 'atdSimularMensagemCliente' : (ehCanalMetaEnvio ? 'vendedorEnviarMensagemHumanaMeta' : 'atdEnviarMensagemHumano');
+  var payload = usaMetaHomolog
+    ? { atendimentoId: ATD_SELECTED_ID, text: texto, clientMessageId: requestId }
+    : { atendimentoId: ATD_SELECTED_ID, texto: texto, requestId: requestId };
+  var chamadaEnvio = usaMetaHomolog ? atdCallMetaHomologFn(fnName, payload) : firebase.functions().httpsCallable(fnName)(payload);
 
-  firebase.functions().httpsCallable(fnName)({ atendimentoId: ATD_SELECTED_ID, texto: texto, requestId: requestId })
+  chamadaEnvio
     .then(function(res){
       input.value = '';
       if(res.data && res.data.ok===false){
@@ -39413,9 +39437,34 @@ function atdErroAmigavelAnexo(errorCode){
   return ATD_ERRO_ANEXO_MAPA[errorCode] || ATD_ERRO_ANEXO_FALLBACK;
 }
 
+/**
+ * Chama um callable que só existe no projeto erp-vrmarcas-homolog
+ * (codebase metahomolog — vendedorAssumirAtendimentoMeta/
+ * vendedorResolverAtendimentoMeta/vendedorEnviarMensagemHumanaMeta),
+ * reaproveitando EXATAMENTE a mesma ponte de app secundário + login
+ * dedicado já usada por vendedorListarFotosAtendimento/
+ * vendedorVisualizarFotoAtendimento (ver _valeriaFotosAuthReady acima) —
+ * nunca firebase.functions() do app principal, que no painel em produção
+ * (ou no Emulator local) nunca resolveria para este projeto.
+ */
+function atdCallMetaHomologFn(fnName, payload){
+  return _valeriaFotosAuthReady().then(function(auth){
+    return auth.app.functions('us-central1').httpsCallable(fnName)(payload);
+  });
+}
+
 function atdAssumir(){
   if(!ATD_SELECTED_ID || ATD_BUSY) return; ATD_BUSY = true;
-  firebase.functions().httpsCallable('atdAssumirAtendimento')({ atendimentoId: ATD_SELECTED_ID })
+  var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
+  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
+  // atendimentos do canal whatsapp_meta usam um callable próprio, que
+  // escreve na fonte de verdade real (valeria_meta_homolog_conversas),
+  // nunca o atd* antigo (nunca publicado em homolog, nunca tocaria essa
+  // fonte mesmo se existisse).
+  var chamada = (atd && atd.channel==='whatsapp_meta')
+    ? atdCallMetaHomologFn('vendedorAssumirAtendimentoMeta', { atendimentoId: ATD_SELECTED_ID })
+    : firebase.functions().httpsCallable('atdAssumirAtendimento')({ atendimentoId: ATD_SELECTED_ID });
+  chamada
     .then(function(){ showToast('Você assumiu o atendimento.','ok'); })
     .catch(function(e){ showToast('Erro: '+atdErroAmigavel(e),'err'); })
     .finally(function(){ ATD_BUSY = false; });
@@ -39433,7 +39482,11 @@ function atdResolver(){
   if(!ATD_SELECTED_ID || ATD_BUSY) return;
   if(!_e2eDlgConfirm('Marcar este atendimento como resolvido?')) return;
   ATD_BUSY = true;
-  firebase.functions().httpsCallable('atdResolverAtendimento')({ atendimentoId: ATD_SELECTED_ID })
+  var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
+  var chamada = (atd && atd.channel==='whatsapp_meta')
+    ? atdCallMetaHomologFn('vendedorResolverAtendimentoMeta', { atendimentoId: ATD_SELECTED_ID })
+    : firebase.functions().httpsCallable('atdResolverAtendimento')({ atendimentoId: ATD_SELECTED_ID });
+  chamada
     .then(function(){ showToast('Atendimento resolvido.','ok'); })
     .catch(function(e){ showToast('Erro: '+atdErroAmigavel(e),'err'); })
     .finally(function(){ ATD_BUSY = false; });
