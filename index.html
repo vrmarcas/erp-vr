@@ -5436,6 +5436,7 @@ function _authFirebaseError(code){
             </div>
             <div id="atdTesteBanner" style="display:none" class="atd-teste-banner">🧪 CONVERSA DE HOMOLOGAÇÃO — não é um cliente real</div>
             <div id="atdHandoffBanner" style="display:none;background:#FEE2E2;color:#991B1B;font-weight:700;font-size:12px;padding:8px 12px;text-align:center">⚠️ Precisa de atendimento humano</div>
+            <div id="atdFotosValeriaBox" style="display:none"></div>
             <div id="atdPagamentoBanner" style="display:none;background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;padding:8px 12px;text-align:center">⏳ Aguardando confirmação de pagamento</div>
             <div class="atd-thread-msgs" id="atdThreadMsgs"></div>
             <!-- Fase E.2.48C — preview do anexo selecionado, antes do envio (nunca envia sozinho). -->
@@ -39069,6 +39070,15 @@ function atdRenderThreadHeader(atd){
   // diagnosticado (callable inexistente), nunca um risco de dado, mas uma
   // ação sempre fadada a falhar; por isso ficam escondidos para este canal.
   var ehCanalMeta = atd.channel==='whatsapp_meta';
+  // Rodada "finalizar interface do ERP" (2026-12-04) — fotografias
+  // recebidas pela Valéria passam a aparecer DIRETAMENTE na conversa do
+  // atendimento Meta, reaproveitando a mesma ponte autenticada já usada
+  // pelo modal de Orçamento (orcEnvPatchFotosValeria/orcEnvVerFotoValeria,
+  // ver _valeriaFotosAuthReady acima) — nunca um mecanismo novo, nunca
+  // torna o Storage público, nunca expõe token/URL permanente.
+  var fotosBox = document.getElementById('atdFotosValeriaBox');
+  if(ehCanalMeta && fotosBox){ atdPatchFotosValeria(atd); }
+  else if(fotosBox){ fotosBox.style.display='none'; fotosBox.innerHTML=''; }
   document.getElementById('atdBtnAssumir').style.display = (podeAgir && atd.modoAtendimento!=='humano' && !resolvido) ? '' : 'none';
   document.getElementById('atdBtnDevolver').style.display = (podeAgir && atd.modoAtendimento==='humano' && !resolvido && !ehCanalMeta) ? '' : 'none';
   document.getElementById('atdBtnResolver').style.display = (podeAgir && !resolvido) ? '' : 'none';
@@ -39108,6 +39118,48 @@ function atdRenderThreadHeader(atd){
       input.disabled = true;
     }
   }
+}
+
+// atdPatchFotosValeria — carrega e exibe, dentro da própria conversa do
+// atendimento Meta, as fotografias recebidas pela Valéria. Mesmo padrão
+// de descarte por dataset usado em orcEnvPatchFotosValeria: se o vendedor
+// trocar de atendimento antes da resposta chegar, o resultado antigo é
+// descartado (nunca pinta a caixa errada). Loading/erro são estados
+// visuais explícitos — nunca falha silenciosamente sem feedback.
+function atdPatchFotosValeria(atd){
+  var box = document.getElementById('atdFotosValeriaBox');
+  if(!box) return;
+  var atdId = atd.id;
+  box.dataset.atdId = atdId;
+  box.style.display = '';
+  box.innerHTML = '<div style="padding:8px 12px;font-size:11px;color:var(--muted)">Carregando fotografias…</div>';
+  _valeriaFotosAuthReady()
+    .then(function (auth) {
+      return auth.app.functions('us-central1').httpsCallable('vendedorListarFotosAtendimento')({ atendimentoId: atdId });
+    })
+    .then(function (res) {
+      box = document.getElementById('atdFotosValeriaBox');
+      if (!box || box.dataset.atdId !== atdId) return; // atendimento já trocou — descarta.
+      var fotos = (res.data && res.data.fotos) || [];
+      if (!fotos.length) { box.style.display='none'; box.innerHTML=''; return; }
+      var html = '<div style="padding:8px 12px;background:var(--bg2)">'
+        + '<div style="font-size:9px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">📷 Fotografias recebidas ('+fotos.length+')</div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap">';
+      fotos.forEach(function (f) {
+        html += '<div onclick="orcEnvVerFotoValeria(\'' + _fotosValeriaEsc(f.externalMessageId) + '\')" '
+          + 'style="cursor:pointer;width:72px;height:72px;border-radius:8px;background:var(--bg,#fff);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:22px" '
+          + 'title="Ver foto ampliada'+(f.caption?(' — '+_fotosValeriaEsc(f.caption)):'')+'">🖼️</div>';
+      });
+      html += '</div></div>';
+      box.innerHTML = html;
+    })
+    .catch(function (e) {
+      box = document.getElementById('atdFotosValeriaBox');
+      if (!box || box.dataset.atdId !== atdId) return;
+      // Falha esperada (login dedicado pendente/cancelado, sem claim
+      // comercial) — mostra o estado de erro, nunca quebra a thread.
+      box.innerHTML = '<div style="padding:8px 12px;font-size:11px;color:#B91C1C">Não foi possível carregar as fotografias'+(e&&e.message?(': '+_fotosValeriaEsc(e.message)):'')+'.</div>';
+    });
 }
 
 function atdMsgListenerInit(atendimentoId){
