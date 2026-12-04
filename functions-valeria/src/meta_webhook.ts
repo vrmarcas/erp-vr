@@ -65,6 +65,8 @@ import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
 import { paraE164BR } from "./telefone";
 import { intakeInboundImage, persistImageIntakeRecord } from "./meta_image_intake";
+import { buildTrustedExecutionContext } from "./meta_brain_execution_context";
+import { mirrorInboundToPanel, mirrorOutboundToPanel, resolveAtendimentoIdForHandoff, syncAtendimentoProjection } from "./meta_identity_bridge";
 import * as crypto from "crypto";
 // Rodada "conexão final do GPT-5-mini ao webhook" (2026-10-28) — ver
 // meta_brain_wiring.ts para as 4 camadas obrigatórias que decidem se
@@ -196,6 +198,16 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       return;
     }
     await persistHumanEchoHomolog(evt);
+    try {
+      const echoContext = await buildTrustedExecutionContext(evt.phoneNumberId, evt.to, null);
+      await mirrorOutboundToPanel(echoContext, { externalMessageId: evt.externalMessageId, idempotencyKey: evt.externalMessageId, text: evt.text ?? "", origem: "humano" });
+      const echoIdentity = await resolveAtendimentoIdForHandoff(echoContext);
+      if (echoIdentity.ok) {
+        await syncAtendimentoProjection(echoIdentity.atendimentoId, { modoAtendimento: "humano", requiresHuman: true });
+      }
+    } catch (e) {
+      console.error("[meta_webhook] falha ao espelhar echo humano para o painel (atendimento real segue intacto):", (e as Error).message);
+    }
     return;
   }
 
@@ -249,6 +261,19 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
     }
 
     const conversaState = await getHomologConversaState(evt.phoneNumberId, evt.from);
+
+    // Rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04)
+    // — espelha esta mensagem e o estado real (JÁ incluindo a reabertura
+    // aplicada por `persistInboundHomolog` acima) para a projeção que o
+    // painel exibe. Best-effort (nunca lança, nunca influencia a decisão
+    // comercial abaixo) — ver `mirrorInboundToPanel`.
+    const panelMirrorContext = await buildTrustedExecutionContext(evt.phoneNumberId, evt.from, evt.profileName);
+    await mirrorInboundToPanel(
+      panelMirrorContext,
+      { externalMessageId: evt.externalMessageId, text: evt.text ?? null, attachments: [], timestampMs: evt.timestampMs },
+      { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false }
+    );
+
     if (conversaState?.modoAtendimento === "humano") {
       // Requisito explícito: nunca responder automaticamente com humano atendendo.
       return;
@@ -381,11 +406,39 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
               text: confirmationClaim.text,
               origem: "backend",
             });
+            await mirrorOutboundToPanel(panelMirrorContext, {
+              externalMessageId: confirmationSendResult.externalMessageId,
+              idempotencyKey: confirmationIdempotencyKey,
+              text: confirmationClaim.text,
+              origem: "backend",
+            });
           } else {
             console.error(`[meta_webhook] falha ao enviar confirmação de handoff (handoffKey=${handoffKey}) — handoff preservado, sem reenvio automático.`);
           }
         }
       }
+    }
+
+    // Rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04)
+    // — o handoff (acima) pode ter mudado `modoAtendimento` para "humano"
+    // na FONTE DE VERDADE real DEPOIS do espelhamento inicial deste
+    // turno (que leu o estado PRÉ-turno). Resincroniza a projeção com o
+    // estado real agora — best-effort, nunca lança, nunca influencia a
+    // decisão de envio abaixo (que sempre relê a fonte de verdade real
+    // via `claimAutoSendIfIaMode`/`getHomologConversaState`, nunca esta
+    // projeção).
+    try {
+      const postTurnState = await getHomologConversaState(evt.phoneNumberId, evt.from);
+      const handoffIdentity = await resolveAtendimentoIdForHandoff(panelMirrorContext);
+      if (handoffIdentity.ok) {
+        await syncAtendimentoProjection(handoffIdentity.atendimentoId, {
+          modoAtendimento: postTurnState?.modoAtendimento === "humano" ? "humano" : "valeria",
+          status: postTurnState?.resolvido ? "resolvido" : "aberto",
+          requiresHuman: postTurnState?.modoAtendimento === "humano",
+        });
+      }
+    } catch (e) {
+      console.error("[meta_webhook] falha ao ressincronizar a projeção do painel após o handoff (atendimento real segue intacto):", (e as Error).message);
     }
 
     if (!reply) {
@@ -466,6 +519,12 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
               text: contingenciaText,
               origem: "ia",
             });
+            await mirrorOutboundToPanel(panelMirrorContext, {
+              externalMessageId: sendResult.externalMessageId,
+              idempotencyKey,
+              text: contingenciaText,
+              origem: "valeria",
+            });
           }
         }
       }
@@ -510,6 +569,12 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
         idempotencyKey: reply.idempotencyKey,
         text: reply.text,
         origem: "ia",
+      });
+      await mirrorOutboundToPanel(panelMirrorContext, {
+        externalMessageId: replySendResult.externalMessageId,
+        idempotencyKey: reply.idempotencyKey,
+        text: reply.text,
+        origem: "valeria",
       });
     }
   }

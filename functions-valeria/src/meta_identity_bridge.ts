@@ -467,6 +467,92 @@ export async function loadNameState(atendimentoId: string): Promise<NameIdentifi
   return fieldsToNameState(snap.data() as Partial<AtendimentoNomeFields>);
 }
 
+// ── Projeção para o painel — rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04) ──
+
+export interface AtendimentoProjectionPatch {
+  modoAtendimento?: "valeria" | "humano";
+  status?: "aberto" | "resolvido";
+  requiresHuman?: boolean;
+  travaHumanaPermanente?: boolean;
+  responsavelUid?: string | null;
+  responsavelNome?: string | null;
+}
+
+/**
+ * ÚNICA escrita permitida de "estado" do painel a partir do canal Meta —
+ * uma allowlist estrita de campos (nunca um `set` genérico) que o painel
+ * já lê (`meta_human_control.ts::computeEffectiveControlMode` e o resto
+ * do ERP). NUNCA é a fonte de verdade (essa continua sendo
+ * `valeria_meta_homolog_conversas`, em `meta_conversation_adapter.ts`) —
+ * esta função só espelha, melhor esforço, o estado real para a projeção
+ * que o painel exibe. Nunca cria o documento (se a ponte de identidade
+ * ainda não resolveu este atendimento, não há nada a espelhar ainda —
+ * `resolveOrCreateIdentity` é sempre chamado antes, no caminho real).
+ */
+export async function syncAtendimentoProjection(atendimentoId: string, patch: AtendimentoProjectionPatch): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  const db = admin.firestore();
+  const ref = db.collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const snap = await ref.get();
+  if (!snap.exists) return; // nunca cria — só sincroniza um atendimento já resolvido pela ponte de identidade.
+  await ref.set({ ...patch, updatedAt: Date.now() }, { merge: true });
+}
+
+/**
+ * Ponto único, best-effort, chamado pelo webhook real a cada mensagem
+ * inbound elegível — garante (idempotente) que o `atendimentoId` real
+ * existe, aplica a mesma reabertura de `resolveOrCreateIdentity` sobre a
+ * PROJEÇÃO, espelha a mensagem para `atendimentos/{id}/mensagens` (mesmo
+ * formato que o canal Chatvolt já usa) e sincroniza o selo visual com o
+ * estado real recém-lido (informado pelo chamador, nunca relido aqui —
+ * evita uma segunda leitura da fonte de verdade). NUNCA lança — uma falha
+ * aqui é só uma falha de observabilidade do painel, nunca do atendimento
+ * real (mesma disciplina de `intakeInboundImage`/`attachVisualObservations`).
+ */
+export async function mirrorInboundToPanel(
+  context: TrustedExecutionContext,
+  msg: { externalMessageId: string; text: string | null; attachments: Array<Record<string, unknown>>; timestampMs: number },
+  realState: { modoAtendimento: "ia" | "humano"; resolvido: boolean }
+): Promise<void> {
+  try {
+    const resolution = await resolveOrCreateIdentity(context, { isInboundCustomerMessage: true });
+    if (!resolution.ok) return;
+    await recordInboundMessageOnRealAtendimento(resolution.record.atendimentoId, msg);
+    await syncAtendimentoProjection(resolution.record.atendimentoId, {
+      modoAtendimento: realState.modoAtendimento === "humano" ? "humano" : "valeria",
+      status: realState.resolvido ? "resolvido" : "aberto",
+      requiresHuman: realState.modoAtendimento === "humano",
+    });
+  } catch (e) {
+    console.error("[meta_identity_bridge] falha ao espelhar mensagem inbound para o painel (atendimento real segue intacto):", (e as Error).message);
+  }
+}
+
+/** Espelho simétrico para mensagens outbound (Valéria, backend ou humano) — mesma disciplina best-effort/nunca lança. Só persiste como "sent" quando o chamador já confirmou que a Meta aceitou (nunca aqui uma suposição otimista). */
+export async function mirrorOutboundToPanel(
+  context: TrustedExecutionContext,
+  msg: { externalMessageId: string; idempotencyKey: string; text: string; origem: "valeria" | "humano" | "backend" }
+): Promise<void> {
+  try {
+    const resolution = await resolveOrCreateIdentity(context, { isInboundCustomerMessage: false });
+    if (!resolution.ok) return;
+    const { messageDocId } = await recordOutboundMessageOnRealAtendimento(resolution.record.atendimentoId, context.organizationId, {
+      idempotencyKey: msg.idempotencyKey,
+      text: msg.text,
+      origem: msg.origem === "humano" ? "humano" : "valeria",
+      entregaReal: false,
+    });
+    await markOutboundMessageDeliveryStatus(resolution.record.atendimentoId, messageDocId, {
+      status: "sent",
+      providerMessageId: msg.externalMessageId,
+      organizationId: context.organizationId,
+      text: msg.text,
+    });
+  } catch (e) {
+    console.error("[meta_identity_bridge] falha ao espelhar mensagem outbound para o painel (mensagem real já enviada/persistida):", (e as Error).message);
+  }
+}
+
 // ── Histórico — preparado para a futura aba Atendimentos (não wired no webhook real nesta fase) ──
 
 export interface RealAtendimentoInboundMessage {

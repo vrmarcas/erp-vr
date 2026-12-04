@@ -59,6 +59,22 @@ export interface HomologConversaState {
   lastInboundAt: number | null;
   /** Presente só enquanto existe uma confirmação de handoff pendente/reservada deste turno — ver `PendingHandoffConfirmation`. */
   pendingHandoffConfirmation?: PendingHandoffConfirmation;
+  /**
+   * Rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04)
+   * — mesmo conceito de `travaHumanaPermanente` já usado pela ponte de
+   * identidade/painel (`meta_identity_bridge.ts`/`meta_human_control.ts`),
+   * agora também na FONTE DE VERDADE real do canal Meta. Default `false`
+   * (nunca travado sem uma decisão explícita de vendedor —
+   * `setTravaHumanaPermanenteHomolog`). Quando `true`, a reabertura
+   * automática em `persistInboundHomolog` NUNCA devolve `modoAtendimento`
+   * para "ia", mesmo com `resolvido:true` — só uma ação humana explícita
+   * (fora do escopo desta rodada) pode desligar a trava.
+   */
+  travaHumanaPermanente?: boolean;
+  resolvedBy?: { uid: string; nome: string } | null;
+  resolvedAt?: number | null;
+  assumedBy?: { uid: string; nome: string } | null;
+  assumedAt?: number | null;
 }
 
 /** Lê o estado atual da conversa de homologação (nunca a coleção real `atendimentos`). */
@@ -136,16 +152,28 @@ export async function persistInboundHomolog(msg: MetaInboundMessage): Promise<{ 
   const existing = snap.exists ? (snap.data() as HomologConversaState) : null;
   const reaberta = !!existing?.resolvido;
 
+  // Rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04)
+  // — mesmo princípio de `decidirReaberturaAtendimentoMeta`
+  // (meta_identity_bridge.ts), agora aplicado à FONTE DE VERDADE real:
+  // uma mensagem genuína do cliente só devolve `modoAtendimento` para
+  // "ia" quando o atendimento estava realmente `resolvido:true` E em modo
+  // humano E sem trava permanente — nunca ao reabrir um atendimento que
+  // nunca foi marcado como resolvido (nesse caso `modoAtendimento` só
+  // muda por uma ação humana/handoff explícita, nunca por este caminho).
+  const eraHumanoSemTrava = reaberta && existing?.modoAtendimento === "humano" && existing?.travaHumanaPermanente !== true;
+  const modoAtendimentoFinal: ModoAtendimentoHomolog = eraHumanoSemTrava ? "ia" : (existing?.modoAtendimento ?? "ia");
+
   await ref.set(
     {
       conversaId,
       phoneNumberId: msg.phoneNumberId,
       from: msg.from,
-      modoAtendimento: existing?.modoAtendimento ?? "ia",
+      modoAtendimento: modoAtendimentoFinal,
       resolvido: false, // nova mensagem de cliente sempre reabre, se estava resolvida
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastInboundAt: now,
+      ...(eraHumanoSemTrava ? { assumedBy: null, assumedAt: null } : {}),
     } as HomologConversaState,
     { merge: true }
   );
@@ -250,6 +278,83 @@ function redactRaw(raw: unknown): unknown {
 export async function setModoAtendimentoHomolog(phoneNumberId: string, from: string, modo: ModoAtendimentoHomolog): Promise<void> {
   const conversaId = conversaDocId(phoneNumberId, from);
   await admin.firestore().collection(HOMOLOG_CONVERSAS_COL).doc(conversaId).set({ modoAtendimento: modo, updatedAt: Date.now() }, { merge: true });
+}
+
+export interface HomologVendedor {
+  uid: string;
+  nome: string;
+}
+
+export type AssumirHomologResult = { ok: true } | { ok: false; reason: "JA_HUMANO" };
+
+/**
+ * Rodada "integração do WhatsApp Meta com o painel do ERP" (2026-12-04) —
+ * botão "Assumir" do painel, operando sobre a FONTE DE VERDADE real
+ * (nunca só a projeção em `atendimentos`). Transacional: se outra
+ * intervenção humana (handoff, echo do vendedor, ou outra chamada de
+ * "Assumir") já venceu a corrida, devolve `JA_HUMANO` em vez de
+ * sobrescrever silenciosamente — mesma disciplina de corrida já usada por
+ * `setModoAtendimentoHumanoComHandoffPendente`.
+ */
+export async function assumirAtendimentoHomolog(phoneNumberId: string, from: string, vendedor: HomologVendedor): Promise<AssumirHomologResult> {
+  const db = admin.firestore();
+  const conversaId = conversaDocId(phoneNumberId, from);
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const existing = snap.exists ? (snap.data() as HomologConversaState) : null;
+    if (existing?.modoAtendimento === "humano") {
+      return { ok: false, reason: "JA_HUMANO" } as const;
+    }
+    const now = Date.now();
+    tx.set(
+      ref,
+      {
+        conversaId,
+        phoneNumberId,
+        from,
+        modoAtendimento: "humano" as ModoAtendimentoHomolog,
+        resolvido: false,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        assumedBy: vendedor,
+        assumedAt: now,
+      } as HomologConversaState,
+      { merge: true }
+    );
+    return { ok: true } as const;
+  });
+}
+
+export type ResolverHomologResult = { ok: true } | { ok: false; reason: "NOT_FOUND" };
+
+/**
+ * Botão "✓ Resolver" — marca `resolvido:true` SEM NUNCA tocar
+ * `modoAtendimento` (requisito explícito: "não liberar imediatamente a
+ * IA"). A IA só volta a responder quando uma mensagem genuína do cliente
+ * passar pela reabertura de `persistInboundHomolog` (acima) — nunca por
+ * efeito direto desta função. Idempotente: resolver um atendimento já
+ * resolvido é um no-op seguro (nunca sobrescreve `resolvedBy`/`resolvedAt`
+ * de uma resolução anterior com uma chamada duplicada/tardia).
+ */
+export async function resolverHomologConversa(phoneNumberId: string, from: string, vendedor: HomologVendedor): Promise<ResolverHomologResult> {
+  const db = admin.firestore();
+  const conversaId = conversaDocId(phoneNumberId, from);
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { ok: false, reason: "NOT_FOUND" } as const;
+    const existing = snap.data() as HomologConversaState;
+    if (existing.resolvido === true) return { ok: true } as const; // já resolvido — nunca sobrescreve o registro anterior.
+    tx.set(ref, { resolvido: true, resolvedBy: vendedor, resolvedAt: Date.now(), updatedAt: Date.now() }, { merge: true });
+    return { ok: true } as const;
+  });
+}
+
+/** Trava permanente — nunca ligada automaticamente (só ação humana explícita, fora desta rodada de teste). Quando `true`, a reabertura automática de `persistInboundHomolog` nunca devolve `modoAtendimento` para "ia". */
+export async function setTravaHumanaPermanenteHomolog(phoneNumberId: string, from: string, value: boolean): Promise<void> {
+  const conversaId = conversaDocId(phoneNumberId, from);
+  await admin.firestore().collection(HOMOLOG_CONVERSAS_COL).doc(conversaId).set({ travaHumanaPermanente: value, updatedAt: Date.now() }, { merge: true });
 }
 
 /**
