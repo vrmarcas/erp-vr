@@ -57,6 +57,11 @@ const ENTRY_MODULES = [
   // callables independentes, chamados pelo ERP, nunca pelo webhook).
   // Precisam ser uma entrada própria, senão o fecho nunca os inclui.
   'meta_image_review_access.ts',
+  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04)
+  // — callables Assumir/Resolver/Enviar do vendedor para o canal Meta,
+  // pelo mesmo motivo: independentes, chamados pelo ERP, nunca alcançados
+  // pelo fecho a partir de meta_webhook.ts.
+  'meta_vendedor_callables.ts',
   // Fase 3.1A — isolamento homologação/produção
   'environment_guard.ts',
   'commercial_effects_gateway.ts',
@@ -143,9 +148,11 @@ const INDEX_TS = `/**
  * NÃO EDITAR À MÃO — editar os módulos de origem em functions-valeria/src/
  * e rodar o script de novo.
  *
- * Exporta SOMENTE valeriaMetaWebhook + os dois callables de revisão
- * humana autenticada da foto (rodada "finalizar storage e revisão
- * humana em homologação", 2026-10-28) — nenhuma outra função, nenhuma
+ * Exporta SOMENTE valeriaMetaWebhook + os callables de revisão humana
+ * autenticada da foto (rodada "finalizar storage e revisão humana em
+ * homologação", 2026-10-28) + os callables Assumir/Resolver/Enviar do
+ * vendedor para o canal Meta (rodada "concluir a integração do painel
+ * Meta com o ERP", 2026-12-04) — nenhuma outra função, nenhuma
  * dependência de secret do Chatvolt (VALERIA_BEARER_SECRET/CHATVOLT_API_KEY).
  * meta_brain_tools.ts e os módulos comerciais são incluídos só como
  * BIBLIOTECA (usados internamente por um futuro cérebro, Fase 3.2+) —
@@ -153,6 +160,7 @@ const INDEX_TS = `/**
  */
 export { valeriaMetaWebhook } from "./meta_webhook";
 export { vendedorListarFotosAtendimento, vendedorVisualizarFotoAtendimento } from "./meta_image_review_access";
+export { vendedorAssumirAtendimentoMeta, vendedorResolverAtendimentoMeta, vendedorEnviarMensagemHumanaMeta } from "./meta_vendedor_callables";
 `;
 
 function main() {
