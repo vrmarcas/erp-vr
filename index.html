@@ -32233,6 +32233,17 @@ var _VALERIA_FOTOS_APP_NAME = 'valeriaFotosHomolog';
 // endpoint, nunca pede um segundo login para a mesma sessão/projeto).
 function _valeriaFotosApp() {
   if (typeof _HOMOLOG_HOSTING_MODE !== 'undefined' && _HOMOLOG_HOSTING_MODE) return firebase.app();
+  // RODADA "validar o painel real no navegador, com Firebase Emulator"
+  // (2026-12-04) — em _HOMOLOG_MODE (Emulator Suite local), não existe um
+  // segundo projeto real: tudo (painel + Functions metahomolog) roda no
+  // MESMO projeto demo- local, já conectado aos emuladores nas linhas
+  // acima (_HOMOLOG_EMULATORS_CONNECTED). Reusar o app principal evita
+  // pedir um segundo login contra um projeto real que não existe aqui —
+  // mesmo princípio e mesma condição (_HOMOLOG_MODE, nunca alcançável fora
+  // de localhost+?emulator=1) já usada no branch _HOMOLOG_HOSTING_MODE
+  // acima. Nunca usado fora do Emulator: fail-closed por construção, pois
+  // _HOMOLOG_MODE só é true com o guard de _homologComputeMode.
+  if (typeof _HOMOLOG_MODE !== 'undefined' && _HOMOLOG_MODE) return firebase.app();
   var existing = firebase.apps.find(function (a) { return a.name === _VALERIA_FOTOS_APP_NAME; });
   return existing || firebase.initializeApp(_VALERIA_FOTOS_HOMOLOG_CONFIG, _VALERIA_FOTOS_APP_NAME);
 }
