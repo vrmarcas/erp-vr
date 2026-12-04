@@ -135,7 +135,7 @@ const ENUMERACAO_DE_OPCOES = /\([^)]*,[^)]*\)|\b(temos|opções|opcoes|modelos)\
  */
 const DECORACAO_INVENTADA_PATTERN = /gravação a laser|gravacao a laser|impress[ãa]o\s*\(?\s*uv|serigrafia|vinil adesivo/i;
 
-const HANDOFF_ACTIONS = new Set(["REQUEST_QUOTE_REVIEW", "READY_FOR_QUOTE_REVIEW", "REQUEST_PRODUCT_MAPPING_REVIEW", "ESCALATE_UNSUPPORTED"]);
+const HANDOFF_ACTIONS = new Set(["REQUEST_QUOTE_REVIEW", "READY_FOR_QUOTE_REVIEW", "REQUEST_PRODUCT_MAPPING_REVIEW", "ESCALATE_UNSUPPORTED", "ESCALATE_MATERIAL_NOT_FOUND"]);
 const HANDOFF_PHRASES = /\b(equipe|atendente|pessoa|humano|time comercial) (vai|vai te|vai conferir|assume|entra em contato)|encaminhar (para|pra) (nossa )?(equipe|atendente|time comercial)/i;
 
 function countSentences(text: string): number {

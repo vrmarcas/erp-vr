@@ -123,7 +123,21 @@ export type NextAction =
    * rascunho Vitre — o LLM só avisa o cliente que a equipe vai confirmar
    * os detalhes desse modelo específico.
    */
-  | "REQUEST_PRODUCT_MAPPING_REVIEW";
+  | "REQUEST_PRODUCT_MAPPING_REVIEW"
+  /**
+   * Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+   * ACHADO REAL (4º teste real do Piloto 4): o cliente JÁ nomeou um
+   * material explícito (`attemptedMaterialText` preenchido) que não
+   * resolveu para nenhum material real do catálogo autorizado — backend
+   * JÁ acionou o handoff humano (`MATERIAL_NOT_FOUND`) e JÁ bloqueou a
+   * IA (`modoAtendimento:"humano"`) nesta mesma chamada. Distinto de
+   * `ASK_MATERIAL` (que ainda oferece nomes reais do catálogo para o
+   * cliente escolher): aqui o backend decidiu NÃO oferecer nenhuma
+   * alternativa — nunca um material sintético/de teste, nunca uma
+   * substituição automática. A Valéria só reconhece o pedido e avisa
+   * que a equipe vai confirmar disponibilidade/condições.
+   */
+  | "ESCALATE_MATERIAL_NOT_FOUND";
 
 export interface QuestionContext {
   groupName?: string | null;
@@ -271,13 +285,35 @@ export function mapTechnicalFieldToNextAction(
       // backend não conseguiu resolver — o LLM não tinha como saber que
       // precisava tratar aquele texto como NÃO aceito (ver
       // NextActionContext.attemptedMaterialText acima).
-      return {
-        nextAction: "ASK_MATERIAL",
-        questionContext: {
-          attemptedMaterialText: materialContext?.attemptedMaterialText ?? null,
-          availableMaterialNames: materialContext?.availableMaterialNames ?? null,
-        },
-      };
+      //
+      // Rodada "fechar o fluxo de material não cadastrado" (2026-12-04)
+      // — ACHADO REAL (4º teste real): quando o cliente JÁ nomeou um
+      // material explícito que falhou a resolver, MAS existem materiais
+      // REAIS/comerciais (nunca sintéticos/de teste — já filtrados em
+      // `materiaisParaResolucao`) para oferecer, o comportamento
+      // existente (ASK_MATERIAL + lista de materiais reais) continua
+      // válido e já testado (Etapa 9B) — é uma pergunta legítima, nunca
+      // uma substituição automática, e nunca mais pode expor um
+      // material de teste (já resolvido na origem da lista, nunca
+      // aqui). Diferente é o caso em que NENHUM material real existe
+      // para oferecer (`availableMaterialNames` vazio/nulo depois do
+      // filtro) — aí o backend não tem NADA honesto para sugerir, e
+      // "perguntar de qualquer jeito" só convidaria a Valéria a inventar
+      // uma alternativa. Só nesse caso o chamador (meta_brain_tools.ts)
+      // aciona o handoff humano e bloqueia a IA — aqui só reflete essa
+      // decisão, nunca oferecendo nenhum nome como alternativa.
+      return materialContext?.attemptedMaterialText && !materialContext?.availableMaterialNames?.length
+        ? {
+            nextAction: "ESCALATE_MATERIAL_NOT_FOUND",
+            questionContext: { attemptedMaterialText: materialContext.attemptedMaterialText },
+          }
+        : {
+            nextAction: "ASK_MATERIAL",
+            questionContext: {
+              attemptedMaterialText: materialContext?.attemptedMaterialText ?? null,
+              availableMaterialNames: materialContext?.availableMaterialNames ?? null,
+            },
+          };
     case "temTampa":
       return { nextAction: "ASK_LID", questionContext: {} };
     case "tampaModelo":
@@ -449,6 +485,16 @@ export interface QualificationPersistence {
    * ver comentário em `NextAction.CUSTOM_QUOTE_SPEC_CHANGED_AFTER_REVIEW`).
    */
   customQuoteSpecChangedAfterReview: boolean;
+  /**
+   * Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+   * true quando esta chamada detectou um material explicitamente
+   * pedido pelo cliente que não resolveu para nenhum material real do
+   * catálogo autorizado, e por isso acionou o handoff humano (motivo
+   * MATERIAL_NOT_FOUND) e bloqueou a IA (`modoAtendimento:"humano"`).
+   * Nunca cria rascunho/orçamento — preço/material seguem indefinidos
+   * até revisão humana.
+   */
+  materialNotFoundHandoffRequested: boolean;
 }
 
 export interface QualificationEngineOutput {

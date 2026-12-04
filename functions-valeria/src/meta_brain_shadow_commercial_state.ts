@@ -53,7 +53,7 @@ export async function saveCatalogDraftShadow(draft: CatalogDraft): Promise<void>
 
 export async function markCatalogDraftPromotedShadow(
   conversationId: string,
-  tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff",
+  tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff" | "material_not_found_handoff",
   id: string
 ): Promise<void> {
   const current = await loadCatalogDraftShadow(conversationId);

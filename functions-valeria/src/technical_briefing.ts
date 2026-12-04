@@ -498,8 +498,28 @@ export function toQuoteCoreInput(b: TechnicalBriefing): {
   };
 }
 
+/**
+ * Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+ * ACHADO REAL (4º teste real do Piloto 4): um material de uso
+ * INTERNO/engenharia, nomeado em homologação como "MDF 3mm (sintético,
+ * teste de homologação)", foi oferecido pela Valéria como alternativa
+ * comercial real quando o cliente pediu "ACM branco" (material
+ * inexistente no catálogo). Detecta por flag explícita (`isTeste:true`,
+ * quando o cadastro já a tiver) OU, na ausência dela (caso real desta
+ * rodada), pelo próprio nome — nunca aproxima, só reconhece marcadores
+ * textuais inequívocos de uso interno.
+ */
+export function isMaterialDeTeste(m: Pick<MaterialConfig, "nome" | "isTeste">): boolean {
+  if (m.isTeste === true) return true;
+  const nome = (m.nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return /sintetic|teste de homologa/i.test(nome);
+}
+
 export function materiaisParaResolucao(materiais: MaterialConfig[]): Array<{ matKey: string; nome: string }> {
-  return materiais.map((m, i) => ({ matKey: `cfg_${i}`, nome: m.nome || `Material ${i + 1}` }));
+  return materiais
+    .map((m, i) => ({ matKey: `cfg_${i}`, nome: m.nome || `Material ${i + 1}`, m }))
+    .filter(({ m }) => !isMaterialDeTeste(m))
+    .map(({ matKey, nome }) => ({ matKey, nome }));
 }
 
 /**

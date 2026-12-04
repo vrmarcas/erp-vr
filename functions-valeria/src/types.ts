@@ -304,6 +304,17 @@ export interface MaterialConfig {
   /** Preço por m² já calculado (R$/m²) — fonte preferencial quando presente. */
   rsm2?: number;
   nome?: string;
+  /**
+   * Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+   * marca explicitamente um material de uso INTERNO/engenharia (fixture
+   * de teste, catálogo sintético de homologação) que nunca pode ser
+   * apresentado ao cliente como opção comercial real, mesmo em
+   * homologação. Opcional/ausente = material comercial normal (nenhuma
+   * mudança de comportamento para configs existentes sem este campo —
+   * ver `isMaterialDeTeste` em technical_briefing.ts, que também detecta
+   * pelo nome quando este campo não está presente).
+   */
+  isTeste?: boolean;
   [key: string]: unknown;
 }
 

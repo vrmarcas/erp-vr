@@ -186,7 +186,7 @@ dEtapa9b("Etapa 9B — questionContext de ASK_MATERIAL nunca mais vazio quando u
     expect(briefing.materialId).toBeNull();
   });
 
-  test("5. Config de materiais totalmente VAZIA (reproduz exatamente o ambiente erp-vrmarcas-cia-interna) — ASK_MATERIAL expõe attemptedMaterialText, availableMaterialNames vem null (nunca uma lista vazia tratada como 'lista real')", async () => {
+  test("5. Config de materiais totalmente VAZIA (reproduz exatamente o ambiente erp-vrmarcas-cia-interna) — nenhum material real para oferecer, backend escala para revisão humana em vez de perguntar sem ter nada honesto para sugerir (rodada 'fechar o fluxo de material não cadastrado', 2026-12-04 — antes desta rodada, era ASK_MATERIAL com availableMaterialNames:null)", async () => {
     const { fsWrite } = require("../kv_store");
     await fsWrite("erp_config", { financeiro: { overhead: 41.16, vrml: 20, impostos: 0 }, materiais: [] });
     const { executeTool } = require("../meta_brain_tools");
@@ -204,9 +204,13 @@ dEtapa9b("Etapa 9B — questionContext de ASK_MATERIAL nunca mais vazio quando u
       },
       context
     );
-    expect(result.data.nextAction).toBe("ASK_MATERIAL");
+    expect(result.data.nextAction).toBe("ESCALATE_MATERIAL_NOT_FOUND");
     expect(result.data.questionContext.attemptedMaterialText).toBe("MDF");
-    expect(result.data.questionContext.availableMaterialNames).toBeNull();
+
+    const { loadCatalogDraft } = require("../catalog_draft");
+    const draft = await loadCatalogDraft(context.conversationId);
+    expect(draft?.promovido).toBe(true);
+    expect(draft?.promovidoParaTipo).toBe("material_not_found_handoff");
   });
 
   test("6. Terceira mensagem (finalidade) após material resolvido — histórico/briefing preservado entre chamadas, nunca re-perguntado o que já foi confirmado", async () => {

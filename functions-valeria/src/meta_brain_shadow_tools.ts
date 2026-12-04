@@ -78,6 +78,10 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   projectTechnicalBriefingToPainel: async () => {},
   reconcileTechnicalBriefingProjection: async () => ({ ok: true as const }),
   markTechnicalBriefingPainelSyncFailure: async () => {},
+  // Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+  // mesma disciplina do resto deste objeto: modo sombra nunca bloqueia
+  // IA de verdade (nenhuma conversa real é afetada por uma simulação).
+  setModoAtendimentoHomolog: async () => {},
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */

@@ -77,7 +77,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
-import { SESSION_INACTIVITY_MS } from "./meta_conversation_adapter";
+import { SESSION_INACTIVITY_MS, setModoAtendimentoHomolog } from "./meta_conversation_adapter";
 import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, ATENDIMENTOS_COL, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 // Ponte Central↔ERP (2026-10-28) — REAL_ATUALIZAR_QUALIFICACAO_DEPS (deps
@@ -566,7 +566,7 @@ const CATEGORIA_PARA_RECEITA: Record<string, string> = { caixas: "Caixa" };
 export interface AtualizarQualificacaoDeps {
   loadCatalogDraft: (conversationId: string) => Promise<CatalogDraft | null>;
   saveCatalogDraft: (draft: CatalogDraft) => Promise<void>;
-  markCatalogDraftPromoted: (conversationId: string, tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff", id: string) => Promise<void>;
+  markCatalogDraftPromoted: (conversationId: string, tipo: "vitre_rascunho" | "technical_briefing" | "product_mapping_review" | "unsupported_handoff" | "custom_quote_draft" | "custom_trofeu_handoff" | "material_not_found_handoff", id: string) => Promise<void>;
   loadTechnicalBriefing: (conversationId: string) => Promise<TechnicalBriefing>;
   saveTechnicalBriefing: (conversationId: string, b: TechnicalBriefing) => Promise<void>;
   executeReadyCatalogDraftSideEffects: (input: CommercialSideEffectInput) => Promise<CommercialSideEffectResult>;
@@ -611,6 +611,16 @@ export interface AtualizarQualificacaoDeps {
   /** FASE 3.7C — registra, no próprio painel, que a sincronização falhou (mesmo depois da reconciliação) — nunca lança, nunca retry em loop. */
   markTechnicalBriefingPainelSyncFailure: (atendimentoId: string, erro: string) => Promise<void>;
   /**
+   * Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+   * mesmo mecanismo JÁ usado por `persistHumanEchoHomolog` para bloquear
+   * a IA (checado em `meta_brain_llm.ts::handleInboundEventWithTrace`,
+   * `evt.conversationState.modoAtendimento === "humano"`), nunca um
+   * segundo mecanismo de bloqueio. Chamado junto com `requestQuoteReview`
+   * quando um material explicitamente pedido não resolve a nenhum
+   * material real do catálogo.
+   */
+  setModoAtendimentoHomolog: (phoneNumberId: string, from: string, modo: "ia" | "humano") => Promise<void>;
+  /**
    * FASE 3.7D — opcional de propósito (ver `TrustedExecutionContext.briefingEventSeq`):
    * só é chamado quando o chamador forneceu uma sequência de recebimento
    * real. Ausente (`undefined`) preserva o merge simples de sempre —
@@ -634,6 +644,7 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   reconcileTechnicalBriefingProjection,
   markTechnicalBriefingPainelSyncFailure,
   applyTechnicalBriefingPatchOrdered,
+  setModoAtendimentoHomolog,
 };
 
 /**
@@ -805,6 +816,7 @@ export async function executeAtualizarQualificacao(
     customQuoteDraftCreated: false,
     customQuoteHandoffRequested: false,
     customQuoteSpecChangedAfterReview: false,
+    materialNotFoundHandoffRequested: false,
   };
 
   // ACHADO REAL (rodada "último teste integrado", 2026-10-28) — teste de
@@ -1337,6 +1349,61 @@ export async function executeAtualizarQualificacao(
     // preço) continua bloqueando exatamente como antes — escopo
     // deliberadamente restrito ao que esta fase pediu.
     customBriefingReady = gaps.missingQualificationFields.every((campo) => campo === "finalidadeUso");
+
+    // Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+    // ACHADO REAL (4º teste real do Piloto 4): cliente pediu "ACM
+    // branco" (material inexistente no catálogo), `resolveMaterialId`
+    // corretamente devolveu null (fail-closed, nunca aproxima), mas o
+    // turno seguia para `ASK_MATERIAL` sem nenhuma ação real — a Valéria
+    // então sugeriu, por conta própria, um material de uso INTERNO
+    // ("MDF 3mm (sintético, teste de homologação)") como se fosse
+    // alternativa comercial. Corrigido: quando o cliente JÁ nomeou um
+    // material que não resolveu (`materialResolutionAttemptedText`
+    // preenchido — nunca quando o campo simplesmente ainda não foi
+    // perguntado), aciona o MESMO mecanismo de handoff humano já usado
+    // para UNSUPPORTED_PRODUCT/PRODUCT_MAPPING_REQUIRED acima (nunca um
+    // mecanismo paralelo) e bloqueia a IA
+    // (`setModoAtendimentoHomolog(...,"humano")`, mesmo campo que
+    // `persistHumanEchoHomolog` já usa) — preserva TODO o briefing já
+    // coletado, nunca inventa preço/orçamento, nunca substitui o
+    // material automaticamente. Idempotente via `draftAtualizado.
+    // promovido` (mesmo padrão dos outros 3 handoffs deste arquivo):
+    // uma repetição do mesmo turno (replay/retry) nunca aciona um
+    // segundo handoff nem um segundo bloqueio.
+    const materialNaoEncontradoJaTratado = draftAtualizado.promovido === true && draftAtualizado.promovidoParaTipo === "material_not_found_handoff";
+    // Mesma condição de `mapTechnicalFieldToNextAction` (qualification_engine.ts)
+    // — só aciona o handoff quando NÃO existe nenhum material real
+    // (nunca sintético/de teste) para oferecer como alternativa. Quando
+    // existe alternativa real, a pergunta ASK_MATERIAL já testada
+    // (Etapa 9B) continua — nunca os dois ao mesmo tempo.
+    if (technicalNextField === "materialId" && materialResolutionAttemptedText != null && !availableMaterialNamesForQuestion?.length && !materialNaoEncontradoJaTratado) {
+      const identity = await deps.resolveHandoffIdentity(context);
+      if (identity.ok) {
+        const result = await deps.requestQuoteReview({
+          conversationId: identity.atendimentoId,
+          organizationId: identity.organizationId,
+          motivo: "MATERIAL_NOT_FOUND",
+          requestId: `meta_brain_material_not_found_${identity.atendimentoId}`,
+        });
+        persistence.materialNotFoundHandoffRequested = result.ok || result.jaSolicitado;
+        try {
+          await deps.setModoAtendimentoHomolog(context.phoneNumberId, context.from, "humano");
+        } catch (e) {
+          // Nunca derruba o turno — a GARANTIA real contra efeito
+          // comercial incorreto já está em `requestQuoteReview` acima
+          // (handoff registrado de qualquer forma) e no gate de
+          // `customBriefingReady` (nunca cria orçamento sem materialId
+          // resolvido); o bloqueio da IA é best-effort, igual ao resto
+          // das projeções deste arquivo.
+          console.error(`[meta_brain_tools] falha ao bloquear IA após handoff MATERIAL_NOT_FOUND (conversationId=${context.conversationId}):`, (e as Error).message);
+        }
+      } else {
+        console.warn(`[meta_brain_tools] handoff MATERIAL_NOT_FOUND bloqueado — identidade não resolvida (${identity.reason}).`);
+      }
+      await deps.markCatalogDraftPromoted(context.conversationId, "material_not_found_handoff", materialResolutionAttemptedText);
+    } else if (materialNaoEncontradoJaTratado) {
+      persistence.materialNotFoundHandoffRequested = true;
+    }
 
     // true só quando ESTA chamada (não uma anterior) alterou um campo que
     // participa do preço — nunca true na própria chamada que completa o

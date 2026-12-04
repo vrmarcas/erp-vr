@@ -79,6 +79,11 @@ export const REAL_TEST_HARNESS_ATUALIZAR_QUALIFICACAO_DEPS = {
   projectTechnicalBriefingToPainel: async () => {},
   reconcileTechnicalBriefingProjection: async () => ({ ok: true as const }),
   markTechnicalBriefingPainelSyncFailure: async () => {},
+  // Rodada "fechar o fluxo de material não cadastrado" (2026-12-04) —
+  // mesma disciplina do resto deste harness: nunca toca o estado real
+  // de uma conversa (`valeria_meta_homolog_conversas`), só o Firestore
+  // Emulator/dados isolados de teste.
+  setModoAtendimentoHomolog: async () => {},
 };
 
 const REAL_TEST_HARNESS_TOOL_HANDLERS: Record<string, (validatedInput: unknown, context: TrustedExecutionContext) => Promise<unknown>> = {
