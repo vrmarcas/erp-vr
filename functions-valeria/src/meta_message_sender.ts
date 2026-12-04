@@ -23,10 +23,30 @@
  */
 import { reserveOutboundSend, markOutboundSent, markOutboundFailed } from "./meta_idempotency";
 import { META_GRAPH_BASE } from "./meta_media_client";
+import { isStrictEmulatorEnvironment } from "./environment_guard";
 import type { MetaOutboundRequest, MetaSendResult } from "./meta_types";
 
 const MAX_NETWORK_RETRIES = 2;
 const RETRY_BACKOFF_MS = [500, 1500];
+
+/**
+ * Rodada "validar o painel real no navegador, com Firebase Emulator"
+ * (2026-12-04) — sem isto, `vendedorEnviarMensagemHumanaMeta` faria uma
+ * chamada HTTP REAL a `graph.facebook.com` mesmo sob o Functions Emulator
+ * (o Emulator Suite não intercepta chamadas de rede de saída). Redireciona
+ * para um mock HTTP local SOMENTE quando as DUAS condições seguintes são
+ * verdadeiras: (a) `isStrictEmulatorEnvironment()` — projectId demo-*
+ * rodando sob o Firestore Emulator, nunca `erp-vrmarcas-homolog` real; (b)
+ * `META_GRAPH_BASE_EMULATOR_OVERRIDE` foi explicitamente setado no
+ * ambiente do processo (nunca um valor padrão nem uma string vazia).
+ * Qualquer uma das duas ausente → usa sempre `META_GRAPH_BASE` real, fail-
+ * closed. Nunca lido fora deste arquivo.
+ */
+function resolveMetaGraphBase(): string {
+  const override = process.env.META_GRAPH_BASE_EMULATOR_OVERRIDE;
+  if (override && isStrictEmulatorEnvironment()) return override;
+  return META_GRAPH_BASE;
+}
 
 function buildGraphBody(req: MetaOutboundRequest): Record<string, unknown> {
   const base: Record<string, unknown> = {
@@ -70,7 +90,7 @@ async function attemptGraphSend(req: MetaOutboundRequest, accessToken: string, t
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(req.phoneNumberId)}/messages`, {
+    const res = await fetch(`${resolveMetaGraphBase()}/${encodeURIComponent(req.phoneNumberId)}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify(buildGraphBody(req)),

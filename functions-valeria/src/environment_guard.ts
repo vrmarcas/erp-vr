@@ -173,6 +173,19 @@ export function assertStrictEmulatorEnvironment(operation: string): void {
 }
 
 /**
+ * Variante não-lançadora de `assertStrictEmulatorEnvironment` — rodada
+ * "validar o painel real no navegador, com Firebase Emulator"
+ * (2026-12-04). Único uso autorizado: decidir, em `meta_message_sender.ts`,
+ * se uma chamada de teste pode ser redirecionada para um mock HTTP local
+ * em vez da Graph API real — nunca aceita `erp-vrmarcas-homolog` real
+ * (projeto GCP de verdade), só `demo-*` rodando sob o Firestore Emulator.
+ */
+export function isStrictEmulatorEnvironment(): boolean {
+  const projectId = resolveConsistentProjectId();
+  return !!projectId && isDemoEmulatorProject(projectId);
+}
+
+/**
  * Fase 3.7M, seção 4 — autorização ESPECÍFICA E RESTRITA para o futuro
  * projeto Firebase de homologação interna, dedicado só à Central de
  * Inteligência (`erp-vrmarcas-cia-interna`, ainda não criado). NUNCA uma
