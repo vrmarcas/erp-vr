@@ -46,6 +46,7 @@ import { getRecentHomologMessages, trimToActiveSession, type HomologMensagem } f
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
 import { buildTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveAtendimentoIdForHandoff, confirmNameAskedIfSuggested } from "./meta_identity_bridge";
+import { requestQuoteReview } from "./human_handoff";
 import type { ValeriaBrain, InboundConversationEvent, OutboundReplyRequest } from "./meta_brain_interface";
 import { paraE164BR } from "./telefone";
 import * as crypto from "crypto";
@@ -102,6 +103,8 @@ export interface BrainTurnLlmCallTrace {
 }
 
 export interface BrainTurnTrace {
+  /** FRENTE 1 (rodada "fechamento de confiabilidade", 2026-12-04) — mesmo id de `executionContext.executionId`/`OutboundReplyRequest.executionId`, SEMPRE presente quando o turno chegou a montar o contexto de execução (todo caminho exceto HUMAN_MODE/LOCK_NOT_ACQUIRED, que nunca chegam lá) — nunca depende de ter produzido uma resposta final. */
+  turnId: string | null;
   promptVersion: string;
   providerName: string;
   model: string;
@@ -229,6 +232,13 @@ export type BrainStopReason =
  * prompt sugere ("Como posso te chamar?") + variações próximas comuns
  * em português.
  */
+/** FRENTE 2 — nunca tenta uma chamada com menos que isto, mesmo com o orçamento de parede quase esgotado. */
+const MIN_CALL_TIMEOUT_MS = 8_000;
+/** FRENTE 2 — teto absoluto, independente de qualquer `maxWallClockMs` customizado — nunca uma única chamada espera mais que isto. */
+const MAX_CALL_TIMEOUT_MS = 45_000;
+/** FRENTE 2 — reservado para o envio real (Graph API) depois que esta chamada terminar, nunca consumido pela própria chamada ao provedor. */
+const CALL_TIMEOUT_SAFETY_MARGIN_MS = 2_000;
+
 const ASK_NAME_PHRASE_PATTERN = /como.{0,15}(posso|eu posso|devo).{0,10}cham|qual.{0,15}(é\s+)?(o\s+)?(seu|teu)\s+nome|como\s+(você|tu|voce)\s+(se\s+)?chama/i;
 
 function conversationKeyOf(phoneNumberId: string, from: string): string {
@@ -465,6 +475,23 @@ export class ValeriaLlmBrain implements ValeriaBrain {
         // mais `maxResponseChars` (caracteres) — ver comentário completo
         // em `BrainLimits.maxOutputTokens`.
         maxOutputTokens: Math.max(256, this.limits.maxOutputTokens),
+        // FRENTE 2 (rodada "fechamento de confiabilidade", 2026-12-04) —
+        // achado comprovado do 3º teste real: o provedor OpenAI abortava
+        // esta chamada aos 30.000ms fixos (padrão antigo do construtor de
+        // `OpenAiToolCallingClient`) mesmo quando o TURNO ainda tinha
+        // orçamento de parede sobrando — matando uma chamada que só
+        // precisava de alguns segundos extra para terminar (multimodal +
+        // raciocínio do gpt-5-mini). Nunca um teto maior que o restante
+        // real deste turno: `remainingWallClockMs` é sempre
+        // `maxWallClockMs - tempo já decorrido`, com uma margem de
+        // segurança (`CALL_TIMEOUT_SAFETY_MARGIN_MS`) reservada para o
+        // envio real da resposta pela Graph API depois que esta chamada
+        // terminar. Nunca menor que `MIN_CALL_TIMEOUT_MS` (evita um teto
+        // tão curto que a chamada nunca teria chance real de completar) —
+        // se o orçamento já está abaixo disso, a chamada tenta mesmo
+        // assim com o mínimo, e o loop/guard de tokens/custo continuam
+        // sendo a proteção real contra um turno sem fim.
+        timeoutMs: this.computeCallTimeoutMs(startedAt),
       };
 
       const result = await this.client.chat(request);
@@ -590,6 +617,7 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     }
 
     const baseTrace = (): Omit<BrainTurnTrace, "stopReason" | "finalText" | "lockStillOwnedAtEnd"> => ({
+      turnId: executionContext.executionId ?? null,
       promptVersion: PROMPT_VERSION,
       providerName: this.client.providerName,
       model: this.model,
@@ -611,6 +639,19 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     // linha, que antes recalculava "FINAL_TEXT" mesmo sem texto).
     if (stopReason !== "FINAL_TEXT" || !finalText) {
       this.logStop(evt, stopReason);
+      // FRENTE 2 (rodada "fechamento de confiabilidade", 2026-12-04) —
+      // seção "encaminhar para revisão humana quando apropriado": escopo
+      // DELIBERADAMENTE restrito a `PROVIDER_ERROR` (falha real do
+      // provedor — rede/timeout/auth, nunca os encerramentos normais de
+      // operação: MAX_ITERATIONS/MAX_WALL_CLOCK/MAX_TOKENS/
+      // TRUNCATED_RESPONSE/EMPTY_RESPONSE/COST_GUARD_BLOCKED/LOCK_NOT_
+      // ACQUIRED/HUMAN_MODE, que já têm tratamento próprio ou são churn
+      // esperado). Nunca cria rascunho nem preço — só sinaliza para um
+      // humano olhar, melhor esforço (nunca lança, nunca impede a
+      // mensagem de contingência que `meta_webhook.ts` envia no lugar).
+      if (stopReason === "PROVIDER_ERROR") {
+        await this.flagProviderFailureForHumanReview(executionContext, llmCallTraces);
+      }
       return { reply: null, trace: { ...baseTrace(), stopReason, finalText: null, lockStillOwnedAtEnd: true } };
     }
 
@@ -713,8 +754,48 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     return { reply, trace: { ...baseTrace(), stopReason: "FINAL_TEXT", finalText: text, lockStillOwnedAtEnd: true } };
   }
 
+  /**
+   * FRENTE 2 — ver comentário completo no ponto de uso (`runTurn`). Nunca
+   * excede `MAX_CALL_TIMEOUT_MS` (teto absoluto de segurança, independente
+   * de qualquer `maxWallClockMs` customizado por um chamador futuro) nem
+   * fica abaixo de `MIN_CALL_TIMEOUT_MS`.
+   */
+  private computeCallTimeoutMs(turnStartedAt: number): number {
+    const elapsed = Date.now() - turnStartedAt;
+    const remaining = this.limits.maxWallClockMs - elapsed - CALL_TIMEOUT_SAFETY_MARGIN_MS;
+    return Math.max(MIN_CALL_TIMEOUT_MS, Math.min(MAX_CALL_TIMEOUT_MS, remaining));
+  }
+
+  /**
+   * FRENTE 2 — melhor esforço, nunca lança, nunca duplica efeito: o
+   * `requestId` é determinístico por atendimento+motivo (nunca por
+   * turno), então repetidas falhas de provedor na MESMA conversa não
+   * criam pedidos de revisão duplicados (mesmo idempotente de
+   * `atdSolicitarHumanoValeria`, já garantido por `requestQuoteReview`).
+   * Se a identidade não resolver, só loga — nunca bloqueia nem lança.
+   */
+  private async flagProviderFailureForHumanReview(context: TrustedExecutionContext, llmCallTraces: BrainTurnLlmCallTrace[]): Promise<void> {
+    try {
+      const lastFailure = llmCallTraces[llmCallTraces.length - 1];
+      const identity = await resolveAtendimentoIdForHandoff(context);
+      if (!identity.ok) {
+        console.warn(`[meta_brain_llm] falha de provedor não pôde ser sinalizada para revisão humana — identidade não resolvida (${identity.reason}).`);
+        return;
+      }
+      await requestQuoteReview({
+        conversationId: identity.atendimentoId,
+        organizationId: identity.organizationId,
+        motivo: `LLM_PROVIDER_FAILURE_${lastFailure?.errorCode ?? "UNKNOWN"}`,
+        requestId: `meta_brain_provider_failure_${identity.atendimentoId}`,
+      });
+    } catch (e) {
+      console.error("[meta_brain_llm] falha ao sinalizar erro de provedor para revisão humana (best-effort, nunca bloqueia o turno):", (e as Error).message);
+    }
+  }
+
   private emptyTrace(startedAt: number, stopReason: BrainStopReason, lockToken: string | null): BrainTurnTrace {
     return {
+      turnId: null,
       promptVersion: PROMPT_VERSION,
       providerName: this.client.providerName,
       model: this.model,

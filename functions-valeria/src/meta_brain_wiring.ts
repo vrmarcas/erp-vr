@@ -192,7 +192,31 @@ export async function resolveBrainForEvent(fromNumber: string, session: CostGuar
   // overhead inicial + o envio, com folga real) — nunca elevado
   // "indiscriminadamente": dimensionado para o pior caso já medido, não
   // para "o máximo possível".
-  const PILOT_SAFE_MAX_WALL_CLOCK_MS = 35_000;
+  // FRENTE 2 (rodada "fechamento de confiabilidade", 2026-12-04) — achado
+  // real COMPROVADO do 3º teste real do Piloto 4: uma chamada legítima
+  // (briefing completo + ponte ERP) foi abortada aos 30.000ms fixos pelo
+  // teto de CHAMADA do provedor (`OpenAiToolCallingClient`, antigo
+  // comportamento), não por este teto de TURNO — o turno ainda tinha
+  // orçamento de parede sobrando quando a chamada morreu. A correção real
+  // (meta_brain_llm.ts::computeCallTimeoutMs) agora deriva o teto de CADA
+  // chamada do que resta deste orçamento de TURNO — por isso ele também
+  // precisa ser elevado, senão o teto por chamada nunca teria margem para
+  // ultrapassar os 30.000ms antigos de qualquer forma. Mesmo método de
+  // dimensionamento já documentado abaixo, só com o número final maior:
+  //  - Teto rígido real da Function em homologação: 120.000ms
+  //    (`FUNCTION_TIMEOUT_SECONDS`, meta_webhook.ts — elevado de 60s numa
+  //    rodada anterior, "visão — timeout para imagens"; o comentário
+  //    original aqui ainda citava os 60.000ms antigos, já corrigido).
+  //  - Overhead medido antes da 1ª chamada à OpenAI: ~5.400ms.
+  //  - Envio real (Graph API): até 15.000ms por tentativa, tipicamente <1s.
+  //  - Orçamento seguro restante para as chamadas à OpenAI em si:
+  //    120.000 - 5.400 (overhead) - 2.000 (margem reservada por
+  //    computeCallTimeoutMs para o envio) ≈ 112.600ms.
+  // Novo valor: 45.000ms — cobre com folga real o pior caso já observado
+  // (a chamada que precisou de mais que 30s) sem se aproximar do teto —
+  // deliberadamente conservador, nunca elevado ao máximo teoricamente
+  // possível, só ao necessário comprovado.
+  const PILOT_SAFE_MAX_WALL_CLOCK_MS = 45_000;
   const limits: BrainLimits = {
     ...DEFAULT_BRAIN_LIMITS,
     maxToolIterations: cfg.maxToolIterations,

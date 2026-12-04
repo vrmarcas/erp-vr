@@ -305,6 +305,59 @@ describe("15/16. Timeout e rate limit do provedor — encerra com segurança, nu
   });
 });
 
+describe("FRENTE 2 (rodada 'fechamento de confiabilidade', 2026-12-04) — teto de tempo por chamada deriva do orçamento de parede restante do turno, nunca um fixo de 30s", () => {
+  test("1ª chamada de um turno recém-iniciado recebe um timeoutMs próximo do orçamento de parede do turno (nunca o teto absoluto de segurança, quando o orçamento é menor que ele)", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "Oi!" })]);
+    const customLimits = { ...DEFAULT_BRAIN_LIMITS, maxWallClockMs: 20_000 };
+    const brain = new ValeriaLlmBrain(client, "test-model", customLimits);
+    await brain.handleInboundEvent(makeEvent());
+
+    expect(client.calls.length).toBe(1);
+    const timeoutMs = client.calls[0].timeoutMs!;
+    // ~20.000ms de orçamento - 2.000ms de margem reservada para o envio =
+    // ~18.000ms — nunca os 30.000ms fixos do antigo comportamento, nem o
+    // teto absoluto de 45.000ms (MAX_CALL_TIMEOUT_MS).
+    expect(timeoutMs).toBeGreaterThan(17_000);
+    expect(timeoutMs).toBeLessThanOrEqual(18_000);
+  });
+
+  test("orçamento de parede muito pequeno → nunca abaixo do piso mínimo (MIN_CALL_TIMEOUT_MS=8.000ms) — uma chamada sempre tem uma chance real de completar", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "Oi!" })]);
+    const customLimits = { ...DEFAULT_BRAIN_LIMITS, maxWallClockMs: 1_000 };
+    const brain = new ValeriaLlmBrain(client, "test-model", customLimits);
+    await brain.handleInboundEvent(makeEvent());
+
+    expect(client.calls[0].timeoutMs).toBe(8_000);
+  });
+
+  test("orçamento de parede muito grande → nunca excede o teto absoluto (MAX_CALL_TIMEOUT_MS=45.000ms), mesmo que o chamador configure um maxWallClockMs maior", async () => {
+    const client = new ScriptedLlmClient([okResult({ text: "Oi!" })]);
+    const customLimits = { ...DEFAULT_BRAIN_LIMITS, maxWallClockMs: 120_000 };
+    const brain = new ValeriaLlmBrain(client, "test-model", customLimits);
+    await brain.handleInboundEvent(makeEvent());
+
+    expect(client.calls[0].timeoutMs).toBe(45_000);
+  });
+
+  test("PROVIDER_ERROR (falha real do provedor, nunca truncamento/limite normal) sinaliza revisão humana — melhor esforço, nunca é a causa de a resposta ficar null", async () => {
+    mockResolveAtendimentoIdForHandoff.mockResolvedValueOnce({ ok: true, atendimentoId: "atd_falha_provedor", organizationId: "org_mock" });
+    const client = new ScriptedLlmClient([errResult("PROVIDER_UNAVAILABLE")]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const reply = await brain.handleInboundEvent(makeEvent());
+    expect(reply).toBeNull();
+    expect(mockResolveAtendimentoIdForHandoff).toHaveBeenCalled();
+  });
+
+  test("MAX_TOKENS/TRUNCATED_RESPONSE/EMPTY_RESPONSE (encerramentos normais, nunca falha de provedor) NUNCA tentam sinalizar revisão humana por conta deste mecanismo", async () => {
+    mockResolveAtendimentoIdForHandoff.mockClear();
+    const client = new ScriptedLlmClient([okResult({ text: null, finishReason: "length" })]);
+    const brain = new ValeriaLlmBrain(client, "test-model");
+    const reply = await brain.handleInboundEvent(makeEvent());
+    expect(reply).toBeNull();
+    expect(mockResolveAtendimentoIdForHandoff).not.toHaveBeenCalled();
+  });
+});
+
 describe("17. Loop excessivo de ferramentas — nunca ilimitado", () => {
   test("modelo sempre pede ferramenta, nunca produz texto final → para exatamente em maxToolIterations, retorna null", async () => {
     mockExecuteTool.mockResolvedValue({ ok: true, data: {}, errorCode: null, errorMessage: null });

@@ -62,6 +62,16 @@ export interface LlmChatRequest {
   /** "none" só texto (usado para encerrar o turno de ferramentas, ver meta_brain_llm.ts); "auto" deixa o modelo decidir. */
   toolChoice: "auto" | "none";
   maxOutputTokens: number;
+  /**
+   * Rodada "fechamento de confiabilidade" (2026-12-04) — FRENTE 2: teto de
+   * tempo desta chamada específica, calculado pelo CHAMADOR
+   * (`meta_brain_llm.ts`) a partir do orçamento de parede ainda restante
+   * NESTE turno — nunca um valor arbitrário. Opcional: ausente, cada
+   * adaptador usa seu próprio padrão de construtor (comportamento
+   * idêntico ao de antes desta rodada — nenhum caller existente que não
+   * passe este campo é afetado).
+   */
+  timeoutMs?: number;
 }
 
 export type LlmErrorCode = "TIMEOUT" | "RATE_LIMITED" | "PROVIDER_UNAVAILABLE" | "AUTH_REJECTED" | "INVALID_RESPONSE" | "UNKNOWN_ERROR";

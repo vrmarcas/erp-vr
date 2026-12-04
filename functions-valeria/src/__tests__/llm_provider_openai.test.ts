@@ -187,6 +187,57 @@ describe("OpenAiToolCallingClient — erros normalizados", () => {
     expect(r.errorCode).toBe("TIMEOUT");
   });
 
+  test("FRENTE 2 (rodada 'fechamento de confiabilidade', 2026-12-04) — request.timeoutMs, quando presente, substitui o padrão do construtor (nunca o contrário)", async () => {
+    jest.useFakeTimers();
+    let aborted = false;
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn((_url: string, init: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        (init.signal as AbortSignal).addEventListener("abort", () => {
+          aborted = true;
+          const e = new Error("aborted");
+          e.name = "AbortError";
+          reject(e);
+        });
+      });
+    });
+
+    // Construtor pede 30.000ms, mas o REQUEST pede só 5.000ms — a chamada
+    // precisa abortar em 5s (o teto do request), nunca esperar os 30s do
+    // construtor (comportamento antigo, achado real do 3º teste: o teto
+    // fixo do construtor nunca respeitava o orçamento real do turno).
+    const promise = new OpenAiToolCallingClient("fake_key", 30_000).chat(baseRequest({ timeoutMs: 5_000 }));
+    jest.advanceTimersByTime(4_999);
+    expect(aborted).toBe(false);
+    jest.advanceTimersByTime(2);
+    expect(aborted).toBe(true);
+    const r = await promise;
+    expect(r.errorCode).toBe("TIMEOUT");
+    jest.useRealTimers();
+  });
+
+  test("FRENTE 2 — sem request.timeoutMs, o padrão do construtor continua valendo (nenhum caller existente é afetado)", async () => {
+    jest.useFakeTimers();
+    let aborted = false;
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn((_url: string, init: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        (init.signal as AbortSignal).addEventListener("abort", () => {
+          aborted = true;
+          const e = new Error("aborted");
+          e.name = "AbortError";
+          reject(e);
+        });
+      });
+    });
+
+    const promise = new OpenAiToolCallingClient("fake_key", 30_000).chat(baseRequest());
+    jest.advanceTimersByTime(29_999);
+    expect(aborted).toBe(false);
+    jest.advanceTimersByTime(2);
+    expect(aborted).toBe(true);
+    await promise;
+    jest.useRealTimers();
+  });
+
   test("erro de rede genérico → PROVIDER_UNAVAILABLE, nunca lança", async () => {
     (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => {
       throw new Error("ECONNRESET");

@@ -71,6 +71,8 @@ import * as crypto from "crypto";
 // hoje sempre) `NoOpBrain`. Este arquivo nunca decide isso por conta
 // própria — só chama o resolvedor a cada evento elegível.
 import { resolveBrainForEvent } from "./meta_brain_wiring";
+import { ValeriaLlmBrain } from "./meta_brain_llm";
+import { persistTurnTraceHomolog, sanitizeTurnTrace } from "./meta_brain_turn_trace_store";
 import { newCostGuardSessionState, type CostGuardSessionState } from "./meta_brain_cost_guard";
 // Rodada "piloto real restrito" (2026-10-28) — teto PERSISTENTE
 // (Firestore, nunca a `brainCostGuardSession` abaixo, que é só memória
@@ -283,11 +285,32 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
     // (nunca a sessão inteira, que também acumula turnos anteriores).
     const telemetryLengthBeforeCall = brainCostGuardSession.telemetry.length;
 
-    const reply = await brain.handleInboundEvent({
-      message: evt,
-      conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
-      imageForAnalysis,
-    });
+    // FRENTE 1 (rodada "fechamento de confiabilidade", 2026-12-04) —
+    // `handleInboundEventWithTrace` sempre existiu (meta_brain_llm.ts),
+    // mas nunca era chamado por este webhook (achado real do pedido
+    // anterior) — toda observabilidade do turno real era descartada.
+    // `instanceof` (nunca um campo opcional na interface `ValeriaBrain`)
+    // evita qualquer mudança de contrato para `NoOpBrain`/testes
+    // existentes que só conhecem `handleInboundEvent`. O rastro é
+    // persistido SÓ DEPOIS de `reply` já estar decidido (ver chamada mais
+    // abaixo) — nunca pode, por construção, influenciar a decisão deste
+    // turno nem custar uma chamada extra ao provedor.
+    const brainInvocation =
+      brain instanceof ValeriaLlmBrain
+        ? await brain.handleInboundEventWithTrace({
+            message: evt,
+            conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
+            imageForAnalysis,
+          })
+        : { reply: await brain.handleInboundEvent({
+            message: evt,
+            conversationState: { modoAtendimento: conversaState?.modoAtendimento ?? "ia", resolvido: conversaState?.resolvido ?? false },
+            imageForAnalysis,
+          }), trace: null };
+    const reply = brainInvocation.reply;
+    if (brainInvocation.trace) {
+      await persistTurnTraceHomolog(`${evt.phoneNumberId}__${evt.from}`, sanitizeTurnTrace(brainInvocation.trace));
+    }
 
     if (authorization === "AUTHORIZED") {
       // Reconcilia SÓ depois que a chamada terminou (este ponto só é

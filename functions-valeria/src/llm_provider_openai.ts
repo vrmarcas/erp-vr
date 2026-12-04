@@ -119,7 +119,18 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
     const startedAt = Date.now();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    // FRENTE 2 (rodada "fechamento de confiabilidade", 2026-12-04) —
+    // achado real do 3º teste: esta chamada abortava sempre aos 30.000ms
+    // fixos (padrão do construtor), mesmo quando o TURNO ainda tinha
+    // orçamento de parede disponível (`BrainLimits.maxWallClockMs`,
+    // meta_brain_llm.ts) — matando uma chamada que só precisava de mais
+    // alguns segundos para terminar. `request.timeoutMs`, quando presente,
+    // é o teto já calculado pelo chamador a partir do tempo restante do
+    // turno — sempre usado no lugar do padrão fixo. Nunca cria um teto
+    // MAIOR que o padrão por conta própria: só respeita o que o chamador
+    // decidiu ser seguro.
+    const effectiveTimeoutMs = request.timeoutMs ?? this.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     const body: Record<string, unknown> = {
       model: request.model,

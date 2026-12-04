@@ -693,26 +693,27 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(sendBody.text?.body).toBe("Trabalhamos com acrílico e MDF — qual você prefere?"); // resposta REAL do modelo — nunca a contingência, porque desta vez terminou a tempo.
     }, 30000);
 
-    test("MAX_WALL_CLOCK genuíno com o novo teto (35s) — 4 chamadas realmente lentas ultrapassam de verdade; contingência enviada, nunca a resposta real (que nunca chegou a existir)", async () => {
-      jest.setTimeout(60000);
-      // 3 chamadas de 12s = 36s > 35s (o novo teto) — o corte precisa
-      // acontecer ANTES da 4ª chamada (que maxToolIterations=4 ainda
-      // permitiria) para provar MAX_WALL_CLOCK especificamente, nunca
-      // MAX_ITERATIONS (achado do próprio desenvolvimento deste teste:
-      // com 4×9s=36s, as 4 chamadas cabiam inteiras ANTES do teto,
-      // porque a checagem só roda no INÍCIO de cada iteração — nunca
-      // durante uma chamada em andamento).
+    test("MAX_WALL_CLOCK genuíno com o novo teto (45s, FRENTE 2 — rodada 'fechamento de confiabilidade', 2026-12-04) — 4 chamadas realmente lentas ultrapassam de verdade; contingência enviada, nunca a resposta real (que nunca chegou a existir)", async () => {
+      jest.setTimeout(80000);
+      // 3 chamadas de 16s = 48s > 45s (o novo teto, elevado de 35s nesta
+      // rodada — achado real do 3º teste: uma chamada legítima foi
+      // abortada aos 30s fixos do provedor mesmo com orçamento de turno
+      // sobrando; ver meta_brain_wiring.ts/meta_brain_llm.ts) — o corte
+      // precisa acontecer ANTES da 4ª chamada (que maxToolIterations=4
+      // ainda permitiria) para provar MAX_WALL_CLOCK especificamente,
+      // nunca MAX_ITERATIONS (checagem só roda no INÍCIO de cada
+      // iteração — nunca durante uma chamada em andamento).
       const calls = sequencedOpenAiFetchMockWithDelay([
-        { response: openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 80), delayMs: 12000 },
-        { response: openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 3900, 80), delayMs: 12000 },
-        { response: openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3900, 80), delayMs: 12000 },
-        { response: openAiTextResponse("nunca deveria chegar aqui — a 4ª chamada é cortada pelo teto de tempo", 100, 10), delayMs: 12000 },
+        { response: openAiToolCallResponse("buscar_contexto_da_conversa", {}, 3900, 80), delayMs: 16000 },
+        { response: openAiToolCallResponse("consultar_catalogo", { categoria: "placas" }, 3900, 80), delayMs: 16000 },
+        { response: openAiToolCallResponse("atualizar_qualificacao", { categoria: "placas" }, 3900, 80), delayMs: 16000 },
+        { response: openAiTextResponse("nunca deveria chegar aqui — a 4ª chamada é cortada pelo teto de tempo", 100, 10), delayMs: 16000 },
       ]);
 
       const req = fakePostReq(msgEvent("wamid.MAXWALLCLOCK1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700002100));
       await handleMetaWebhookPost(req, fakeRes() as never);
 
-      // 3 chamadas de 12s = 36s > 35s — a checagem no início da 4ª
+      // 3 chamadas de 16s = 48s > 45s — a checagem no início da 4ª
       // iteração (maxToolIterations ainda permitiria) encontra o relógio
       // já estourado e corta ali, sem nunca fazer a 4ª chamada.
       const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com")).length;
@@ -722,7 +723,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(sendCall).toBeDefined(); // contingência sempre enviada quando authorization===AUTHORIZED e não houve resposta real.
       const sendBody = sendCall!.body as { text?: { body: string } };
       expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você."); // NUNCA o texto "nunca deveria chegar aqui".
-    }, 60000);
+    }, 80000);
 
     test("falha de ferramenta + falha de envio da Meta — contingência tenta enviar, mas o próprio envio falha; webhook responde 200 (não é mais um 'resultado incerto' — a reserva já foi reconciliada antes do envio), nunca derruba o processo", async () => {
       (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, opts: { body?: string }) => {
