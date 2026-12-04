@@ -90,8 +90,11 @@ d("meta_brain_tools — Firestore Emulator real (qualificação por categoria, c
 
     const { computeQualificationGaps } = require("../technical_briefing");
     const gaps = computeQualificationGaps(briefing);
-    // Placa sem nada ainda: a função real (9b01379) pede medida (espaço) antes de arte/conteúdo.
-    expect(["larguraMm", "alturaMm"]).toContain(gaps.nextField);
+    // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+    // placa sem NENHUM campo ainda (nem modeloReferencia) pergunta
+    // modelo/referência primeiro, nunca mais medida/espaço de cara (ver
+    // technical_briefing.ts). Medida só entra depois disso.
+    expect(gaps.nextField).toBe("modeloReferencia");
   });
 
   test("qualificação de CAIXA — campos já confirmados não são perguntados de novo", async () => {

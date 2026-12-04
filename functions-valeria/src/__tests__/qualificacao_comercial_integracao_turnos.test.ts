@@ -233,9 +233,27 @@ describe("Placa — nunca chuta medida antes de perguntar o espaço disponível;
     });
   }
 
-  test("cliente não sabe a medida -> pergunta o espaço disponível (ASK_WALL_SPACE), nunca sugere 30x20/40x30 de cara", () => {
+  // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+  // achado real: a 1ª pergunta genérica presumia parede/medida antes de
+  // saber o que o cliente quer. 1ª troca real agora pergunta
+  // modelo/referência; ASK_WALL_SPACE só entra DEPOIS disso (ver teste
+  // seguinte, onde medida já é a próxima pergunta normal da fila).
+  test("placa nova, nada informado -> pergunta modelo/referência primeiro, nunca presume parede/medida de cara", () => {
     const r = iniciarPlaca();
-    expect(r.next.nextAction).toBe("ASK_WALL_SPACE");
+    expect(r.next.nextAction).toBe("ASK_REFERENCE_MODEL");
+  });
+
+  test("cliente diz que não tem modelo -> pergunta o espaço disponível (ASK_WALL_SPACE) a seguir, nunca sugere 30x20/40x30 de cara", () => {
+    const r1 = iniciarPlaca();
+    const r2 = turno({
+      draft: r1.draftAtualizado,
+      technicalBriefing: r1.technicalBriefing,
+      groups: [],
+      signals: noSignals({ categoria: "placas", customerExplicitlyRequestsCustom: true }),
+      categoriaComercial: "placa",
+      categorySignals: { modeloReferencia: "sem_modelo" },
+    });
+    expect(r2.next.nextAction).toBe("OFFER_REFERENCE_CATALOG");
   });
 
   test("cliente informa 50x40 -> qualificação CONTINUA (pergunta se tem arte), nunca finaliza/encaminha nesse ponto", () => {

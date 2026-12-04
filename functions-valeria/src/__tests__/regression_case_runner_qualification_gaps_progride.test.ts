@@ -115,8 +115,13 @@ describe("Etapa 6G — 'repetiu_pergunta' ganha verificação determinística re
     const verificacao = {
       tipo: "qualification_gaps_progride" as const,
       categoria: "placa" as const,
-      briefingAntes: { dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null } },
-      briefingDepois: { dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null } },
+      // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04)
+      // — `modeloReferencia` já respondido em ambos os estados: isola o
+      // efeito testado aqui (repetição da pergunta de MEDIDA) do novo
+      // gate de 1ª pergunta (modelo/referência), que só se aplica quando
+      // NENHUM campo (incl. modeloReferencia) foi informado ainda.
+      briefingAntes: { modeloReferencia: "mandou uma foto de referência", dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null } },
+      briefingDepois: { modeloReferencia: "mandou uma foto de referência", dimensions: { larguraMm: null, alturaMm: null, profundidadeMm: null } },
       camposSinalizadosNaMensagemAvaliada: ["larguraMm", "alturaMm"],
     };
     const resultado = executarCasoDeRegressao(baseCaso({ verificacaoDeterministica: verificacao }));
@@ -162,17 +167,25 @@ describe("Etapa 6G — 'repetiu_pergunta' ganha verificação determinística re
     expect(resultado.statusGeral).toBe("nao_testado");
   });
 
-  test("cenário 7 — mensagem não relacionada ao problema (sinaliza campo diferente do pendente): INCONCLUSIVO, nunca 'falhou'", () => {
+  // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+  // achado: pendência real para "placa" sem NENHUM campo preenchido
+  // passou a ser "modeloReferencia" (nunca mais "larguraMm" de cara —
+  // ver technical_briefing.ts). Informar quantidade deixa de ser "sem
+  // nada preenchido", então o gate de 1ª pergunta sai e o próximo campo
+  // pendente passa a ser "larguraMm" — uma mudança estrutural real
+  // (nextField difere de fato entre antes/depois), nunca uma repetição
+  // disfarçada: o mecanismo reporta "passou" honestamente porque houve
+  // avanço mensurável, mesmo sem o cliente ter respondido modelo/referência.
+  test("cenário 7 — mensagem sinaliza campo diferente do pendente original (quantidade), mas isso também avança a qualificação de 'modeloReferencia' para 'larguraMm': 'passou', nunca 'falhou'", () => {
     const contexto = "";
-    // Pendência real para "placa" sem nada preenchido é "larguraMm"; a
-    // mensagem avaliada fala de quantidade, nunca de medida.
     const mensagem = "Vou precisar de 3 peças, pode ser?";
     const verificacao = derivarQualificationGapsProgrideDeConversa("placa", contexto, mensagem);
     expect(verificacao!.camposSinalizadosNaMensagemAvaliada).toEqual(["quantity"]);
     const resultado = executarCasoDeRegressao(baseCaso({ contextoAnterior: contexto, mensagemQueMotivouResposta: mensagem, verificacaoDeterministica: verificacao }));
     const camada = resultado.camadas.find((c) => c.camada === "backend_deterministico");
-    expect(camada!.status).toBe("inconclusivo_requer_mais_contexto"); // sinalizou "quantity", pendência é "larguraMm" — campos diferentes.
-    expect(resultado.statusGeral).toBe("nao_testado");
+    expect(camada!.status).toBe("passou"); // nextField avançou de "modeloReferencia" para "larguraMm".
+    expect(camada!.status).not.toBe("falhou"); // nunca confundido com repetição.
+    expect(resultado.statusGeral).toBe("passou");
   });
 
   test("cenário 6 — contexto insuficiente (caso antigo, sem camposSinalizadosNaMensagemAvaliada persistido): permanece inconclusivo, nunca presume repetição a partir de um dado ausente", () => {

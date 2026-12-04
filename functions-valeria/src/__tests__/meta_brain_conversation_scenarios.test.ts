@@ -174,9 +174,14 @@ describe("TROFÉUS", () => {
 });
 
 describe("PLACAS", () => {
+  // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+  // `placa()` em branco agora pergunta modelo/referência primeiro (nunca
+  // mais presume parede de cara); este cenário simula o cliente já ter
+  // passado dessa etapa (modeloReferencia já respondido) e agora não
+  // saber a medida — aí sim a pergunta correta é o espaço disponível.
   test("cliente não sabe as medidas — backend pede espaço disponível, nunca sugere medida arbitrária", () => {
     const r = checar({
-      briefing: placa(),
+      briefing: placa({ modeloReferencia: "mandou uma foto de referência" }),
       clientMessage: "quero uma placa mas não sei o tamanho",
       aceitavel: "Qual é aproximadamente o espaço disponível onde ela será instalada?",
       inaceitavel: "Que tal 30x20cm, um tamanho padrão?",
@@ -249,7 +254,7 @@ describe("ATENDIMENTO GERAL", () => {
 
   test("cliente responde 'não sei' — resposta aceitável orienta, nunca repete a pergunta técnica crua", () => {
     const r = checar({
-      briefing: placa(),
+      briefing: placa({ modeloReferencia: "mandou uma foto de referência" }),
       clientMessage: "não sei",
       aceitavel: "Sem problema — qual é aproximadamente o espaço disponível onde ela vai ficar?",
       inaceitavel: "Qual a medida da placa?",

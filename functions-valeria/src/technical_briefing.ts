@@ -408,6 +408,31 @@ export function computeQualificationGaps(b: TechnicalBriefing): {
   if (category === "placa") {
     const rec = b.productId ? resolveRecipe(b.productId) : null;
     const ordem: string[] = [];
+    // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04)
+    // — achado real: a 1ª pergunta genérica sobre placa ("vocês
+    // trabalham com isso?") caía direto em ASK_WALL_SPACE (via
+    // larguraMm), presumindo instalação em parede e medida exata antes
+    // de saber o que o cliente quer. `modeloReferencia` já existe e já é
+    // documentado para placa (ver TechnicalBriefing acima) — só nunca
+    // tinha sido ligado aqui (só o bloco "trofeu" abaixo usava). Só
+    // quando NENHUM outro sinal ainda foi dado (1ª troca real, nada
+    // preenchido) a pergunta vira modelo/referência primeiro — nunca
+    // reordena os casos já testados/ajustados (Fase 3.6D/3.7G) em que
+    // outro campo (medida, arte, etc.) já tinha sido respondido antes de
+    // modeloReferencia ser perguntado.
+    const nenhumSinalAindaInformado =
+      !(b.dimensions.larguraMm && b.dimensions.larguraMm > 0) &&
+      !(b.dimensions.alturaMm && b.dimensions.alturaMm > 0) &&
+      b.temArte == null &&
+      !(b.thicknessMm && b.thicknessMm > 0) &&
+      !b.materialId &&
+      !(b.quantity && b.quantity > 0) &&
+      !b.finalidadeUso;
+    if (b.modeloReferencia == null) {
+      if (nenhumSinalAindaInformado) ordem.push("modeloReferencia");
+    } else if (b.modeloReferencia === "sem_modelo" && !b.catalogoReferenciaOferecido) {
+      ordem.push("catalogoReferenciaOferecido");
+    }
     if (!(b.dimensions.larguraMm && b.dimensions.larguraMm > 0)) ordem.push("larguraMm");
     if (!(b.dimensions.alturaMm && b.dimensions.alturaMm > 0)) ordem.push("alturaMm");
     if (rec?.dim3d && !(b.dimensions.profundidadeMm && b.dimensions.profundidadeMm > 0)) ordem.push("profundidadeMm");

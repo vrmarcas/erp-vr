@@ -141,7 +141,14 @@ d("Etapa 7K — achados reais da Central (v8) reproduzidos com sessões novas", 
     const resposta = r.dialogo[1].valeriaRespondeu ?? "";
     // DEPOIS: nunca mais a abertura genérica "Certo, pode me dar mais detalhes?" seguida da pergunta específica — só a pergunta.
     expect(resposta).not.toMatch(/Certo, pode me dar mais detalhes\?/i);
-    expect(resposta).toMatch(/largura e a altura/i);
+    // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+    // a troca de categoria zera TODOS os campos de placa (inclusive
+    // modeloReferencia, nunca herdado entre categorias diferentes — ver
+    // Achado 2 acima), e o cliente só disse "de um modelo diferente" (sem
+    // descrever qual), nunca uma medida. 1ª pergunta real da placa nova
+    // passou a ser modelo/referência, nunca mais presume medida/parede
+    // de cara — exatamente o achado do 2º teste supervisionado.
+    expect(resposta).toMatch(/modelo ou referência/i);
   });
 
   test("campos persistidos — quantidade reconhecida em formato novo ('800 mm por 500 mm') não se perde entre turnos", async () => {

@@ -1,8 +1,8 @@
 [
   {
     "nome": "Achado 1 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a1_1793070317064_4vk6l7",
-    "sessionId": "sess_7k_ev_a1_1793070317064_4vk6l7",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a1_1796354560106_0iz0bm",
+    "sessionId": "sess_7k_ev_a1_1796354560106_0iz0bm",
     "dialogo": [
       {
         "clienteDisse": "Quero fazer uma placa de acrílico de 80 cm por 50 cm, com 3 mm de espessura.",
@@ -34,12 +34,12 @@
   },
   {
     "nome": "Achado 2 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a2_1793070317167_13qtou",
-    "sessionId": "sess_7k_ev_a2_1793070317167_13qtou",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a2_1796354560254_2t4rqd",
+    "sessionId": "sess_7k_ev_a2_1796354560254_2t4rqd",
     "dialogo": [
       {
         "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",
-        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "valeriaRespondeu": "Você já tem um modelo ou referência?",
         "outcome": "sent",
         "modoAtendimento": "valeria",
         "handoffHumanoSimulado": {
@@ -55,6 +55,7 @@
           "quantidade": null,
           "material": null,
           "camposFaltando": [
+            "modeloReferencia",
             "larguraMm",
             "alturaMm",
             "temArte",
@@ -99,12 +100,12 @@
   },
   {
     "nome": "Achado 3 (evidência)",
-    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a3_1793070317348_gn3u3z",
-    "sessionId": "sess_7k_ev_a3_1793070317348_gn3u3z",
+    "atendimentoId": "meta_cmmmk6oqi02hmlcxugbddv62q__cia_simulacao_local_3_7k__cia_sim_sess_7k_ev_a3_1796354560538_my9brq",
+    "sessionId": "sess_7k_ev_a3_1796354560538_my9brq",
     "dialogo": [
       {
         "clienteDisse": "Quero 5 placas de acrílico de 80 por 50 cm.",
-        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "valeriaRespondeu": "Você já tem um modelo ou referência?",
         "outcome": "sent",
         "modoAtendimento": "valeria",
         "handoffHumanoSimulado": {
@@ -120,6 +121,7 @@
           "quantidade": null,
           "material": null,
           "camposFaltando": [
+            "modeloReferencia",
             "larguraMm",
             "alturaMm",
             "temArte",
@@ -133,7 +135,7 @@
       },
       {
         "clienteDisse": "Troque por outra placa, de um modelo diferente. Ainda não sei as medidas nem a quantidade.",
-        "valeriaRespondeu": "Pode me passar a largura e a altura (em cm)?",
+        "valeriaRespondeu": "Você já tem um modelo ou referência?",
         "outcome": "sent",
         "modoAtendimento": "valeria",
         "handoffHumanoSimulado": {
@@ -149,6 +151,7 @@
           "quantidade": null,
           "material": null,
           "camposFaltando": [
+            "modeloReferencia",
             "larguraMm",
             "alturaMm",
             "temArte",

@@ -99,9 +99,24 @@ describe("computeQualificationGaps — troféu: modelo/referência antes de tudo
 });
 
 describe("computeQualificationGaps — placa: espaço disponível e arte/conteúdo antes de acabamento", () => {
-  test("placa sem nada: pergunta medida (espaço) antes de qualquer outra coisa", () => {
+  // Rodada "correção comercial mínima pós-2º teste real" (2026-12-04) —
+  // achado real do 2º teste supervisionado: a 1ª pergunta genérica
+  // ("vocês trabalham com placas?") respondia presumindo instalação em
+  // parede (ASK_WALL_SPACE) antes de saber o que o cliente queria.
+  // Corrigido: 1ª pergunta real vira modelo/referência, nunca medida.
+  test("placa sem nada: pergunta modelo/referência primeiro — nunca presume parede/medida antes de saber o que o cliente quer", () => {
     const g = computeQualificationGaps(placa());
-    expect(g.nextField).toBe("larguraMm");
+    expect(g.nextField).toBe("modeloReferencia");
+  });
+
+  test("placa sem nada, cliente já disse que não tem modelo: oferece catálogo de referência, nunca pula direto pra medida", () => {
+    const g = computeQualificationGaps(placa({ modeloReferencia: "sem_modelo" }));
+    expect(g.nextField).toBe("catalogoReferenciaOferecido");
+  });
+
+  test("placa com medida já dada mas modeloReferencia nunca perguntado: NÃO interrompe pra pedir modelo — continua a fila normal (comportamento já testado/ajustado nas Fases 3.6D/3.7G, nunca reordenado por esta correção)", () => {
+    const g = computeQualificationGaps(placa({ dimensions: { larguraMm: 500, alturaMm: 400, profundidadeMm: null } }));
+    expect(g.nextField).toBe("temArte");
   });
 
   // Fase 3.6D — "arte/conteúdo" passa a ser perguntado logo após a
