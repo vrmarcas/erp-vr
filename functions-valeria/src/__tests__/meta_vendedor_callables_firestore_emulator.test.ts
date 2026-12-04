@@ -238,6 +238,55 @@ d("Callables do painel para atendimentos Meta (Firestore Emulator)", () => {
     expect(homologMsgs.some((m) => m.direction === "outbound")).toBe(false); // nunca persistida.
   });
 
+  test("11. Resolver corrige a projeção modoAtendimento desatualizada (achado real: projeção criada 'valeria' antes do handoff ser espelhado)", async () => {
+    const uid = uniq("vend_resolver_corrige_badge");
+    await seedVendedor(uid, "comercial");
+    const from = uniq("resolver_corrige_badge_from");
+    const atendimentoId = await seedAtendimentoMeta(from);
+
+    // Reproduz o achado real: a fonte de verdade já está "humano" (handoff
+    // anterior), mas a projeção nunca foi resincronizada — fica travada em
+    // "valeria" (valor padrão de `resolveOrCreateIdentity`), exatamente
+    // como o atendimento real de teste ficou nesta sessão.
+    await adapter.setModoAtendimentoHomolog(PHONE_NUMBER_ID, from, "humano");
+    const projectionAntes = await admin.firestore().collection(bridge.ATENDIMENTOS_COL).doc(atendimentoId).get();
+    expect((projectionAntes.data() as { modoAtendimento?: string }).modoAtendimento).toBe("valeria"); // pré-condição do achado.
+
+    const result = await callables.vendedorResolverAtendimentoMeta.run({ atendimentoId }, { auth: { uid, token: { role: "comercial" } } } as never);
+    expect(result.ok).toBe(true);
+
+    const realState = await adapter.getHomologConversaState(PHONE_NUMBER_ID, from);
+    expect(realState!.modoAtendimento).toBe("humano"); // nunca alterado pelo Resolver — garantia preservada.
+    expect(realState!.resolvido).toBe(true);
+
+    const projectionDepois = (await admin.firestore().collection(bridge.ATENDIMENTOS_COL).doc(atendimentoId).get()).data() as {
+      modoAtendimento?: string;
+      status?: string;
+      requiresHuman?: boolean;
+    };
+    expect(projectionDepois.modoAtendimento).toBe("humano"); // corrigido — era o bug real.
+    expect(projectionDepois.status).toBe("resolvido");
+    expect(projectionDepois.requiresHuman).toBe(false); // convenção legada preservada (functions/src/atendimentos.ts).
+  });
+
+  test("12. Assumir corrige a projeção mesmo no caminho de corrida (JA_HUMANO)", async () => {
+    const uid = uniq("vend_assumir_corrida_corrige");
+    await seedVendedor(uid, "comercial");
+    const from = uniq("assumir_corrida_corrige_from");
+    const atendimentoId = await seedAtendimentoMeta(from);
+
+    // Outra intervenção já colocou a fonte de verdade em "humano" (ex.:
+    // handoff) sem nunca ter resincronizado a projeção.
+    await adapter.setModoAtendimentoHomolog(PHONE_NUMBER_ID, from, "humano");
+
+    await expect(
+      callables.vendedorAssumirAtendimentoMeta.run({ atendimentoId }, { auth: { uid, token: { role: "comercial" } } } as never)
+    ).rejects.toMatchObject({ code: "already-exists" });
+
+    const projection = (await admin.firestore().collection(bridge.ATENDIMENTOS_COL).doc(atendimentoId).get()).data() as { modoAtendimento?: string };
+    expect(projection.modoAtendimento).toBe("humano"); // corrigido mesmo no caminho de erro/corrida.
+  });
+
   test("10. Perfil inválido (ex.: financeiro, sem papel de vendedor) é rejeitado", async () => {
     const uid = uniq("vend_perfil_invalido");
     await admin.firestore().collection("erp_vr_usuarios").doc(uid).set({ uid, nome: "X", funcao: "financeiro", ativo: 1 });

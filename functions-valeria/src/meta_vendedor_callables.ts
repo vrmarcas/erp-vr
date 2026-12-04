@@ -26,7 +26,7 @@ import {
   getHomologConversaState,
   type HomologVendedor,
 } from "./meta_conversation_adapter";
-import { syncAtendimentoProjection, recordOutboundMessageOnRealAtendimento, markOutboundMessageDeliveryStatus, ATENDIMENTOS_COL } from "./meta_identity_bridge";
+import { syncAtendimentoProjectionFromSourceOfTruth, recordOutboundMessageOnRealAtendimento, markOutboundMessageDeliveryStatus, ATENDIMENTOS_COL } from "./meta_identity_bridge";
 import { persistOutboundHomolog } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
 import { paraE164BR } from "./telefone";
@@ -127,13 +127,11 @@ export const vendedorAssumirAtendimentoMeta = functions.https.onCall(async (data
     // Outra intervenção humana já venceu a corrida — nunca sobrescreve;
     // apenas ressincroniza a projeção com o que já é real, para o painel
     // parar de mostrar o badge desatualizado.
-    await syncAtendimentoProjection(atendimentoId, { modoAtendimento: "humano", requiresHuman: true });
+    await syncAtendimentoProjectionFromSourceOfTruth(atendimentoId, link.phoneNumberId, link.from);
     throw new functions.https.HttpsError("already-exists", "Este atendimento já está em modo humano (outra intervenção concorrente).");
   }
 
-  await syncAtendimentoProjection(atendimentoId, {
-    modoAtendimento: "humano",
-    requiresHuman: true,
+  await syncAtendimentoProjectionFromSourceOfTruth(atendimentoId, link.phoneNumberId, link.from, {
     responsavelUid: caller.uid,
     responsavelNome: caller.nome,
   });
@@ -160,9 +158,13 @@ export const vendedorResolverAtendimentoMeta = functions.https.onCall(async (dat
   const result = await resolverHomologConversa(link.phoneNumberId, link.from, vendedor);
   if (!result.ok) throw new functions.https.HttpsError("not-found", "Conversa real não encontrada para este atendimento.");
 
-  // Nunca inclui modoAtendimento aqui — exatamente a garantia que o
-  // backend real já tem; a projeção reflete só status/requiresHuman.
-  await syncAtendimentoProjection(atendimentoId, { status: "resolvido", requiresHuman: false });
+  // Nunca escreve modoAtendimento na FONTE DE VERDADE aqui — exatamente a
+  // garantia que `resolverHomologConversa` já tem. A projeção, porém,
+  // deve sempre refletir o modoAtendimento REAL atual (ver achado desta
+  // rodada no topo de `syncAtendimentoProjectionFromSourceOfTruth`) —
+  // `requiresHuman:false` é sobrescrito explicitamente aqui, mesma
+  // convenção já usada pelo "Resolver" legado (`functions/src/atendimentos.ts`).
+  await syncAtendimentoProjectionFromSourceOfTruth(atendimentoId, link.phoneNumberId, link.from, { requiresHuman: false });
   await writeAudit("vendedor_resolver_atendimento_meta", caller, { atendimentoId });
   return { ok: true };
 });

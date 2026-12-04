@@ -75,6 +75,7 @@ import { somenteDigitos, chaveCanonicaBR, paraE164BR } from "./telefone";
 import { fsRead } from "./kv_store";
 import type { Cliente } from "./types";
 import { computeNameState, emptyNameState, type NameIdentificationState } from "./meta_name_identification";
+import { getHomologConversaState } from "./meta_conversation_adapter";
 
 export const BRIDGE_COL = "meta_identity_bridges";
 export const ATENDIMENTOS_COL = "atendimentos";
@@ -496,6 +497,46 @@ export async function syncAtendimentoProjection(atendimentoId: string, patch: At
   const snap = await ref.get();
   if (!snap.exists) return; // nunca cria — só sincroniza um atendimento já resolvido pela ponte de identidade.
   await ref.set({ ...patch, updatedAt: Date.now() }, { merge: true });
+}
+
+/**
+ * Rodada "corrigir estado do painel e recuperar histórico Meta"
+ * (2026-12-04) — ACHADO REAL: `vendedorResolverAtendimentoMeta` nunca
+ * incluía `modoAtendimento` no seu patch de projeção (por desenho —
+ * Resolver nunca pode LIBERAR a IA, só a fonte de verdade decide isso).
+ * Efeito colateral nunca percebido antes: um documento de projeção
+ * criado com o valor padrão `"valeria"` ANTES de este espelhamento
+ * existir (Fase 3.6B) nunca era corrigido por um Resolver subsequente,
+ * mesmo quando a fonte de verdade real já estava `"humano"` há tempo
+ * (handoff anterior) — o badge do painel mentia.
+ *
+ * Esta função é o ÚNICO caminho recomendado para qualquer sincronização
+ * de projeção a partir de agora: sempre RELÊ o `modoAtendimento` real
+ * atual da fonte de verdade (nunca confia em um valor fixo passado pelo
+ * chamador) e o inclui no patch — nunca o inverso (nunca escreve na
+ * fonte de verdade, só projeta o que ela já diz). `extraPatch` permite
+ * a cada chamador sobrescrever campos específicos da AÇÃO que está
+ * realizando (ex.: `responsavelUid`/`responsavelNome` no Assumir,
+ * `requiresHuman:false` no Resolver — mesma convenção já usada pelo
+ * "Resolver" legado em `functions/src/atendimentos.ts`), nunca
+ * `modoAtendimento` (que deve vir sempre da fonte de verdade — passar
+ * esse campo em `extraPatch` derrotaria o propósito desta função).
+ */
+export async function syncAtendimentoProjectionFromSourceOfTruth(
+  atendimentoId: string,
+  phoneNumberId: string,
+  from: string,
+  extraPatch: Omit<AtendimentoProjectionPatch, "modoAtendimento"> = {}
+): Promise<void> {
+  const real = await getHomologConversaState(phoneNumberId, from);
+  if (!real) return;
+  await syncAtendimentoProjection(atendimentoId, {
+    modoAtendimento: real.modoAtendimento === "humano" ? "humano" : "valeria",
+    status: real.resolvido ? "resolvido" : "aberto",
+    requiresHuman: real.modoAtendimento === "humano",
+    travaHumanaPermanente: real.travaHumanaPermanente === true,
+    ...extraPatch,
+  });
 }
 
 /**
