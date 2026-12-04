@@ -180,7 +180,19 @@ export const vendedorResolverAtendimentoMeta = functions.https.onCall(async (dat
  * clique duplo/retry do mesmo compose — nunca um valor novo a cada
  * tentativa), e NUNCA devolve `modoAtendimento` para IA.
  */
-export const vendedorEnviarMensagemHumanaMeta = functions.https.onCall(async (data, context) => {
+/**
+ * ACHADO REAL (diagnóstico pós-teste operacional, 2026-12-04): sem
+ * `runWith({secrets:...})`, o Cloud Functions runtime NUNCA injeta o
+ * valor do Secret Manager em `process.env.META_ACCESS_TOKEN` para esta
+ * function especificamente (cada function só recebe os secrets que
+ * declara explicitamente — mesmo princípio já aplicado a
+ * `valeriaMetaWebhook`, `meta_webhook.ts::RUN_OPTS`). Sem isso, o token
+ * chegava vazio à Graph API, que respondia 401/code 190 "Authentication
+ * Error" — reproduzido 6x nos logs de auditoria reais desta conversa de
+ * teste, nunca uma restrição real da plataforma (allowlist/janela de
+ * 24h), como as hipóteses iniciais sugeriam.
+ */
+export const vendedorEnviarMensagemHumanaMeta = functions.runWith({ secrets: ["META_ACCESS_TOKEN"] }).https.onCall(async (data, context) => {
   const caller = await getSellerCallerVerified(context);
   requireSellerRole(caller);
   const atendimentoId = String(data?.atendimentoId || "").trim();

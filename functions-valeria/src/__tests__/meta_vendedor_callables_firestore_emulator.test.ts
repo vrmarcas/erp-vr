@@ -18,9 +18,9 @@ if (!RUN_REAL) {
 const PHONE_NUMBER_ID = "callables_phone";
 const ORG_ID = "cmmmk6oqi02hmlcxugbddv62q";
 
-function mockGraphFetch(opts: { ok: boolean; messageId?: string; status?: number }) {
+function mockGraphFetch(opts: { ok: boolean; messageId?: string; status?: number; body?: string }) {
   (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => {
-    if (!opts.ok) return { ok: false, status: opts.status ?? 400, text: async () => '{"error":{"message":"recusado pela Meta"}}' };
+    if (!opts.ok) return { ok: false, status: opts.status ?? 400, text: async () => opts.body ?? '{"error":{"message":"recusado pela Meta"}}' };
     return { ok: true, status: 200, json: async () => ({ messages: [{ id: opts.messageId ?? "wamid.HUMANO_OUT" }] }) };
   });
 }
@@ -236,6 +236,34 @@ d("Callables do painel para atendimentos Meta (Firestore Emulator)", () => {
 
     const homologMsgs = await adapter.getRecentHomologMessages(PHONE_NUMBER_ID, from, 10);
     expect(homologMsgs.some((m) => m.direction === "outbound")).toBe(false); // nunca persistida.
+  });
+
+  test("10. Rejeição real da Meta (401/code 190 OAuthException, reproduzida dos logs de auditoria do teste operacional real) preserva o handoff e não persiste nada", async () => {
+    const uid = uniq("vend_401_oauth");
+    await seedVendedor(uid, "comercial");
+    const from = uniq("401_oauth_from");
+    const atendimentoId = await seedAtendimentoMeta(from);
+    await adapter.assumirAtendimentoHomolog(PHONE_NUMBER_ID, from, { uid, nome: "Vendedor" });
+
+    process.env.META_ACCESS_TOKEN = "fake_token";
+    mockGraphFetch({
+      ok: false,
+      status: 401,
+      body: '{"error":{"message":"Authentication Error","code":190,"type":"OAuthException","fbtrace_id":"teste"}}',
+    });
+
+    await expect(
+      callables.vendedorEnviarMensagemHumanaMeta.run(
+        { atendimentoId, text: "Oi", clientMessageId: uniq("cm_401") },
+        { auth: { uid, token: { role: "comercial" } } } as never
+      )
+    ).rejects.toMatchObject({ code: "unavailable" });
+
+    const realState = await adapter.getHomologConversaState(PHONE_NUMBER_ID, from);
+    expect(realState!.modoAtendimento).toBe("humano"); // handoff preservado mesmo na rejeição real de autenticação.
+
+    const homologMsgs = await adapter.getRecentHomologMessages(PHONE_NUMBER_ID, from, 10);
+    expect(homologMsgs.some((m) => m.direction === "outbound")).toBe(false); // nunca persistida como enviada.
   });
 
   test("11. Resolver corrige a projeção modoAtendimento desatualizada (achado real: projeção criada 'valeria' antes do handoff ser espelhado)", async () => {
