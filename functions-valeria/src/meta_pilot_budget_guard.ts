@@ -178,6 +178,36 @@ export const PILOT_VISION_TEST_2_BUDGET_CONFIG: PilotBudgetConfig = {
   perMessageReserveUsd: 0.05,
 };
 
+/**
+ * Quarto piloto, ISOLADO de todos os anteriores (rodada "retomada
+ * urgente para teste comercial", 2026-12-03) — primeira cota desde a
+ * pausa de várias semanas; `pilotId` com a data embutida, NUNCA
+ * reaproveitado (mesmo padrão dos pilotos 1-3 e das duas cotas de
+ * visão). Documento agregado próprio
+ * (`valeria_meta_pilot_budget/pilot_4_retomada_dezembro_2026-12-03`) e
+ * reservas (`{pilotId}__{dedupeKey}`) totalmente separados — nunca lê/
+ * escreve em nenhum piloto anterior, nenhum deles é resetado por esta
+ * config.
+ *
+ * Números exatos autorizados nesta rodada: até 10 chamadas pagas,
+ * US$0,50 no total, US$0,05 reservado por chamada (10 × 0,05 = 0,50 —
+ * o teto de mensagens e o de custo se reforçam mutuamente, igual ao
+ * desenho dos pilotos anteriores). Mesmo número de teste pessoal já
+ * autorizado em rodadas anteriores (nunca um novo número/canal). Cobre
+ * o turno INTEIRO por mensagem (texto e/ou imagem) — a mesma reserva
+ * gate tanto uma resposta de texto quanto uma análise visual, porque
+ * ambas passam pela MESMA chamada a reservePilotBudgetForMessage em
+ * meta_webhook.ts antes de qualquer chamada real à OpenAI, texto ou
+ * multimodal.
+ */
+export const PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG: PilotBudgetConfig = {
+  pilotId: "pilot_4_retomada_dezembro_2026-12-03",
+  authorizedNumber: "556299396135",
+  maxMessages: 10,
+  maxCostUsdTotal: 0.5,
+  perMessageReserveUsd: 0.05,
+};
+
 export type PilotBudgetBlockReason = "NUMBER_NOT_IN_PILOT" | "MAX_MESSAGES_REACHED" | "BUDGET_INSUFFICIENT";
 
 export type PilotBudgetReserveResult =

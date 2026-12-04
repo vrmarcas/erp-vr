@@ -128,15 +128,17 @@ jest.mock("../meta_brain_wiring", () => {
 import { handleMetaWebhookPost } from "../meta_webhook";
 import { REAL_BRAIN_ACTIVATION_ENV_VAR, resolveBrainForEvent } from "../meta_brain_wiring";
 import { OPENAI_API_KEY_ENV_VAR } from "../local_shadow_harness";
-import { getPilotBudgetStatus, PILOT_3_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
+import { getPilotBudgetStatus, PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
 
-// Rodada "conectar piloto 2 ao webhook real" (2026-10-28) — o caminho
-// real de meta_webhook.ts agora usa explicitamente PILOT_3_BUDGET_CONFIG
-// (piloto 1 já esgotou sua cota, 3/3) — este arquivo testa o webhook
-// PUBLICADO de ponta a ponta, então precisa ler/validar o MESMO
-// documento que o código publicado realmente usa.
+// Rodada "retomada urgente para teste comercial" (2026-12-03) — o
+// caminho real de meta_webhook.ts agora usa explicitamente
+// PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG (pilotos 1-3 já esgotaram
+// suas cotas entre 28-29/10, sem nenhuma chamada paga desde então) —
+// este arquivo testa o webhook PUBLICADO de ponta a ponta, então
+// precisa ler/validar o MESMO documento que o código publicado
+// realmente usa.
 const APP_SECRET = "meta_app_secret_pilot_budget_teste";
-const PILOT_PHONE = PILOT_3_BUDGET_CONFIG.authorizedNumber; // mesmo número do piloto autorizado de verdade — nunca um número de teste divergente.
+const PILOT_PHONE = PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG.authorizedNumber; // mesmo número do piloto autorizado de verdade — nunca um número de teste divergente.
 const OUTRO_NUMERO = "5511999998888"; // fora da allowlist do piloto, de propósito.
 
 function sign(body: Buffer): string {
@@ -306,29 +308,36 @@ afterEach(() => {
 });
 
 describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_budget_guard.ts)", () => {
-  test("1ª mensagem do piloto 2 autorizada — chega de verdade à OpenAI (mockada) e ao envio; 2ª é bloqueada ANTES de qualquer chamada paga (maxMessages:1)", async () => {
+  test("piloto 4 (2026-12-03): as 10 mensagens autorizadas chegam de verdade à OpenAI (mockada); a 11ª é bloqueada ANTES de qualquer chamada paga (maxMessages:10/US$0,50)", async () => {
     const calls = okOpenAiFetchMock();
 
-    const req1 = fakePostReq(msgEvent("wamid.PILOTO2_MSG1", PILOT_PHONE, "mensagem 1", 1700000101));
-    const res1 = fakeRes();
-    await handleMetaWebhookPost(req1, res1 as never);
-    expect(res1.statusCode).toBe(200);
+    // Esgota as 10 mensagens autorizadas — cada uma precisa chegar de verdade à OpenAI (mockada).
+    for (let i = 1; i <= 10; i++) {
+      const req = fakePostReq(msgEvent(`wamid.PILOTO4_MSG${i}`, PILOT_PHONE, `mensagem ${i}`, 1700000100 + i));
+      const res = fakeRes();
+      await handleMetaWebhookPost(req, res as never);
+      expect(res.statusCode).toBe(200);
+    }
+    const openAiCallsApos10 = calls.filter((c) => c.url.includes("api.openai.com")).length;
+    expect(openAiCallsApos10).toBe(10); // PROVA: as 10 chegaram de verdade à OpenAI (mockada).
 
-    const openAiCallsApos1 = calls.filter((c) => c.url.includes("api.openai.com")).length;
-    expect(openAiCallsApos1).toBe(1); // PROVA: a 1ª chegou de verdade à OpenAI (mockada).
+    const status10 = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
+    expect(status10.messagesCount).toBe(10);
+    expect(status10.messagesRemaining).toBe(0); // maxMessages:10 — já esgotada após a 10ª (o teto REAL que bloqueia a 11ª, provado abaixo).
+    // costUsdRemaining fica bem ACIMA de 0 aqui de propósito: reconcilePilotBudgetAfterCall já
+    // substituiu a reserva de pior caso (US$0,05/chamada) pelo custo real, bem menor, de cada
+    // chamada mockada — mesmo comportamento documentado em meta_pilot_budget_guard.ts (nunca
+    // aumenta além do reservado, mas sempre reduz para o custo real observado). O teto que
+    // efetivamente bloqueia a 11ª é maxMessages, não o orçamento em si — confirmado acima.
 
-    const status1 = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
-    expect(status1.messagesCount).toBe(1);
-    expect(status1.messagesRemaining).toBe(0); // maxMessages:1 — já esgotada após a 1ª.
+    // 11ª mensagem — mesma allowlist, mesmo número, mas o piloto 4 já esgotou sua cota de 10/US$0,50.
+    const req11 = fakePostReq(msgEvent("wamid.PILOTO4_MSG11", PILOT_PHONE, "mensagem 11", 1700000200));
+    const res11 = fakeRes();
+    await handleMetaWebhookPost(req11, res11 as never);
+    expect(res11.statusCode).toBe(200); // nunca vira erro — só não processa de verdade (mesmo padrão de kill switch silencioso).
 
-    // 2ª mensagem — mesma allowlist, mesmo número, mas o piloto 2 já esgotou sua cota de 1.
-    const req2 = fakePostReq(msgEvent("wamid.PILOTO2_MSG2", PILOT_PHONE, "mensagem 2", 1700000200));
-    const res2 = fakeRes();
-    await handleMetaWebhookPost(req2, res2 as never);
-    expect(res2.statusCode).toBe(200); // nunca vira erro — só não processa de verdade (mesmo padrão de kill switch silencioso).
-
-    const openAiCallsApos2 = calls.filter((c) => c.url.includes("api.openai.com")).length;
-    expect(openAiCallsApos2).toBe(1); // PROVA CENTRAL: a 2ª NUNCA chegou a api.openai.com — bloqueada antes de qualquer chamada paga.
+    const openAiCallsApos11 = calls.filter((c) => c.url.includes("api.openai.com")).length;
+    expect(openAiCallsApos11).toBe(10); // PROVA CENTRAL: a 11ª NUNCA chegou a api.openai.com — bloqueada antes de qualquer chamada paga.
   });
 
   test("resposta final do piloto 3 é encaminhada à Graph API com o destinatário normalizado (9º dígito BR) — nunca o 'from' cru do webhook", async () => {
@@ -373,7 +382,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     const openAiCalls = calls.filter((c) => c.url.includes("api.openai.com")).length;
     expect(openAiCalls).toBe(1); // nunca 2 — o dedup de evento (meta_idempotency.ts) já barra antes de chegar ao piloto.
 
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // nunca 2.
   });
 
@@ -392,7 +401,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(res.statusCode).toBe(200);
 
     expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false);
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(0); // kill switch desligado nem chega a reservar — confirma que o piloto não "gasta" cota à toa.
   });
 
@@ -405,7 +414,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     expect(res.statusCode).toBe(200);
 
     expect(calls.some((c) => c.url.includes("api.openai.com"))).toBe(false); // bloqueado já na 4ª camada (meta_brain_wiring.ts authorizedNumbers), antes mesmo do guard do piloto.
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(0);
   });
 
@@ -427,9 +436,9 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
     expect(res.statusCode).toBe(500); // Meta deve fazer retry — comportamento já existente de handleMetaWebhookPost, inalterado.
 
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // a reserva FOI feita (requisito: reservar ANTES da chamada) e continua contando.
-    expect(status.costUsdReserved).toBeCloseTo(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd, 6); // nunca devolvida — reconcilePilotBudgetAfterCall nunca foi chamada, porque o `await` lançou.
+    expect(status.costUsdReserved).toBeCloseTo(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG.perMessageReserveUsd, 6); // nunca devolvida — reconcilePilotBudgetAfterCall nunca foi chamada, porque o `await` lançou.
   });
 
   test("timeout de rede real da OpenAI — ValeriaLlmBrain captura internamente (nunca lança); webhook responde 200 e reconcilia para o custo real observado (zero)", async () => {
@@ -451,7 +460,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
     await handleMetaWebhookPost(req, res as never);
 
     expect(res.statusCode).toBe(200); // ValeriaLlmBrain não lança — comportamento já existente, inalterado por este piloto.
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // a mensagem contou para a cota do piloto mesmo sem resposta — é uma tentativa real.
     expect(status.costUsdReserved).toBeCloseTo(0, 6); // reconciliado para o custo real (zero tokens cobrados nesta falha de rede) — nunca o pior caso.
 
@@ -488,7 +497,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(1); // resposta simples — nunca precisa de 2ª chamada.
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // PROVA: a resposta chegou de verdade ao envio (Graph API, mockada).
 
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       // custo = 1 chamada só (400 in / 60 out, preço gpt-5-mini): (400/1e6)*0.25 + (60/1e6)*2.00
       expect(status.costUsdReserved).toBeCloseTo((400 / 1_000_000) * 0.25 + (60 / 1_000_000) * 2.0, 6);
@@ -527,7 +536,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       const custoEsperadoChamada2 = (3897 / 1_000_000) * 0.25 + (284 / 1_000_000) * 2.0;
       const somaEsperada = custoEsperadoChamada1 + custoEsperadoChamada2; // ≈ US$0,002799 — o valor real observado no piloto.
 
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1); // 1 mensagem do usuário = 1 unidade de cota, mesmo com 2 chamadas internas.
       expect(status.costUsdReserved).toBeCloseTo(somaEsperada, 6); // NUNCA só custoEsperadoChamada2 (≈0,00154) — esse era o bug.
       expect(status.costUsdReserved).toBeGreaterThan(custoEsperadoChamada2); // prova direta de que a 1ª chamada não foi perdida.
@@ -564,10 +573,10 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       expect(sendBody.text?.body).toBe("Recebi sua mensagem! Só um instante, já volto com você.");
       expect(sendBody.to).toBe("5562999396135"); // mesmo destinatário normalizado da resposta real.
 
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as chamadas que rodaram ANTES do corte continuam contabilizadas — nunca perdidas.
-      expect(status.costUsdReserved).toBeLessThan(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
+      expect(status.costUsdReserved).toBeLessThan(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG.perMessageReserveUsd); // bem abaixo do pior caso reservado (US$0,05).
       warnSpy.mockRestore();
     });
 
@@ -587,11 +596,11 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       const req = fakePostReq(msgEvent("wamid.LIMITEFINANCEIRO1", PILOT_PHONE, "quero uma placa personalizada bem detalhada", 1700001250));
       await handleMetaWebhookPost(req, fakeRes() as never);
 
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       // maxToolIterations=4 já limitaria a 4 chamadas reais de qualquer
       // forma (~US$0,0084×4≈0,0336, ainda abaixo de US$0,05) — mesmo
       // assim, nunca excede o pior caso reservado por mensagem.
-      expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_3_BUDGET_CONFIG.perMessageReserveUsd);
+      expect(status.costUsdReserved).toBeLessThanOrEqual(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG.perMessageReserveUsd);
       expect(status.messagesCount).toBe(1);
 
       // Sem FINAL_TEXT (bloqueado pelo cost guard), mas ainda assim a
@@ -613,7 +622,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       await handleMetaWebhookPost(req, res as never);
 
       expect(res.statusCode).toBe(200); // executeTool devolve TOOL_NOT_REGISTERED de forma controlada (meta_brain_tools.ts:1674) — nunca lança.
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1);
       expect(status.costUsdReserved).toBeGreaterThan(0); // as 2 chamadas reais (mesmo com a 1ª pedindo uma ferramenta inexistente) foram contabilizadas.
     });
@@ -729,7 +738,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
       await handleMetaWebhookPost(req, res as never);
 
       expect(res.statusCode).toBe(200); // a falha de ENVIO da contingência nunca deve virar 500 — a reconciliação do orçamento já aconteceu antes, de propósito.
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1); // cota consumida normalmente — a tentativa de responder foi real, mesmo que o envio final tenha falhado.
     });
 
@@ -804,7 +813,7 @@ describe("webhook publicado + piloto de orçamento/cota persistente (meta_pilot_
 
       expect(res.statusCode).toBe(200); // resposta foi gerada e uma tentativa de envio foi feita — webhook não quebra pela Meta recusar.
       expect(calls.some((c) => c.url.includes("/messages"))).toBe(true); // a TENTATIVA de envio aconteceu — a Graph API é quem recusou (FALHA, não "nada foi tentado").
-      const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+      const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
       expect(status.messagesCount).toBe(1); // cota consumida normalmente — mensagem recebida e processada de verdade.
     });
 

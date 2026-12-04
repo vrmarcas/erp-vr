@@ -123,11 +123,11 @@ jest.mock("firebase-functions", () => ({
 import { handleMetaWebhookPost } from "../meta_webhook";
 import { REAL_BRAIN_ACTIVATION_ENV_VAR } from "../meta_brain_wiring";
 import { OPENAI_API_KEY_ENV_VAR } from "../local_shadow_harness";
-import { getPilotBudgetStatus, PILOT_3_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
+import { getPilotBudgetStatus, PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG } from "../meta_pilot_budget_guard";
 import { HOMOLOG_PROJECT_ID } from "../environment_guard";
 
 const APP_SECRET = "meta_app_secret_vision_teste";
-const PILOT_PHONE = PILOT_3_BUDGET_CONFIG.authorizedNumber;
+const PILOT_PHONE = PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG.authorizedNumber;
 const PHONE_NUMBER_ID = "1";
 const MEDIA_TEMP_URL = "https://lookaside.fbsbx.com/temp/foto_ambiente";
 
@@ -400,7 +400,7 @@ describe("webhook publicado + visão multimodal (meta_image_intake.ts + llm_prov
     await handleMetaWebhookPost(fakePostReq(payload), fakeRes() as never); // mesmo wamid.
     expect(calls.filter((c) => c.url.includes("api.openai.com")).length).toBe(1); // nunca 2.
 
-    const status = await getPilotBudgetStatus(PILOT_3_BUDGET_CONFIG);
+    const status = await getPilotBudgetStatus(PILOT_4_RETOMADA_DEZEMBRO_BUDGET_CONFIG);
     expect(status.messagesCount).toBe(1); // cota do piloto 3 consumida normalmente, 1 vez só.
 
     // Kill switch:
