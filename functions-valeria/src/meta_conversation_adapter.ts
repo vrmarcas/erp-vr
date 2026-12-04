@@ -51,7 +51,7 @@ export interface HomologMensagem {
   type: string | null;
   text: string | null;
   timestampMs: number;
-  origem?: "backend" | "humano";
+  origem?: "backend" | "ia" | "humano";
   /**
    * Rodada "visão e briefing comercial" (2026-10-28) — já era gravado por
    * `persistInboundHomolog` (linha abaixo), mas faltava na interface;
@@ -60,6 +60,18 @@ export interface HomologMensagem {
    * de escrita, só do tipo já refletindo o que já era persistido.
    */
   mediaRef?: MetaMediaRef | null;
+  /**
+   * Rodada "corrigir contexto temporal + persistir respostas da IA"
+   * (2026-12-03) — já era gravado por `persistInboundHomolog`/
+   * `persistOutboundHomolog` (`createdAt: Date.now()`) desde sempre, mas
+   * faltava na interface. É o carimbo do PRÓPRIO servidor (nunca o
+   * `timestamp` que a Meta manda no payload, que é só o relógio do
+   * remetente) — por isso é o único campo confiável para decidir corte de
+   * sessão (ver `trimToActiveSession` abaixo). `timestampMs` continua
+   * sendo o campo de ORDENAÇÃO cronológica (inalterado) — os dois têm
+   * papéis diferentes, nunca um substituindo o outro.
+   */
+  createdAt: number;
 }
 
 /**
@@ -139,7 +151,7 @@ export async function persistOutboundHomolog(opts: {
   externalMessageId: string | null;
   idempotencyKey: string;
   text: string | null;
-  origem: "backend" | "humano";
+  origem: "backend" | "ia" | "humano";
 }): Promise<void> {
   const conversaId = conversaDocId(opts.phoneNumberId, opts.to);
   const ref = admin.firestore().collection(HOMOLOG_CONVERSAS_COL).doc(conversaId);
@@ -339,4 +351,62 @@ export async function claimAutoSendIfIaMode(phoneNumberId: string, from: string)
     tx.set(ref, { lastAutoSendClaimedAt: Date.now() }, { merge: true });
     return { allowed: true } as const;
   });
+}
+
+// ── Política de sessão (contexto ativo do GPT, nunca o histórico persistido) ──
+
+/**
+ * Rodada "corrigir contexto temporal + persistir respostas da IA"
+ * (2026-12-03) — achado real do primeiro teste do Piloto 4: um número de
+ * teste reutilizado em várias rodadas ao longo de semanas tinha mensagens
+ * de OUTUBRO sobre um produto diferente ("placa na parede") ainda dentro
+ * da janela das `historyLimit` (10) mensagens mais recentes — o GPT tratou
+ * a pergunta genérica de hoje como continuação daquela conversa antiga.
+ *
+ * 24h de inatividade (sugestão do pedido, adotada) — nunca configurável
+ * em runtime, só esta constante, mesmo padrão de "uma linha, nunca troca
+ * dinâmica" já usado para o piloto de orçamento ativo (meta_webhook.ts).
+ */
+export const SESSION_INACTIVITY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pura, testável sem Firestore. Decide se duas mensagens CONSECUTIVAS
+ * (por `createdAt` — o relógio do PRÓPRIO servidor no momento em que
+ * persistimos, nunca `timestampMs`, que vem do payload da Meta e reflete
+ * o relógio do remetente) ainda pertencem à mesma sessão ativa.
+ */
+export function isSameActiveSession(previousCreatedAtMs: number, nextCreatedAtMs: number, inactivityThresholdMs: number = SESSION_INACTIVITY_MS): boolean {
+  return nextCreatedAtMs - previousCreatedAtMs <= inactivityThresholdMs;
+}
+
+/**
+ * Pura, testável sem Firestore — NUNCA apaga nada do Firestore, só decide
+ * o que entra no CONTEXTO ATIVO que vai para o GPT. Histórico completo
+ * continua em `valeria_meta_homolog_conversas/.../mensagens` para sempre
+ * (preservação explícita, ver pedido desta rodada).
+ *
+ * Recebe a lista já em ordem cronológica (mesmo contrato de
+ * `getRecentHomologMessages`) e anda de trás para frente (da mensagem
+ * mais recente — sempre a que está sendo processada agora, já persistida
+ * antes desta chamada — para a mais antiga), cortando no primeiro
+ * intervalo entre `createdAt` consecutivos que exceda o limiar. Nunca
+ * depende só de contagem fixa: uma conversa recente e contínua mantém
+ * todas as `historyLimit` mensagens; uma conversa com um gap grande
+ * (retomada depois de vários dias, ou histórico antigo de outro produto)
+ * é cortada exatamente no gap, isolando a sessão atual de qualquer
+ * sessão anterior — mesmo que ambas sejam sobre o MESMO número de
+ * telefone.
+ */
+export function trimToActiveSession<T extends { createdAt: number }>(messagesChronological: T[], inactivityThresholdMs: number = SESSION_INACTIVITY_MS): T[] {
+  if (messagesChronological.length === 0) return messagesChronological;
+  let cutIndex = 0;
+  for (let i = messagesChronological.length - 1; i > 0; i--) {
+    const prev = messagesChronological[i - 1];
+    const cur = messagesChronological[i];
+    if (!isSameActiveSession(prev.createdAt, cur.createdAt, inactivityThresholdMs)) {
+      cutIndex = i;
+      break;
+    }
+  }
+  return messagesChronological.slice(cutIndex);
 }

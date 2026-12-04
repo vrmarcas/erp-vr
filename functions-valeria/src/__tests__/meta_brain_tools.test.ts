@@ -407,6 +407,7 @@ describe("Operações duplicadas com efeito — idempotência preservada", () =>
       conversationId: "c1", promovido: true, promovidoParaTipo: "vitre_rascunho", promovidoParaId: "draft1",
       matchedProductId: "p1", baseCatalogGroupId: null, catalogGroupId: null, category: null, isTest: false,
       fields: { quantity: 1, customDimensions: null },
+      updatedAt: Date.now(), // mesma sessão (rodada "corrigir contexto temporal", 2026-12-03) — nunca tratado como stale.
     });
     (computeQualificationState as jest.Mock).mockReturnValue({ qualificationStatus: "QUALIFYING_CATALOG_UNMAPPED", missingFields: [] });
 

@@ -285,13 +285,20 @@ describe("webhook publicado + visão multimodal (meta_image_intake.ts + llm_prov
 
   test("imagem acompanhada de medidas informadas por texto numa mensagem anterior — histórico preserva a medida como texto (nunca perdida), imagem some multimodal só no turno atual", async () => {
     colStore("valeria_meta_homolog_conversas")[`${PHONE_NUMBER_ID}__${PILOT_PHONE}`] = { modoAtendimento: "ia" };
+    // Rodada "corrigir contexto temporal" (2026-12-03) — `createdAt`
+    // precisa estar DENTRO da mesma sessão ativa (24h) da mensagem nova
+    // abaixo, senão `trimToActiveSession` corretamente descarta como
+    // histórico de sessão encerrada (é exatamente o comportamento que a
+    // correção introduziu — ver meta_conversation_adapter.ts). `timestampMs`
+    // continua um valor fixo antigo de propósito (prova que a ORDENAÇÃO
+    // cronológica — campo diferente — nunca é o que decide corte de sessão).
     colStore(`valeria_meta_homolog_conversas/${PHONE_NUMBER_ID}__${PILOT_PHONE}/mensagens`)["wamid.MEDIDA1"] = {
       externalMessageId: "wamid.MEDIDA1",
       direction: "inbound",
       type: "text",
       text: "Preciso de algo com uns 40x30cm",
       timestampMs: 1700010290000,
-      createdAt: 1700010290000,
+      createdAt: Date.now() - 60_000,
     };
 
     const calls = fullFetchMock({ openAi: [openAiTextResponse("Certo, considerando o tamanho que você passou, deixa eu confirmar o material.")] });

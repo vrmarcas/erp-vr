@@ -13,6 +13,7 @@ jest.mock("../meta_idempotency", () => ({
 
 jest.mock("../meta_conversation_adapter", () => ({
   getRecentHomologMessages: jest.fn(async () => []),
+  trimToActiveSession: jest.fn((msgs: unknown[]) => msgs),
 }));
 
 jest.mock("../meta_brain_tools", () => ({

@@ -77,6 +77,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
+import { SESSION_INACTIVITY_MS } from "./meta_conversation_adapter";
 import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, ATENDIMENTOS_COL, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 // Ponte Central↔ERP (2026-10-28) — REAL_ATUALIZAR_QUALIFICACAO_DEPS (deps
@@ -709,9 +710,29 @@ export async function executeAtualizarQualificacao(
     }
   }
 
+  const draftCarregado = await deps.loadCatalogDraft(context.conversationId);
+  // Rodada "corrigir contexto temporal + verificar qualificação
+  // persistida" (2026-12-03) — achado real: filtrar o HISTÓRICO de
+  // mensagens (trimToActiveSession) não bastava sozinho — um
+  // CatalogDraft (categoria/dimensões/material já "confirmados" numa
+  // sessão de semanas atrás) continuava sendo carregado e mesclado como
+  // se fosse do atendimento ATUAL, mesmo com o histórico de mensagens já
+  // corrigido. Mesma janela de 24h, mesmo motivo: um draft não
+  // promovido, parado por mais tempo que isso, pertence a uma sessão
+  // encerrada — nunca reutilizado para qualificar um pedido novo. O
+  // documento ANTIGO nunca é apagado (histórico/auditoria preservados);
+  // só não é mais a base da conversa atual — a próxima gravação
+  // (`saveCatalogDraft`, mesmo `conversationId`) sobrescreve o
+  // documento, exatamente como já acontecia para qualquer edição normal
+  // de draft (nunca um documento permanente — ver catalog_draft.ts).
+  const draftEstaveis = draftCarregado && Date.now() - draftCarregado.updatedAt <= SESSION_INACTIVITY_MS ? draftCarregado : null;
   const draftAtual =
-    (await deps.loadCatalogDraft(context.conversationId)) ||
-    emptyCatalogDraft(context.conversationId, null, await deriveIsTestDoAtendimentoMetaReal(identityForName.ok ? identityForName.atendimentoId : null));
+    draftEstaveis ??
+    emptyCatalogDraft(
+      context.conversationId,
+      draftCarregado?.atendimentoId ?? null,
+      draftCarregado?.isTest ?? (await deriveIsTestDoAtendimentoMetaReal(identityForName.ok ? identityForName.atendimentoId : null))
+    );
 
   const categoria = input.categoria || draftAtual.category || null;
   const configs = categoria ? [await getActiveCatalogConfig(categoria)].filter((c): c is NonNullable<typeof c> => !!c) : await getAllActiveCatalogConfigs();

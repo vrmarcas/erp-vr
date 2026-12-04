@@ -32,6 +32,7 @@ jest.mock("../meta_brain_tools", () => ({
 
 jest.mock("../meta_conversation_adapter", () => ({
   getRecentHomologMessages: jest.fn(async () => []),
+  trimToActiveSession: jest.fn((msgs: unknown[]) => msgs),
 }));
 
 d("fencing do lock de turno — Firestore Emulator real (cenários 11-14 da Fase 3.3)", () => {

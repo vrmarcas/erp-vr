@@ -42,7 +42,7 @@ import type { LlmChatRequest, LlmMessage, LlmToolCallingClient, LlmToolSchema } 
 import { buildSystemPrompt, PROMPT_VERSION } from "./meta_brain_prompt";
 import { executeTool, listToolSchemas } from "./meta_brain_tools";
 import { findToolClassification } from "./commercial_tools_classification";
-import { getRecentHomologMessages, type HomologMensagem } from "./meta_conversation_adapter";
+import { getRecentHomologMessages, trimToActiveSession, type HomologMensagem } from "./meta_conversation_adapter";
 import { acquireBrainTurnLock, releaseBrainTurnLock } from "./meta_idempotency";
 import { buildTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
 import { resolveAtendimentoIdForHandoff, confirmNameAskedIfSuggested } from "./meta_identity_bridge";
@@ -413,9 +413,17 @@ export class ValeriaLlmBrain implements ValeriaBrain {
     // usado para ligar a resposta persistida aos registros de
     // observabilidade deste mesmo turno (valeria_briefing_patch_log).
     executionContext.executionId = `turn_${crypto.randomUUID()}`;
+    // Rodada "corrigir contexto temporal" (2026-12-03) — `trimToActiveSession`
+    // (meta_conversation_adapter.ts) recorta para a SESSÃO ATIVA mais
+    // recente ANTES de virar mensagens do LLM — nunca apaga nada do
+    // Firestore (getRecentHomologMessages continua lendo o histórico
+    // completo normalmente), só decide o que entra no CONTEXTO deste
+    // turno. `this.historyLoader` (injeção de teste/shadow) continua
+    // intocado — é um ponto de substituição explícito do chamador, não
+    // o caminho real do webhook publicado.
     const history = this.historyLoader
       ? await this.historyLoader(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)
-      : historyToLlmMessages(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit));
+      : historyToLlmMessages(trimToActiveSession(await getRecentHomologMessages(evt.message.phoneNumberId, evt.message.from, this.limits.historyLimit)));
 
     // Rodada "visão e briefing comercial" (2026-10-28) — `evt.imageForAnalysis`
     // só existe quando o download/armazenamento privado desta MESMA

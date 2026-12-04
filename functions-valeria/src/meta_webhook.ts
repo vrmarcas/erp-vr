@@ -58,6 +58,7 @@ import {
   persistAppStateSyncEvent,
   persistHistorySyncEvent,
   claimAutoSendIfIaMode,
+  persistOutboundHomolog,
 } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
 import type { MetaCanonicalEvent, MetaInboundMessage, MetaStatusEvent } from "./meta_types";
@@ -345,17 +346,41 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
         } else {
           const to = paraE164BR(evt.from)?.replace(/^\+/, "") ?? evt.from;
           const idempotencyKey = `meta_brain_contingency_${crypto.createHash("sha256").update(evt.externalMessageId).digest("hex").slice(0, 32)}`;
-          await sendMetaMessage(
+          const contingenciaText = "Recebi sua mensagem! Só um instante, já volto com você.";
+          const sendResult = await sendMetaMessage(
             {
               kind: "text",
               phoneNumberId: evt.phoneNumberId,
               to,
               idempotencyKey,
-              text: "Recebi sua mensagem! Só um instante, já volto com você.",
+              text: contingenciaText,
               replyToMessageId: evt.externalMessageId,
             },
             accessToken
           );
+          // Rodada "persistir respostas da IA" (2026-12-03) — só grava como
+          // enviada quando a Meta de fato aceitou (ok:true +
+          // externalMessageId real dela, nunca um id inventado aqui) —
+          // nunca para "rejected"/"rate_limited"/"timeout"/etc. (ver
+          // sendMetaMessage/meta_message_sender.ts).
+          if (sendResult.ok && sendResult.externalMessageId) {
+            // ACHADO REAL (testes desta rodada): `to` acima é o número
+            // NORMALIZADO (9º dígito BR, paraE164BR) usado para o envio de
+            // verdade — correto para a Graph API, mas DIFERENTE da chave
+            // de conversa que `persistInboundHomolog` usa (`evt.from`, cru,
+            // como a Meta manda). Persistir com `to` abriria um SEGUNDO
+            // documento de conversa, nunca visto por getRecentHomologMessages
+            // do atendimento real. Usa sempre `evt.from` aqui — a MESMA
+            // chave do lado inbound, nunca o número normalizado.
+            await persistOutboundHomolog({
+              phoneNumberId: evt.phoneNumberId,
+              to: evt.from,
+              externalMessageId: sendResult.externalMessageId,
+              idempotencyKey,
+              text: contingenciaText,
+              origem: "ia",
+            });
+          }
         }
       }
       return; // NoOpBrain, piloto bloqueado pelo orçamento, atendimento humano, ou contingência já enviada/suprimida acima.
@@ -368,7 +393,7 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       return;
     }
 
-    await sendMetaMessage(
+    const replySendResult = await sendMetaMessage(
       {
         kind: "text",
         phoneNumberId: reply.phoneNumberId,
@@ -379,6 +404,28 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       },
       accessToken
     );
+    // Rodada "persistir respostas da IA" (2026-12-03) — mesma disciplina
+    // da contingência acima: só grava quando a Meta de fato aceitou,
+    // sempre com o id REAL dela — nunca para um envio rejeitado. Isola a
+    // resposta real do turno (não a contingência) no histórico
+    // persistido, para que o PRÓXIMO turno veja o que a Valéria
+    // realmente disse (achado real: antes desta rodada, nenhuma resposta
+    // de IA ficava gravada — `persistOutboundHomolog` existia mas nunca
+    // era chamada no caminho real).
+    if (replySendResult.ok && replySendResult.externalMessageId) {
+      // Mesmo achado documentado acima: `reply.to` é o número normalizado
+      // usado para o ENVIO real — a chave de CONVERSA (persistência)
+      // precisa ser `evt.from`, a mesma que `persistInboundHomolog` usa,
+      // nunca o número normalizado (abriria uma conversa duplicada).
+      await persistOutboundHomolog({
+        phoneNumberId: reply.phoneNumberId,
+        to: evt.from,
+        externalMessageId: replySendResult.externalMessageId,
+        idempotencyKey: reply.idempotencyKey,
+        text: reply.text,
+        origem: "ia",
+      });
+    }
   }
 }
 
