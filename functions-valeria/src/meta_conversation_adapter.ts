@@ -27,6 +27,27 @@ function conversaDocId(phoneNumberId: string, from: string): string {
 
 export type ModoAtendimentoHomolog = "ia" | "humano";
 
+/**
+ * Rodada "corrigir confirmação ao cliente no handoff humano" (2026-12-04)
+ * — achado real do 5º teste do Piloto 4: o handoff de material não
+ * cadastrado bloqueava a IA corretamente (`modoAtendimento:"humano"`),
+ * mas a resposta final do próprio turno (que JÁ reconhecia o pedido) era
+ * suprimida pela checagem geral `claimAutoSendIfIaMode` — o cliente
+ * ficava sem nenhuma confirmação. Este marcador é a ÚNICA exceção: uma
+ * confirmação específica DESTE handoff, nunca uma liberação geral de
+ * envio em modo humano (ver `claimHandoffConfirmationSend`, que só
+ * libera exatamente esta mensagem, nunca mais).
+ */
+export interface PendingHandoffConfirmation {
+  /** Identificador único deste handoff (determinístico, nunca aleatório) — nunca reaproveitado por outro handoff. */
+  key: string;
+  /** Texto fixo determinado pelo backend (nunca uma chamada nova ao GPT). */
+  text: string;
+  /** true depois que `claimHandoffConfirmationSend` já reservou o envio — nunca reaberto, mesmo se o envio falhar depois. */
+  claimed: boolean;
+  createdAt: number;
+}
+
 export interface HomologConversaState {
   conversaId: string;
   phoneNumberId: string;
@@ -36,6 +57,8 @@ export interface HomologConversaState {
   createdAt: number;
   updatedAt: number;
   lastInboundAt: number | null;
+  /** Presente só enquanto existe uma confirmação de handoff pendente/reservada deste turno — ver `PendingHandoffConfirmation`. */
+  pendingHandoffConfirmation?: PendingHandoffConfirmation;
 }
 
 /** Lê o estado atual da conversa de homologação (nunca a coleção real `atendimentos`). */
@@ -227,6 +250,83 @@ function redactRaw(raw: unknown): unknown {
 export async function setModoAtendimentoHomolog(phoneNumberId: string, from: string, modo: ModoAtendimentoHomolog): Promise<void> {
   const conversaId = conversaDocId(phoneNumberId, from);
   await admin.firestore().collection(HOMOLOG_CONVERSAS_COL).doc(conversaId).set({ modoAtendimento: modo, updatedAt: Date.now() }, { merge: true });
+}
+
+/**
+ * Transição ESPECÍFICA para o handoff de material não cadastrado (rodada
+ * "corrigir confirmação ao cliente no handoff humano", 2026-12-04) —
+ * nunca usada por outro handoff/motivo. Transacional: só agenda uma
+ * confirmação pendente quando ESTA chamada é quem de fato transiciona
+ * `modoAtendimento` de "ia" para "humano" — requisito explícito "não
+ * liberar a confirmação se um humano já tiver assumido anteriormente ou
+ * houver intervenção humana concorrente" (seção 2). Se a conversa já
+ * estava em modo humano (handoff anterior, echo do vendedor, ou corrida
+ * concorrente que ganhou a transação primeiro), `triggered:false` — nunca
+ * sobrescreve o estado existente, nunca agenda uma segunda confirmação.
+ */
+export async function setModoAtendimentoHumanoComHandoffPendente(
+  phoneNumberId: string,
+  from: string,
+  handoffKey: string,
+  confirmationText: string
+): Promise<{ triggered: boolean }> {
+  const db = admin.firestore();
+  const conversaId = conversaDocId(phoneNumberId, from);
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const existing = snap.exists ? (snap.data() as HomologConversaState) : null;
+    if (existing?.modoAtendimento === "humano") {
+      return { triggered: false };
+    }
+    const now = Date.now();
+    tx.set(
+      ref,
+      {
+        conversaId,
+        phoneNumberId,
+        from,
+        modoAtendimento: "humano" as ModoAtendimentoHomolog,
+        resolvido: existing?.resolvido ?? false,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        pendingHandoffConfirmation: { key: handoffKey, text: confirmationText, claimed: false, createdAt: now } as PendingHandoffConfirmation,
+      },
+      { merge: true }
+    );
+    return { triggered: true };
+  });
+}
+
+export type HandoffConfirmationClaimResult =
+  | { allowed: true; text: string }
+  | { allowed: false; reason: "HANDOFF_NAO_PENDENTE" | "JA_CONFIRMADO" };
+
+/**
+ * Checagem TARDIA e transacional, análoga a `claimAutoSendIfIaMode`, mas
+ * restrita a UMA confirmação específica (`handoffKey`) — nunca uma
+ * liberação geral de envio em modo humano. Idempotente: uma segunda
+ * chamada com a MESMA `handoffKey` (reentrância dentro do mesmo processo,
+ * nunca duplicidade de webhook — esta já é bloqueada antes, em
+ * meta_idempotency.ts) sempre devolve `JA_CONFIRMADO`, nunca um segundo
+ * envio.
+ */
+export async function claimHandoffConfirmationSend(phoneNumberId: string, from: string, handoffKey: string): Promise<HandoffConfirmationClaimResult> {
+  const db = admin.firestore();
+  const ref = db.collection(HOMOLOG_CONVERSAS_COL).doc(conversaDocId(phoneNumberId, from));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const state = snap.exists ? (snap.data() as HomologConversaState) : null;
+    const pending = state?.pendingHandoffConfirmation;
+    if (!pending || pending.key !== handoffKey) {
+      return { allowed: false, reason: "HANDOFF_NAO_PENDENTE" } as const;
+    }
+    if (pending.claimed) {
+      return { allowed: false, reason: "JA_CONFIRMADO" } as const;
+    }
+    tx.set(ref, { pendingHandoffConfirmation: { ...pending, claimed: true } }, { merge: true });
+    return { allowed: true, text: pending.text } as const;
+  });
 }
 
 // ── Coexistence ──────────────────────────────────────────────────────────

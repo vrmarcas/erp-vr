@@ -84,6 +84,9 @@ export const REAL_TEST_HARNESS_ATUALIZAR_QUALIFICACAO_DEPS = {
   // de uma conversa (`valeria_meta_homolog_conversas`), só o Firestore
   // Emulator/dados isolados de teste.
   setModoAtendimentoHomolog: async () => {},
+  // Rodada "corrigir confirmação ao cliente no handoff humano"
+  // (2026-12-04) — mesma disciplina acima: nunca toca estado real.
+  setModoAtendimentoHumanoComHandoffPendente: async () => ({ triggered: false }),
 };
 
 const REAL_TEST_HARNESS_TOOL_HANDLERS: Record<string, (validatedInput: unknown, context: TrustedExecutionContext) => Promise<unknown>> = {

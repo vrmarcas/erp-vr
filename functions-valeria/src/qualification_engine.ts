@@ -495,6 +495,16 @@ export interface QualificationPersistence {
    * até revisão humana.
    */
   materialNotFoundHandoffRequested: boolean;
+  /**
+   * Rodada "corrigir confirmação ao cliente no handoff humano"
+   * (2026-12-04) — true SÓ quando ESTA chamada (nunca uma anterior, nunca
+   * a ramificação idempotente `materialNaoEncontradoJaTratado`) é quem de
+   * fato acionou o handoff e transicionou `modoAtendimento` para
+   * "humano" — usado por `meta_webhook.ts` para decidir se existe uma
+   * confirmação específica deste turno a enviar ao cliente (nunca uma
+   * liberação geral de envio em modo humano).
+   */
+  materialNotFoundHandoffNewlyTriggered: boolean;
 }
 
 export interface QualificationEngineOutput {

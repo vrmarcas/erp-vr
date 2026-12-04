@@ -58,6 +58,7 @@ import {
   persistAppStateSyncEvent,
   persistHistorySyncEvent,
   claimAutoSendIfIaMode,
+  claimHandoffConfirmationSend,
   persistOutboundHomolog,
 } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
@@ -323,6 +324,68 @@ async function processEvent(evt: MetaCanonicalEvent): Promise<void> {
       const callsThisTurn = brainCostGuardSession.telemetry.slice(telemetryLengthBeforeCall);
       const actualCostUsd = callsThisTurn.reduce((sum, call) => sum + (call.blocked ? 0 : call.costUsd), 0);
       await reconcilePilotBudgetAfterCall(evt.dedupeKey, actualCostUsd, ACTIVE_PILOT_BUDGET_CONFIG);
+    }
+
+    // Rodada "corrigir confirmação ao cliente no handoff humano"
+    // (2026-12-04) — ACHADO REAL (5º teste real do Piloto 4): o handoff
+    // de material não cadastrado bloqueava a IA corretamente
+    // (`modoAtendimento:"humano"`), mas a resposta final do próprio
+    // turno era suprimida pela checagem geral de envio automático
+    // (`claimAutoSendIfIaMode`, mais abaixo) por já estar em modo humano
+    // — o cliente ficava sem NENHUMA confirmação. Independente de
+    // `reply` (a confirmação nunca depende do texto que o GPT gerou,
+    // nunca uma chamada nova ao provedor): procura, no rastro JÁ
+    // capturado deste turno (nenhum canal novo), a chamada de
+    // `atualizar_qualificacao` que acionou de fato este handoff
+    // (`materialNotFoundHandoffNewlyTriggered===true` — nunca a
+    // ramificação idempotente de um handoff já existente) e tenta
+    // reivindicar o envio da ÚNICA confirmação agendada para ele.
+    const handoffToolCall = brainInvocation.trace?.toolCalls.find(
+      (call) =>
+        call.toolName === "atualizar_qualificacao" &&
+        call.ok &&
+        (call.resultData as { materialNotFoundHandoffNewlyTriggered?: boolean } | null)?.materialNotFoundHandoffNewlyTriggered === true
+    );
+    if (handoffToolCall) {
+      const handoffResult = handoffToolCall.resultData as { materialNotFoundHandoffKey?: string | null };
+      const handoffKey = handoffResult.materialNotFoundHandoffKey ?? null;
+      if (handoffKey) {
+        const confirmationClaim = await claimHandoffConfirmationSend(evt.phoneNumberId, evt.from, handoffKey);
+        if (!confirmationClaim.allowed) {
+          console.warn(`[meta_webhook] confirmação de handoff não enviada (motivo=${confirmationClaim.reason}).`);
+        } else {
+          const to = paraE164BR(evt.from)?.replace(/^\+/, "") ?? evt.from;
+          const confirmationIdempotencyKey = `meta_brain_handoff_confirmation_${crypto.createHash("sha256").update(handoffKey).digest("hex").slice(0, 32)}`;
+          const confirmationSendResult = await sendMetaMessage(
+            {
+              kind: "text",
+              phoneNumberId: evt.phoneNumberId,
+              to,
+              idempotencyKey: confirmationIdempotencyKey,
+              text: confirmationClaim.text,
+              replyToMessageId: evt.externalMessageId,
+            },
+            accessToken
+          );
+          // Mesma disciplina do resto deste arquivo: só persiste como
+          // enviada quando a Meta de fato aceitou, com o id REAL dela —
+          // se o envio falhar, o handoff já está registrado (ver
+          // meta_brain_tools.ts) e a reivindicação já foi consumida
+          // (`claimed:true`) — nunca um reenvio automático.
+          if (confirmationSendResult.ok && confirmationSendResult.externalMessageId) {
+            await persistOutboundHomolog({
+              phoneNumberId: evt.phoneNumberId,
+              to: evt.from,
+              externalMessageId: confirmationSendResult.externalMessageId,
+              idempotencyKey: confirmationIdempotencyKey,
+              text: confirmationClaim.text,
+              origem: "backend",
+            });
+          } else {
+            console.error(`[meta_webhook] falha ao enviar confirmação de handoff (handoffKey=${handoffKey}) — handoff preservado, sem reenvio automático.`);
+          }
+        }
+      }
     }
 
     if (!reply) {

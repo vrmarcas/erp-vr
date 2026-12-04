@@ -77,7 +77,7 @@ import { requestQuoteReview } from "./human_handoff";
 import type { RequestQuoteReviewInput, RequestQuoteReviewResult } from "./human_handoff_types";
 import { detectHumanHandoff, type HumanReason } from "./handoff_detector";
 import { validateTrustedExecutionContext, type TrustedExecutionContext } from "./meta_brain_execution_context";
-import { SESSION_INACTIVITY_MS, setModoAtendimentoHomolog } from "./meta_conversation_adapter";
+import { SESSION_INACTIVITY_MS, setModoAtendimentoHomolog, setModoAtendimentoHumanoComHandoffPendente } from "./meta_conversation_adapter";
 import { resolveAtendimentoIdForHandoff, recordNameSignal, atendimentoIdForMeta, ATENDIMENTOS_COL, type HandoffIdentityResolution, type NameSignalResult } from "./meta_identity_bridge";
 import { type CustomQuoteResult } from "./meta_custom_quote_orchestrator";
 // Ponte Central↔ERP (2026-10-28) — REAL_ATUALIZAR_QUALIFICACAO_DEPS (deps
@@ -456,6 +456,20 @@ export interface AtualizarQualificacaoOutput {
   quoteReviewCreated: boolean;
   productMappingReviewRequested: boolean;
   unsupportedHandoffRequested: boolean;
+  /**
+   * Rodada "corrigir confirmação ao cliente no handoff humano"
+   * (2026-12-04) — true SÓ quando ESTA chamada acionou de fato o handoff
+   * MATERIAL_NOT_FOUND e transicionou `modoAtendimento` para "humano"
+   * (nunca na ramificação idempotente de um handoff já existente). Flui
+   * para `BrainTurnToolCallTrace.resultData` (nenhum canal novo) —
+   * `meta_webhook.ts` usa isto para decidir se existe uma confirmação
+   * específica deste turno a enviar.
+   */
+  materialNotFoundHandoffNewlyTriggered: boolean;
+  /** Presente só quando `materialNotFoundHandoffNewlyTriggered===true` — o texto do material exatamente como o cliente pediu (nunca um substituto). */
+  materialNotFoundHandoffMaterialText: string | null;
+  /** Presente só quando `materialNotFoundHandoffNewlyTriggered===true` — chave determinística para `claimHandoffConfirmationSend` (meta_conversation_adapter.ts), consumida por `meta_webhook.ts`. */
+  materialNotFoundHandoffKey: string | null;
   /** true quando o personalizado (caixa/troféu/placa) está totalmente qualificado nesta chamada (ver customQuoteDraftCreated/customQuoteHandoffRequested para o que foi feito com isso). */
   customBriefingReady: boolean;
   /** Fase 3.6D — true quando um rascunho de orçamento personalizado (status "pre_orc_valeria") foi preparado nesta chamada ou em uma anterior — NUNCA um preço, nunca comunicado como final ao cliente. */
@@ -621,6 +635,16 @@ export interface AtualizarQualificacaoDeps {
    */
   setModoAtendimentoHomolog: (phoneNumberId: string, from: string, modo: "ia" | "humano") => Promise<void>;
   /**
+   * Rodada "corrigir confirmação ao cliente no handoff humano"
+   * (2026-12-04) — ÚNICA via de transição para "humano" usada pelo
+   * handoff MATERIAL_NOT_FOUND (nunca mais `setModoAtendimentoHomolog`
+   * para este motivo específico): agenda, atomicamente com o bloqueio da
+   * IA, a confirmação que `meta_webhook.ts` vai tentar enviar — nunca uma
+   * liberação geral de envio em modo humano. Ver
+   * `meta_conversation_adapter.ts::setModoAtendimentoHumanoComHandoffPendente`.
+   */
+  setModoAtendimentoHumanoComHandoffPendente: (phoneNumberId: string, from: string, handoffKey: string, confirmationText: string) => Promise<{ triggered: boolean }>;
+  /**
    * FASE 3.7D — opcional de propósito (ver `TrustedExecutionContext.briefingEventSeq`):
    * só é chamado quando o chamador forneceu uma sequência de recebimento
    * real. Ausente (`undefined`) preserva o merge simples de sempre —
@@ -645,7 +669,19 @@ export const REAL_ATUALIZAR_QUALIFICACAO_DEPS: AtualizarQualificacaoDeps = {
   markTechnicalBriefingPainelSyncFailure,
   applyTechnicalBriefingPatchOrdered,
   setModoAtendimentoHomolog,
+  setModoAtendimentoHumanoComHandoffPendente,
 };
+
+/**
+ * Texto FIXO determinado pelo backend (rodada "corrigir confirmação ao
+ * cliente no handoff humano", 2026-12-04) — nunca uma chamada nova ao
+ * GPT, nunca inventa preço/prazo/disponibilidade, nunca cita material
+ * sintético/de teste. Preserva literalmente o material que o cliente
+ * pediu (nunca "MDF" ou qualquer substituto).
+ */
+export function buildMaterialNotFoundConfirmationText(materialSolicitado: string): string {
+  return `Recebi seu pedido envolvendo "${materialSolicitado}". Vou encaminhar os detalhes à nossa equipe para confirmar a disponibilidade e preparar o orçamento.`;
+}
 
 /**
  * Achado real das Etapas 5AF/5AG (2026-10-23): um atendimento real com
@@ -817,7 +853,12 @@ export async function executeAtualizarQualificacao(
     customQuoteHandoffRequested: false,
     customQuoteSpecChangedAfterReview: false,
     materialNotFoundHandoffRequested: false,
+    materialNotFoundHandoffNewlyTriggered: false,
   };
+  // Rodada "corrigir confirmação ao cliente no handoff humano" — declarado
+  // fora do bloco condicional para poder ser exposto no output desta
+  // chamada mesmo sem reestruturar o restante da função.
+  let materialNotFoundHandoffKeyForOutput: string | null = null;
 
   // ACHADO REAL (rodada "último teste integrado", 2026-10-28) — teste de
   // atendimento misto via webhook real reproduziu: um cliente que pede
@@ -1387,7 +1428,22 @@ export async function executeAtualizarQualificacao(
         });
         persistence.materialNotFoundHandoffRequested = result.ok || result.jaSolicitado;
         try {
-          await deps.setModoAtendimentoHomolog(context.phoneNumberId, context.from, "humano");
+          // Rodada "corrigir confirmação ao cliente no handoff humano"
+          // (2026-12-04) — ACHADO REAL (5º teste real do Piloto 4): o
+          // bloqueio da IA funcionava, mas a resposta final do turno
+          // (que já reconhecia o pedido) era suprimida pela checagem
+          // geral de envio automático, deixando o cliente sem nenhuma
+          // confirmação. `setModoAtendimentoHumanoComHandoffPendente`
+          // agenda, na MESMA transação que bloqueia a IA, uma
+          // confirmação específica deste handoff — nunca uma liberação
+          // geral de envio em modo humano — e só quando ESTA chamada é
+          // quem de fato transiciona o modo (nunca se um humano já
+          // tinha assumido antes ou houver corrida concorrente).
+          const handoffKey = `material_not_found_${identity.atendimentoId}`;
+          const confirmationText = buildMaterialNotFoundConfirmationText(materialResolutionAttemptedText);
+          const transicao = await deps.setModoAtendimentoHumanoComHandoffPendente(context.phoneNumberId, context.from, handoffKey, confirmationText);
+          persistence.materialNotFoundHandoffNewlyTriggered = transicao.triggered;
+          if (transicao.triggered) materialNotFoundHandoffKeyForOutput = handoffKey;
         } catch (e) {
           // Nunca derruba o turno — a GARANTIA real contra efeito
           // comercial incorreto já está em `requestQuoteReview` acima
@@ -1511,6 +1567,9 @@ export async function executeAtualizarQualificacao(
     quoteReviewCreated: persistence.quoteReviewCreated,
     productMappingReviewRequested: persistence.productMappingReviewRequested,
     unsupportedHandoffRequested: persistence.unsupportedHandoffRequested,
+    materialNotFoundHandoffNewlyTriggered: persistence.materialNotFoundHandoffNewlyTriggered,
+    materialNotFoundHandoffMaterialText: persistence.materialNotFoundHandoffNewlyTriggered ? materialResolutionAttemptedText : null,
+    materialNotFoundHandoffKey: materialNotFoundHandoffKeyForOutput,
     customBriefingReady,
     customQuoteDraftCreated: persistence.customQuoteDraftCreated,
     customQuoteHandoffRequested: persistence.customQuoteHandoffRequested,

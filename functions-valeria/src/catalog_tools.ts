@@ -358,6 +358,7 @@ export const valeriaUpdateCatalogQualification = RUN_OPTS.https.onRequest(async 
       // — mesmo motivo do campo acima: pipeline legado (V1/V2 Chatvolt)
       // nunca integrou o handoff MATERIAL_NOT_FOUND, sempre false aqui.
       materialNotFoundHandoffRequested: false,
+      materialNotFoundHandoffNewlyTriggered: false,
     };
 
     // ── Transição determinística 1: catálogo completo → cria rascunho Vitre

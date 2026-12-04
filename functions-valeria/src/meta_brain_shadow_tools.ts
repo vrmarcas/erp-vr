@@ -82,6 +82,10 @@ export const __TEST_ONLY_SHADOW_ATUALIZAR_QUALIFICACAO_DEPS = {
   // mesma disciplina do resto deste objeto: modo sombra nunca bloqueia
   // IA de verdade (nenhuma conversa real é afetada por uma simulação).
   setModoAtendimentoHomolog: async () => {},
+  // Rodada "corrigir confirmação ao cliente no handoff humano"
+  // (2026-12-04) — mesma disciplina acima: modo sombra nunca agenda
+  // confirmação real, nunca bloqueia IA de verdade.
+  setModoAtendimentoHumanoComHandoffPendente: async () => ({ triggered: false }),
 };
 
 /** Exportado só para teste de paridade — ver nota acima. */
