@@ -58,8 +58,8 @@ d("Revisão humana — acesso autenticado à fotografia original (rodada visão)
   function uniq(prefix: string): string {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
-  async function seedUsuario(uid: string, funcao: string, ativo: boolean | number = 1): Promise<void> {
-    await admin.firestore().collection("erp_vr_usuarios").doc(uid).set({ uid, nome: "Teste " + funcao, funcao, ativo });
+  async function seedUsuario(uid: string, funcao: string, ativo: boolean | number = 1, restritoAoAtendimentoId: string | null = null): Promise<void> {
+    await admin.firestore().collection("erp_vr_usuarios").doc(uid).set({ uid, nome: "Teste " + funcao, funcao, ativo, restritoAoAtendimentoId });
   }
   function callerFor(uid: string, role: string) {
     return { auth: { uid, token: { role } } } as never;
@@ -284,5 +284,78 @@ d("Revisão humana — acesso autenticado à fotografia original (rodada visão)
     const uid = uniq("uid_financeiro_list");
     await seedUsuario(uid, "financeiro");
     await expect(vendedorListarFotosAtendimento.run({ atendimentoId: "qualquer" }, callerFor(uid, "financeiro"))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+
+  // ── Rodada "corrigir vulnerabilidade de autorização por atendimento"
+  // (2026-12-07) — conta restrita (`restritoAoAtendimentoId`) nunca pode
+  // listar/visualizar fotos de um atendimento DIFERENTE do autorizado,
+  // mesmo conhecendo um ID real e correto.
+  test("18. Conta restrita NÃO consegue listar fotos de outro atendimento real (mesmo conhecendo o ID correto)", async () => {
+    const uidRestrito = uniq("uid_restrito_outro_atd");
+    const atendimentoAutorizado = "demo_meta_app_review_" + uniq("demo");
+    await seedUsuario(uidRestrito, "comercial", 1, atendimentoAutorizado);
+
+    const phoneNumberId = "1";
+    const from = uniq("556299888001");
+    const atendimentoDeOutroCliente = await seedAtendimentoReal(phoneNumberId, from);
+    const externalMessageId = uniq("wamid_outro_cliente");
+    await seedImagemIntake(externalMessageId, `${phoneNumberId}__${from}`);
+
+    await expect(
+      vendedorListarFotosAtendimento.run({ atendimentoId: atendimentoDeOutroCliente }, callerFor(uidRestrito, "comercial"))
+    ).rejects.toMatchObject({ code: "permission-denied" });
+    expect(signPrivateMediaUrlMock).not.toHaveBeenCalled();
+  });
+
+  test("19. Conta restrita NÃO consegue visualizar/gerar URL assinada para foto de outro atendimento (mesmo com externalMessageId real)", async () => {
+    const uidRestrito = uniq("uid_restrito_outra_foto");
+    const atendimentoAutorizado = "demo_meta_app_review_" + uniq("demo");
+    await seedUsuario(uidRestrito, "comercial", 1, atendimentoAutorizado);
+
+    const phoneNumberId = "1";
+    const from = uniq("556299888002");
+    await seedAtendimentoReal(phoneNumberId, from);
+    const externalMessageId = uniq("wamid_outra_foto_real");
+    await seedImagemIntake(externalMessageId, `${phoneNumberId}__${from}`);
+
+    await expect(
+      vendedorVisualizarFotoAtendimento.run({ externalMessageId }, callerFor(uidRestrito, "comercial"))
+    ).rejects.toMatchObject({ code: "permission-denied" });
+    expect(signPrivateMediaUrlMock).not.toHaveBeenCalled();
+  });
+
+  test("20. Conta restrita CONSEGUE listar/visualizar fotos do PRÓPRIO atendimento autorizado", async () => {
+    const phoneNumberId = "1";
+    const from = uniq("556299888003");
+    const atendimentoAutorizado = await seedAtendimentoReal(phoneNumberId, from);
+    const uidRestrito = uniq("uid_restrito_ok");
+    await seedUsuario(uidRestrito, "comercial", 1, atendimentoAutorizado);
+
+    const externalMessageId = uniq("wamid_demo_autorizada");
+    await seedImagemIntake(externalMessageId, `${phoneNumberId}__${from}`);
+
+    const listagem = (await vendedorListarFotosAtendimento.run({ atendimentoId: atendimentoAutorizado }, callerFor(uidRestrito, "comercial"))) as {
+      ok: boolean;
+      fotos: Array<{ externalMessageId: string }>;
+    };
+    expect(listagem.ok).toBe(true);
+    expect(listagem.fotos.map((f) => f.externalMessageId)).toContain(externalMessageId);
+
+    const visualizacao = (await vendedorVisualizarFotoAtendimento.run({ externalMessageId }, callerFor(uidRestrito, "comercial"))) as { ok: boolean };
+    expect(visualizacao.ok).toBe(true);
+  });
+
+  test("21. Vendedor normal (sem restritoAoAtendimentoId) continua podendo acessar qualquer atendimento real — comportamento inalterado", async () => {
+    const uidNormal = uniq("uid_vendedor_normal");
+    await seedUsuario(uidNormal, "comercial"); // restritoAoAtendimentoId = null (default)
+
+    const phoneNumberId = "1";
+    const from = uniq("556299888004");
+    const atendimentoId = await seedAtendimentoReal(phoneNumberId, from);
+    const externalMessageId = uniq("wamid_vendedor_normal");
+    await seedImagemIntake(externalMessageId, `${phoneNumberId}__${from}`);
+
+    const r = (await vendedorVisualizarFotoAtendimento.run({ externalMessageId }, callerFor(uidNormal, "comercial"))) as { ok: boolean };
+    expect(r.ok).toBe(true);
   });
 });

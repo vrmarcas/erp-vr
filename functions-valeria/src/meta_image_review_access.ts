@@ -9,13 +9,14 @@
  * mas só ativado quando o Gabriel decidir explicitamente, nunca junto de
  * um deploy que não foi pedido).
  *
- * Autorização: mesma REGRA/MODELO de `functions/src/auth_helper.ts`
- * (role nunca vem do payload, só de `context.auth` reconferido contra
- * `erp_vr_usuarios/{uid}`) — mas `functions-valeria/` e `functions/` são
- * codebases de deploy SEPARADAS (ver firebase.json/firebase-valeria.json),
- * então não há import cross-codebase possível. Esta é uma cópia
- * intencional, mesma disciplina já usada em `cia_local_auth.ts`
- * (Fase 3.7K) — nunca uma segunda checagem mais fraca "porque é local".
+ * Autorização: `getSellerCallerVerified`/`requireSellerRole` vêm de
+ * `meta_vendedor_access_control.ts` (rodada "corrigir vulnerabilidade de
+ * autorização por atendimento", 2026-12-07) — módulo ÚNICO e reutilizado
+ * também por `meta_vendedor_callables.ts` (antes, cada arquivo tinha sua
+ * própria cópia divergente). `requireAtendimentoAuthorized()` garante que
+ * uma conta restrita (`restritoAoAtendimentoId`) nunca lista nem gera URL
+ * assinada para fotos de um atendimento diferente do autorizado, mesmo
+ * conhecendo IDs reais.
  *
  * NUNCA aceita `storagePath` do cliente — só `externalMessageId`
  * (identificador opaco do registro de intake) ou `atendimentoId`
@@ -34,6 +35,7 @@ import * as admin from "firebase-admin";
 import { signPrivateMediaUrl, valeriaImagesBucket } from "./meta_media_client";
 import { atendimentoIdForMeta, ATENDIMENTOS_COL } from "./meta_identity_bridge";
 import { VALERIA_META_ORGANIZATION_ID } from "./meta_brain_execution_context";
+import { getSellerCallerVerified, requireSellerRole, requireAtendimentoAuthorized } from "./meta_vendedor_access_control";
 
 const INTAKE_COL = "valeria_meta_image_intake";
 const SIGNED_URL_TTL_MS = 60_000; // 60s — requisito explícito desta rodada, nunca mais longo.
@@ -48,51 +50,6 @@ const AUDIT_COL = "atendimentos_audit_log"; // MESMA coleção já usada por aut
 // nunca decide por si só se a foto pode ser aberta.
 const RETENTION_DAYS = 90;
 const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
-
-type SellerRole = "comercial" | "master";
-
-interface SellerCaller {
-  uid: string;
-  role: SellerRole;
-}
-
-/**
- * Cópia intencional de `functions/src/auth_helper.ts::getCallerVerificado`
- * (ver nota de topo). Role nunca vem do payload — sempre de
- * `context.auth.token.role`, reconferida contra `erp_vr_usuarios/{uid}`
- * (cadastro oficial + conta ativa). Qualquer divergência nega o acesso.
- */
-async function getSellerCallerVerified(context: functions.https.CallableContext): Promise<SellerCaller> {
-  if (!context.auth) {
-    throw new functions.https.HttpsError("unauthenticated", "Autenticação obrigatória.");
-  }
-  const uid = context.auth.uid;
-  const claimRoleRaw = typeof context.auth.token?.role === "string" ? context.auth.token.role.trim().toLowerCase() : null;
-  const claimRole: SellerRole | null = claimRoleRaw === "admin" ? "master" : claimRoleRaw === "master" || claimRoleRaw === "comercial" ? claimRoleRaw : null;
-  if (!claimRole) {
-    throw new functions.https.HttpsError("permission-denied", "Perfil sem permissão (claim ausente ou inválida).");
-  }
-  const userDoc = await admin.firestore().collection("erp_vr_usuarios").doc(uid).get();
-  if (!userDoc.exists) {
-    throw new functions.https.HttpsError("permission-denied", "Conta sem cadastro em erp_vr_usuarios — acesso negado.");
-  }
-  const u = userDoc.data() || {};
-  if (!(u.ativo === 1 || u.ativo === true)) {
-    throw new functions.https.HttpsError("permission-denied", "Conta desativada — acesso negado.");
-  }
-  const docRoleRaw = typeof u.funcao === "string" ? u.funcao.trim().toLowerCase() : null;
-  const docRole: SellerRole | null = docRoleRaw === "admin" ? "master" : docRoleRaw === "master" || docRoleRaw === "comercial" ? docRoleRaw : null;
-  if (!docRole || docRole !== claimRole) {
-    throw new functions.https.HttpsError("permission-denied", "Divergência entre a permissão da sessão e o cadastro — acesso negado. Faça login novamente.");
-  }
-  return { uid, role: claimRole };
-}
-
-/** master sempre passa; "comercial" é o papel normal para revisão de atendimento. */
-function requireSellerRole(caller: SellerCaller): void {
-  if (caller.role === "master" || caller.role === "comercial") return;
-  throw new functions.https.HttpsError("permission-denied", `Perfil "${caller.role}" não pode revisar fotos de atendimento.`);
-}
 
 async function writeAccessAudit(action: string, uid: string, detail: Record<string, unknown>): Promise<void> {
   try {
@@ -127,6 +84,7 @@ export const vendedorListarFotosAtendimento = functions.https.onCall(async (data
   requireSellerRole(caller);
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
 
   const atendimentoSnap = await admin.firestore().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
   if (!atendimentoSnap.exists) {
@@ -208,6 +166,7 @@ export const vendedorVisualizarFotoAtendimento = functions.https.onCall(async (d
       "Nenhum atendimento vinculado a esta conversa ainda — a foto só pode ser revisada depois que a conversa gerar um atendimento real no ERP."
     );
   }
+  requireAtendimentoAuthorized(caller, atendimentoId);
 
   // Checagem DEFINITIVA de disponibilidade — a exclusão por lifecycle do
   // GCS é assíncrona (pode levar até ~24h depois da idade configurada),

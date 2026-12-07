@@ -53,8 +53,8 @@ d("Callables do painel para atendimentos Meta (Firestore Emulator)", () => {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
-  async function seedVendedor(uid: string, role: "comercial" | "master", ativo = true): Promise<void> {
-    await admin.firestore().collection("erp_vr_usuarios").doc(uid).set({ uid, nome: `Vendedor ${uid}`, funcao: role, ativo: ativo ? 1 : 0 });
+  async function seedVendedor(uid: string, role: "comercial" | "master", ativo = true, restritoAoAtendimentoId: string | null = null): Promise<void> {
+    await admin.firestore().collection("erp_vr_usuarios").doc(uid).set({ uid, nome: `Vendedor ${uid}`, funcao: role, ativo: ativo ? 1 : 0, restritoAoAtendimentoId });
   }
 
   /** Cria o atendimento real (via resolveOrCreateIdentity) e devolve seu id — mesmo caminho real do webhook. */
@@ -324,5 +324,127 @@ d("Callables do painel para atendimentos Meta (Firestore Emulator)", () => {
     await expect(
       callables.vendedorAssumirAtendimentoMeta.run({ atendimentoId }, { auth: { uid, token: { role: "financeiro" } } } as never)
     ).rejects.toMatchObject({ code: "permission-denied" });
+  });
+
+  // ── Rodada "corrigir vulnerabilidade de autorização por atendimento"
+  // (2026-12-07) — conta restrita (ex.: revisão externa da Meta) nunca
+  // pode operar um atendimento REAL diferente do autorizado, mesmo
+  // conhecendo o ID correto; e nunca consegue enviar mensagem real,
+  // mesmo no atendimento autorizado e em modo humano.
+  test("13. Conta restrita NÃO consegue Assumir um atendimento real diferente do autorizado (mesmo com ID correto)", async () => {
+    const atendimentoAutorizado = uniq("demo_autorizado");
+    const uidRestrito = uniq("uid_restrito_assumir");
+    await seedVendedor(uidRestrito, "comercial", true, atendimentoAutorizado);
+    const from = uniq("outro_cliente_assumir");
+    const atendimentoDeOutroCliente = await seedAtendimentoMeta(from);
+
+    await expect(
+      callables.vendedorAssumirAtendimentoMeta.run(
+        { atendimentoId: atendimentoDeOutroCliente },
+        { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+      )
+    ).rejects.toMatchObject({ code: "permission-denied" });
+
+    // Negado ANTES de qualquer leitura/escrita na fonte de verdade real —
+    // nenhuma conversa chega a ser criada/tocada pela tentativa.
+    const realState = await adapter.getHomologConversaState(PHONE_NUMBER_ID, from);
+    expect(realState).toBeNull();
+  });
+
+  test("14. Conta restrita NÃO consegue Resolver um atendimento real diferente do autorizado (mesmo com ID correto)", async () => {
+    const atendimentoAutorizado = uniq("demo_autorizado_resolver");
+    const uidRestrito = uniq("uid_restrito_resolver");
+    await seedVendedor(uidRestrito, "comercial", true, atendimentoAutorizado);
+    const from = uniq("outro_cliente_resolver");
+    const atendimentoDeOutroCliente = await seedAtendimentoMeta(from);
+    await adapter.assumirAtendimentoHomolog(PHONE_NUMBER_ID, from, { uid: "vendedor_real", nome: "Vendedor Real" });
+
+    await expect(
+      callables.vendedorResolverAtendimentoMeta.run(
+        { atendimentoId: atendimentoDeOutroCliente },
+        { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+      )
+    ).rejects.toMatchObject({ code: "permission-denied" });
+
+    const realState = await adapter.getHomologConversaState(PHONE_NUMBER_ID, from);
+    expect(realState!.resolvido).toBeFalsy(); // nunca alterado pela tentativa negada.
+  });
+
+  test("15. Conta restrita CONSEGUE Assumir/Resolver o PRÓPRIO atendimento de demonstração autorizado", async () => {
+    const from = uniq("demo_from_ok");
+    const atendimentoAutorizado = await seedAtendimentoMeta(from);
+    const uidRestrito = uniq("uid_restrito_proprio");
+    await seedVendedor(uidRestrito, "comercial", true, atendimentoAutorizado);
+
+    const assumirResult = await callables.vendedorAssumirAtendimentoMeta.run(
+      { atendimentoId: atendimentoAutorizado },
+      { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+    );
+    expect(assumirResult.ok).toBe(true);
+
+    const resolverResult = await callables.vendedorResolverAtendimentoMeta.run(
+      { atendimentoId: atendimentoAutorizado },
+      { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+    );
+    expect(resolverResult.ok).toBe(true);
+  });
+
+  test("16. Conta restrita NUNCA consegue Enviar mensagem real — mesmo no PRÓPRIO atendimento autorizado, em modo humano, e sem nenhuma chamada HTTP externa à Meta", async () => {
+    const from = uniq("demo_from_enviar_bloqueado");
+    const atendimentoAutorizado = await seedAtendimentoMeta(from);
+    const uidRestrito = uniq("uid_restrito_enviar");
+    await seedVendedor(uidRestrito, "comercial", true, atendimentoAutorizado);
+    await adapter.assumirAtendimentoHomolog(PHONE_NUMBER_ID, from, { uid: uidRestrito, nome: "Conta Restrita" });
+
+    process.env.META_ACCESS_TOKEN = "fake_token";
+    mockGraphFetch({ ok: true }); // se o bloqueio falhar, isto faria o envio "funcionar" — nunca deve ser alcançado.
+
+    await expect(
+      callables.vendedorEnviarMensagemHumanaMeta.run(
+        { atendimentoId: atendimentoAutorizado, text: "Mensagem de teste", clientMessageId: uniq("cm_restrito") },
+        { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+      )
+    ).rejects.toMatchObject({ code: "permission-denied" });
+
+    // Garantia central deste achado: bloqueio ANTES de qualquer chamada
+    // externa — nunca dependente de um número de destino inválido.
+    expect((global as unknown as { fetch?: jest.Mock }).fetch).not.toHaveBeenCalled();
+
+    const homologMsgs = await adapter.getRecentHomologMessages(PHONE_NUMBER_ID, from, 10);
+    expect(homologMsgs.some((m) => m.direction === "outbound")).toBe(false);
+  });
+
+  test("17. Conta restrita também é bloqueada ao tentar Enviar para outro atendimento real (dupla barreira: atendimento + envio)", async () => {
+    const atendimentoAutorizado = uniq("demo_autorizado_enviar_outro");
+    const uidRestrito = uniq("uid_restrito_enviar_outro");
+    await seedVendedor(uidRestrito, "comercial", true, atendimentoAutorizado);
+    const from = uniq("outro_cliente_enviar");
+    const atendimentoDeOutroCliente = await seedAtendimentoMeta(from);
+    await adapter.assumirAtendimentoHomolog(PHONE_NUMBER_ID, from, { uid: "vendedor_real", nome: "Vendedor Real" });
+
+    process.env.META_ACCESS_TOKEN = "fake_token";
+    mockGraphFetch({ ok: true });
+
+    await expect(
+      callables.vendedorEnviarMensagemHumanaMeta.run(
+        { atendimentoId: atendimentoDeOutroCliente, text: "Oi", clientMessageId: uniq("cm_restrito_outro") },
+        { auth: { uid: uidRestrito, token: { role: "comercial" } } } as never
+      )
+    ).rejects.toMatchObject({ code: "permission-denied" });
+    expect((global as unknown as { fetch?: jest.Mock }).fetch).not.toHaveBeenCalled();
+  });
+
+  test("18. Vendedor normal (sem restritoAoAtendimentoId) continua operando qualquer atendimento real — comportamento inalterado por esta correção", async () => {
+    const uidNormal = uniq("vend_normal_irrestrito");
+    await seedVendedor(uidNormal, "comercial"); // restritoAoAtendimentoId = null (default)
+    const from1 = uniq("normal_atd1");
+    const from2 = uniq("normal_atd2");
+    const atendimento1 = await seedAtendimentoMeta(from1);
+    const atendimento2 = await seedAtendimentoMeta(from2);
+
+    const r1 = await callables.vendedorAssumirAtendimentoMeta.run({ atendimentoId: atendimento1 }, { auth: { uid: uidNormal, token: { role: "comercial" } } } as never);
+    expect(r1.ok).toBe(true);
+    const r2 = await callables.vendedorAssumirAtendimentoMeta.run({ atendimentoId: atendimento2 }, { auth: { uid: uidNormal, token: { role: "comercial" } } } as never);
+    expect(r2.ok).toBe(true);
   });
 });

@@ -11,11 +11,13 @@
  * inverso, para que nenhum destes callables possa criar um segundo estado
  * concorrente com o que o webhook real já usa para decidir o bloqueio da IA.
  *
- * Autorização: MESMA cópia intencional de
- * `functions/src/auth_helper.ts::getCallerVerificado` já usada por
- * `meta_image_review_access.ts` (ver nota de topo daquele arquivo —
- * `functions-valeria/` e `functions/` são codebases de deploy separadas,
- * então esta é uma cópia deliberada, nunca uma checagem mais fraca).
+ * Autorização: `getSellerCallerVerified`/`requireSellerRole` vêm de
+ * `meta_vendedor_access_control.ts` (rodada "corrigir vulnerabilidade de
+ * autorização por atendimento", 2026-12-07) — módulo ÚNICO e reutilizado
+ * também por `meta_image_review_access.ts`, substituindo as duas cópias
+ * divergentes que existiam antes. Toda checagem de `atendimentoId` passa
+ * por `requireAtendimentoAuthorized()`, e o envio real passa também por
+ * `requireRealSendAllowed()` — ver aquele módulo para o racional completo.
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
@@ -30,46 +32,7 @@ import { syncAtendimentoProjectionFromSourceOfTruth, recordOutboundMessageOnReal
 import { persistOutboundHomolog } from "./meta_conversation_adapter";
 import { sendMetaMessage } from "./meta_message_sender";
 import { paraE164BR } from "./telefone";
-
-type SellerRole = "comercial" | "master";
-interface SellerCaller {
-  uid: string;
-  nome: string;
-  role: SellerRole;
-}
-
-/** Cópia intencional de `functions/src/auth_helper.ts::getCallerVerificado` (ver nota de topo). Role nunca vem do payload. */
-async function getSellerCallerVerified(context: functions.https.CallableContext): Promise<SellerCaller> {
-  if (!context.auth) {
-    throw new functions.https.HttpsError("unauthenticated", "Autenticação obrigatória.");
-  }
-  const uid = context.auth.uid;
-  const claimRoleRaw = typeof context.auth.token?.role === "string" ? context.auth.token.role.trim().toLowerCase() : null;
-  const claimRole: SellerRole | null = claimRoleRaw === "admin" ? "master" : claimRoleRaw === "master" || claimRoleRaw === "comercial" ? claimRoleRaw : null;
-  if (!claimRole) {
-    throw new functions.https.HttpsError("permission-denied", "Perfil sem permissão (claim ausente ou inválida).");
-  }
-  const userDoc = await admin.firestore().collection("erp_vr_usuarios").doc(uid).get();
-  if (!userDoc.exists) {
-    throw new functions.https.HttpsError("permission-denied", "Conta sem cadastro em erp_vr_usuarios — acesso negado.");
-  }
-  const u = userDoc.data() || {};
-  if (!(u.ativo === 1 || u.ativo === true)) {
-    throw new functions.https.HttpsError("permission-denied", "Conta desativada — acesso negado.");
-  }
-  const docRoleRaw = typeof u.funcao === "string" ? u.funcao.trim().toLowerCase() : null;
-  const docRole: SellerRole | null = docRoleRaw === "admin" ? "master" : docRoleRaw === "master" || docRoleRaw === "comercial" ? docRoleRaw : null;
-  if (!docRole || docRole !== claimRole) {
-    throw new functions.https.HttpsError("permission-denied", "Divergência entre a permissão da sessão e o cadastro — acesso negado. Faça login novamente.");
-  }
-  const nome = typeof u.nome === "string" && u.nome ? u.nome : uid;
-  return { uid, nome, role: claimRole };
-}
-
-function requireSellerRole(caller: SellerCaller): void {
-  if (caller.role === "master" || caller.role === "comercial") return;
-  throw new functions.https.HttpsError("permission-denied", `Perfil "${caller.role}" não pode operar atendimentos.`);
-}
+import { getSellerCallerVerified, requireSellerRole, requireAtendimentoAuthorized, requireRealSendAllowed, type SellerCaller } from "./meta_vendedor_access_control";
 
 interface MetaAtendimentoLink {
   atendimentoId: string;
@@ -117,6 +80,7 @@ export const vendedorAssumirAtendimentoMeta = functions.https.onCall(async (data
   requireSellerRole(caller);
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
 
   const link = await resolveAtendimentoMetaLink(atendimentoId);
   if (!link) throw new functions.https.HttpsError("not-found", "Atendimento Meta não encontrado ou sem conversa vinculada.");
@@ -150,6 +114,7 @@ export const vendedorResolverAtendimentoMeta = functions.https.onCall(async (dat
   requireSellerRole(caller);
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
 
   const link = await resolveAtendimentoMetaLink(atendimentoId);
   if (!link) throw new functions.https.HttpsError("not-found", "Atendimento Meta não encontrado ou sem conversa vinculada.");
@@ -195,12 +160,18 @@ export const vendedorResolverAtendimentoMeta = functions.https.onCall(async (dat
 export const vendedorEnviarMensagemHumanaMeta = functions.runWith({ secrets: ["META_ACCESS_TOKEN"] }).https.onCall(async (data, context) => {
   const caller = await getSellerCallerVerified(context);
   requireSellerRole(caller);
+  // Bloqueio incondicional ANTES de qualquer outra validação ou chamada
+  // externa — contas restritas (ex.: revisão/demonstração da Meta) nunca
+  // podem enviar uma mensagem real pela Graph API, independente do
+  // atendimentoId pedido ou do número de destino vinculado a ele.
+  requireRealSendAllowed(caller);
   const atendimentoId = String(data?.atendimentoId || "").trim();
   const text = String(data?.text || "").trim();
   const clientMessageId = String(data?.clientMessageId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
   if (!text) throw new functions.https.HttpsError("invalid-argument", "Mensagem vazia.");
   if (!clientMessageId) throw new functions.https.HttpsError("invalid-argument", "clientMessageId obrigatório (idempotência contra clique duplo).");
+  requireAtendimentoAuthorized(caller, atendimentoId);
 
   const link = await resolveAtendimentoMetaLink(atendimentoId);
   if (!link) throw new functions.https.HttpsError("not-found", "Atendimento Meta não encontrado ou sem conversa vinculada.");
