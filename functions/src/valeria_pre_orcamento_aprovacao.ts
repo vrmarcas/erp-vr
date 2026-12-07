@@ -40,7 +40,7 @@
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
-import { getCallerVerificado, requireRole, parseDoc } from "./auth_helper";
+import { getCallerVerificado, requireRole, requireAtendimentoAuthorized, parseDoc, type CallerVerificado } from "./auth_helper";
 
 const COL = "erp_vr";
 const ORC_DOC = "orcamentos";
@@ -100,7 +100,7 @@ function pareceOrigemValeria(o: OrcamentoEnviadoLike): boolean {
 export async function aprovarOuRecusarPreOrcamentoCore(
   orcId: string,
   decisao: "aprovado" | "recusado",
-  caller: { uid: string }
+  caller: CallerVerificado
 ): Promise<{ ok: true; jaProcessado: boolean; status: string; crId: string | null }> {
   const db = admin.firestore();
   const refOrc = db.collection(COL).doc(ORC_DOC);
@@ -135,6 +135,11 @@ export async function aprovarOuRecusarPreOrcamentoCore(
 
     const atendimentoId = orc.conversationId || orc.atendimentoId || "";
     if (!atendimentoId) throw new PreOrcamentoAprovacaoError("SEM_ATENDIMENTO", `orçamento ${orcId} não tem atendimento vinculado — impossível verificar revisão.`);
+    // Rodada "corrigir vulnerabilidade de autorização por atendimento"
+    // (2026-12-07) — checado ANTES de qualquer leitura/escrita adicional
+    // (fin_cr incluído), nunca depois: uma conta restrita nunca deve nem
+    // chegar perto de ler o estado de Conta a Receber de outro atendimento.
+    requireAtendimentoAuthorized(caller, atendimentoId);
     const refRevisao = db.collection(REVISAO_COL).doc(atendimentoId);
     const snapRevisao = await tx.get(refRevisao);
     const revisao = snapRevisao.exists ? (snapRevisao.data() as RevisaoDoc) : null;

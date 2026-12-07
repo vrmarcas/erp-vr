@@ -18,6 +18,15 @@ export type Role = typeof VALID_ROLES[number];
 export interface CallerVerificado {
   uid: string;
   role: Role;
+  /**
+   * Rodada "corrigir vulnerabilidade de autorização por atendimento"
+   * (2026-12-07) — MESMO campo `erp_vr_usuarios/{uid}.restritoAoAtendimentoId`
+   * já usado pela conta de revisão externa da Meta. Quando preenchido, o
+   * chamador só pode operar o atendimento aqui indicado (ver
+   * `requireAtendimentoAuthorized` abaixo) — `null` para toda conta normal,
+   * nunca altera nenhum comportamento existente que não chame essa função.
+   */
+  restritoAoAtendimentoId: string | null;
 }
 
 export function normalizeRole(value: unknown): Role | null {
@@ -53,7 +62,8 @@ export async function getCallerVerificado(context: functions.https.CallableConte
       "Divergência entre a permissão da sessão e o cadastro — acesso negado. Faça login novamente."
     );
   }
-  return { uid, role: claimRole };
+  const restritoRaw = typeof u.restritoAoAtendimentoId === "string" ? u.restritoAoAtendimentoId.trim() : "";
+  return { uid, role: claimRole, restritoAoAtendimentoId: restritoRaw ? restritoRaw : null };
 }
 
 /** master sempre passa; demais roles precisam estar em `allowed`. */
@@ -64,6 +74,20 @@ export function requireRole(caller: CallerVerificado, allowed: Role[], acao: str
       "permission-denied",
       `Perfil "${caller.role}" não pode ${acao}. Permitido: master, ${allowed.join(", ")}.`
     );
+  }
+}
+
+/**
+ * Nega acesso se o chamador estiver restrito a um atendimento diferente
+ * do solicitado — mesmo quando o `atendimentoId` informado é real e
+ * correto. Contas normais (sem `restritoAoAtendimentoId`) nunca são
+ * afetadas. Usada só pelas Functions que, por operarem com Admin SDK
+ * (ignoram Firestore Rules), precisam desta checagem explícita — rodada
+ * "corrigir vulnerabilidade de autorização por atendimento" (2026-12-07).
+ */
+export function requireAtendimentoAuthorized(caller: CallerVerificado, atendimentoId: string): void {
+  if (caller.restritoAoAtendimentoId && caller.restritoAoAtendimentoId !== atendimentoId) {
+    throw new functions.https.HttpsError("permission-denied", "Esta conta só pode operar o atendimento de demonstração autorizado.");
   }
 }
 

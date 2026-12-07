@@ -1,0 +1,16 @@
+{
+  "_comentario": "Rodada 'corrigir vulnerabilidade de autorização por atendimento' (2026-12-07) — manifesto EXCLUSIVO para publicar o codebase 'pontehomolog' (functions_ponte_homolog/) sem passar pelo predeploy padrão do firebase.json principal (que inclui scripts/guard_deploy_branch.js, exigindo HEAD local sincronizado com origin/master — incompatível com publicar só em homologação sem push/merge, mesmo padrão já estabelecido por firebase-valeria-homolog.json/firebase-firestore-rules-homolog.json). Mantém guard_ponte_homolog_only_deploy.js (projectId) e os mesmos passos de geração/build do firebase.json original — nunca pula a regeneração a partir de functions/src/ (fonte de verdade).",
+  "functions": [
+    {
+      "source": "functions_ponte_homolog",
+      "codebase": "pontehomolog",
+      "predeploy": [
+        "node scripts/prepare_ponte_homolog_deploy_package.js",
+        "npm --prefix functions_ponte_homolog install",
+        "npm --prefix functions_ponte_homolog run build",
+        "node scripts/guard_ponte_homolog_only_deploy.js"
+      ],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ]
+}

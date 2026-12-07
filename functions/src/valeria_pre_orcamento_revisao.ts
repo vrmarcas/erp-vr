@@ -17,7 +17,7 @@
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
-import { getCallerVerificado, requireRole } from "./auth_helper";
+import { getCallerVerificado, requireRole, requireAtendimentoAuthorized } from "./auth_helper";
 
 const REVISAO_COL = "valeria_pre_orcamentos_revisao";
 
@@ -162,6 +162,7 @@ export const vendedorAssumirRevisaoPreOrcamento = functions.https.onCall(async (
   requireRole(caller, ["comercial"], "assumir revisão de pré-orçamento");
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   try {
     const doc = await assumirRevisaoCore(atendimentoId, caller.uid);
     return { ok: true, revisao: doc };
@@ -175,6 +176,7 @@ export const vendedorConcluirRevisaoPreOrcamento = functions.https.onCall(async 
   requireRole(caller, ["comercial"], "concluir revisão de pré-orçamento");
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   try {
     const doc = await concluirRevisaoCore(atendimentoId, caller.uid);
     return { ok: true, revisao: doc };
