@@ -404,3 +404,9 @@ describe("pós-processamento (achado da reabertura real)", () => {
     expect(autoCardsFromText("Temos bandejas lindas.", seen)).toHaveLength(0);
   });
 });
+
+test("busca: 'porta vinho' traz só porta-vinhos (todas as palavras no título ganham)", () => {
+  const r = searchProducts(products, "porta vinho");
+  expect(r.length).toBeGreaterThan(0);
+  r.forEach((p) => expect(p.title).toMatch(/Vinho/));
+});

@@ -345,6 +345,9 @@ export interface SearchFilters {
 
 export function searchProducts(products: CatalogProduct[], query: string, f: SearchFilters = {}): CatalogProduct[] {
   const tokens = tokenize(query);
+  // Termos digitados (sem sinônimos): produto cujo título tem TODOS eles é muito mais relevante.
+  // Achado da homologação real: "porta vinho" trazia qualquer "Porta …" junto.
+  const baseTokens = normalizeText(query).split(" ").filter((t) => t.length >= 2 && !STOPWORDS.has(t));
   const limite = Math.min(Math.max(f.limite ?? 5, 1), 8);
   const scored = products
     .filter((p) => (f.somenteDisponiveis === false ? true : p.available))
@@ -360,11 +363,14 @@ export function searchProducts(products: CatalogProduct[], query: string, f: Sea
         score += Math.min(hits, 4);
         if (p.environments.some((e) => e.includes(t))) score += 2;
       }
+      if (baseTokens.length >= 2 && baseTokens.every((t) => new RegExp(`\\b${t}`).test(title))) score += 20;
       return { p, score };
     })
     .filter((x) => tokens.length === 0 || x.score > 0)
     .sort((a, b) => b.score - a.score || a.p.priceMinCents - b.p.priceMinCents);
-  return scored.slice(0, limite).map((x) => x.p);
+  const top = scored.length ? scored[0].score : 0;
+  // Corta resultados fracos (menos de 40% da pontuação do melhor) — menos ruído para o modelo.
+  return scored.filter((x) => x.score >= top * 0.4).slice(0, limite).map((x) => x.p);
 }
 
 export function findProduct(products: CatalogProduct[], idOrHandle: string): CatalogProduct | null {
