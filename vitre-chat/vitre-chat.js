@@ -131,7 +131,13 @@
   var host, shadow, panel, msgsEl, typingEl, input, sendBtn, badgeEl, menuEl, chipsEl;
 
   function build() {
-    host = el("div", { id: "vitre-valeria-widget" });
+    // Elemento próprio (não <div>) + display inline com !important: achado da homologação
+    // no tema Dawn real — a regra global "div:empty { display: none }" escondia o host,
+    // que só tem conteúdo no Shadow DOM.
+    host = document.createElement("vitre-valeria-chat");
+    host.id = "vitre-valeria-widget";
+    host.style.setProperty("display", "block", "important");
+    host.style.setProperty("position", "static", "important");
     document.body.appendChild(host);
     shadow = host.attachShadow ? host.attachShadow({ mode: "closed" }) : host;
     var style = el("style"); style.textContent = CSS; shadow.appendChild(style);
