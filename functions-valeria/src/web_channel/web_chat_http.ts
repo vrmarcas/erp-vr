@@ -32,10 +32,10 @@ type Res = functions.Response;
 
 /**
  * Nome do secret (Secret Manager) com a chave OpenAI deste canal. Em produção:
- * "OPENAI_API_KEY". O pacote de homologação isolado define outro nome por
+ * "VALERIA_VITRE_OPENAI_API_KEY" (dedicado). O pacote de homologação isolado define outro nome por
  * ambiente (ver scripts/vitre_web_chat/prepare_homolog_package.js).
  */
-let openAiSecretName = "OPENAI_API_KEY";
+let openAiSecretName = "VALERIA_VITRE_OPENAI_API_KEY";
 
 export function defaultDeps(ipHash: string): WebTurnDeps {
   return {
@@ -234,7 +234,8 @@ export function buildValeriaWebChat(secretName: string) {
     .https.onRequest((req, res) => handleWebChatRequest(req, res));
 }
 
-export const valeriaWebChat = buildValeriaWebChat("OPENAI_API_KEY");
+/** Produção: secret DEDICADO ao canal web Vitre (nunca a chave da Meta/Piloto 4 nem outra integração). */
+export const valeriaWebChat = buildValeriaWebChat("VALERIA_VITRE_OPENAI_API_KEY");
 
 /** Atualização periódica do cache do catálogo Shopify (leitura pública, sem credencial). */
 export const valeriaWebCatalogSync = functions

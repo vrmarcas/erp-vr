@@ -284,7 +284,7 @@
       "serviceAccountEmail": null,
       "vpc": null,
       "secretEnvironmentVariables": [
-        { "key": "OPENAI_API_KEY" }
+        { "key": "VALERIA_VITRE_OPENAI_API_KEY" }
       ],
       "httpsTrigger": {}
     },
