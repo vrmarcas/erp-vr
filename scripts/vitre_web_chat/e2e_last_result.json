@@ -1,0 +1,140 @@
+{
+  "when": "2026-12-08T19:48:19.166Z",
+  "passed": 28,
+  "failed": 0,
+  "openaiFakeCalls": 22,
+  "shopifyFakeCalls": 1,
+  "erpExternalCalls": 0,
+  "evidencias": [
+    {
+      "desc": "1. /status responde canal ligado; CORS ecoa só a origem permitida",
+      "ok": true
+    },
+    {
+      "desc": "2. origem não permitida → 403 (CORS como complemento, não autenticação)",
+      "ok": true
+    },
+    {
+      "desc": "3. sessão criada sem cadastro; token forte; só o hash fica no Firestore",
+      "ok": true
+    },
+    {
+      "amostra": {
+        "pergunta": "Procuro um organizador de maquiagem",
+        "resposta": "Separei estas opções. A Organizador de Maquiagem em Acrílico Cesena sai por R$ 265,00 e está disponível. Quer que eu compare com outra?",
+        "cartoes": [
+          {
+            "title": "Organizador de Maquiagem em Acrílico Cesena",
+            "url": "https://vitredecor.com/products/acrilicos-organizador-de-maquiagem-cesena-336154875",
+            "preco": 26500
+          },
+          {
+            "title": "Organizador de Maquiagem Ancona em Acrílico",
+            "url": "https://vitredecor.com/products/acrilicos-organizador-de-maquiagem-ancona-336155617",
+            "preco": 42000
+          }
+        ]
+      }
+    },
+    {
+      "desc": "4. consulta e recomendação com produtos REAIS: cartões com foto, preço vigente e URL corretos",
+      "ok": true
+    },
+    {
+      "desc": "5. atendimento no ERP: canal site, marca Vitre, teste, mensagens + rastro + custo registrado",
+      "ok": true
+    },
+    {
+      "desc": "6. backend chamou o modelo com o perfil Vitre, 6 ferramentas e chave só no servidor",
+      "ok": true
+    },
+    {
+      "desc": "7. nenhuma exposição de dado interno (custo/margem/fornecedor/meta/ids internos) nas respostas públicas",
+      "ok": true
+    },
+    {
+      "desc": "8. preço inventado pelo modelo é bloqueado (resposta segura, sem o valor)",
+      "ok": true
+    },
+    {
+      "desc": "9. link externo e desconto inventados são bloqueados",
+      "ok": true
+    },
+    {
+      "desc": "10. isolamento: visitante B não vê nada de A, nem passando o atendimentoId de A",
+      "ok": true
+    },
+    {
+      "desc": "11. sessão alheia/forjada/ausente → 401 em poll e message",
+      "ok": true
+    },
+    {
+      "desc": "12. abuso: mensagem longa (413), rajada (429 TOO_FAST), teto diário da sessão (429)",
+      "ok": true
+    },
+    {
+      "desc": "13. retry idempotente: mesmo clientMessageId não duplica mensagem nem chama a IA de novo",
+      "ok": true
+    },
+    {
+      "desc": "14. kill switch do canal: enabled=false → widget some (/status) e nenhuma chamada de IA",
+      "ok": true
+    },
+    {
+      "desc": "15. kill switch da IA: aiEnabled=false → mensagem registrada, aviso honesto, zero IA",
+      "ok": true
+    },
+    {
+      "desc": "16. teto diário esgotado → nenhuma chamada de IA e oferta de continuidade humana",
+      "ok": true
+    },
+    {
+      "desc": "17. reserva atômica de orçamento sob 20 chamadas concorrentes: nunca passa do teto",
+      "ok": true
+    },
+    {
+      "desc": "18. handoff pedido ao modelo → aguardando humano; IA bloqueada nas mensagens seguintes",
+      "ok": true
+    },
+    {
+      "desc": "19. vendedor ASSUME pelo ERP (sem ChatVolt/WhatsApp) e o visitante é avisado",
+      "ok": true
+    },
+    {
+      "desc": "20. vendedor RESPONDE pelo ERP e a resposta chega ao widget pelo adaptador web",
+      "ok": true
+    },
+    {
+      "desc": "21. IA bloqueada durante atendimento humano; simulação de cliente recusada para canal site",
+      "ok": true
+    },
+    {
+      "desc": "22. RESOLVER e REABERTURA legítima: nova mensagem reabre e devolve à ValerIA",
+      "ok": true
+    },
+    {
+      "desc": "23. \"Falar com a equipe\" no widget: contato exige consentimento; DEVOLVER reabre para a IA",
+      "ok": true
+    },
+    {
+      "desc": "24. vendedor assume NO MEIO de um turno da IA → resposta descartada (gate final)",
+      "ok": true
+    },
+    {
+      "desc": "25. exclusão pelo visitante: mensagens apagadas, contato anonimizado, sessão revogada",
+      "ok": true
+    },
+    {
+      "desc": "26. limite de sessões por IP",
+      "ok": true
+    },
+    {
+      "desc": "27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno",
+      "ok": true
+    },
+    {
+      "desc": "28. Rules: navegador (sem Admin SDK) não lê sessões, configs, cache nem atendimentos",
+      "ok": true
+    }
+  ]
+}

@@ -5,6 +5,7 @@
     "ignore": [
       "firebase.json",
       "firebase-valeria.json",
+      "firebase-e2e-web-vitre.json",
       "**/.*",
       "**/node_modules/**",
       "functions/**",
