@@ -386,3 +386,21 @@ test("resposta longa é cortada no fim de uma frase, nunca no meio", () => {
   expect(r.endsWith(".") || r.endsWith("…")).toBe(true);
   expect(trimAtSentence("curta.", 900)).toBe("curta.");
 });
+
+describe("pós-processamento (achado da reabertura real)", () => {
+  const { stripInternalMentions, autoCardsFromText } = require("../web_channel/vitre_web_tools");
+  test("remove a 'chamada escrita' de ferramenta e ids internos", () => {
+    const t = "Aqui vão opções de porta vinho.\n\nmostrar_produtos ids: 8459447435455, 8459447402687\nQuer detalhes?";
+    const r = stripInternalMentions(t);
+    expect(r).not.toMatch(/mostrar_produtos|8459447435455/);
+    expect(r).toMatch(/porta vinho/);
+    expect(r).toMatch(/Quer detalhes/);
+  });
+  test("cartões automáticos só de produtos verificados citados no texto", () => {
+    const seen = new Map(products.filter((p) => /Vinho/.test(p.title)).map((p) => [p.productId, p]));
+    const r = autoCardsFromText("Temos o Porta Vinho Lyon em Acrílico e o Porta Vinho Cosenza.", seen);
+    expect(r.map((p: CatalogProduct) => p.title).join(" ")).toMatch(/Lyon/);
+    expect(r.map((p: CatalogProduct) => p.title).join(" ")).toMatch(/Cosenza/);
+    expect(autoCardsFromText("Temos bandejas lindas.", seen)).toHaveLength(0);
+  });
+});

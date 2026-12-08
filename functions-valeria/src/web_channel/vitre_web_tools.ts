@@ -12,7 +12,7 @@
  */
 import type { LlmToolSchema } from "../valeria_core/llm_tool_calling_client";
 import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversation_engine";
-import { CatalogProduct, CatalogView, complementaryProducts, findProduct, searchProducts } from "./shopify_catalog";
+import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
 
 export interface VitreToolContext {
@@ -25,6 +25,8 @@ export interface VitreToolContext {
   cards: ProductCard[];
   verifiedPricesCents: Set<number>;
   verifiedUrls: Set<string>;
+  /** Produtos que as ferramentas devolveram neste turno (fonte para cartões automáticos). */
+  seenProducts?: Map<string, CatalogProduct>;
   handoff: null | { motivo: string; resumo: string | null; nome: string | null; email: string | null; telefoneE164: string | null };
   /** Efeito real do handoff — injetado (Firestore em produção, fake em teste). */
   performHandoff: (h: NonNullable<VitreToolContext["handoff"]>) => Promise<void>;
@@ -131,6 +133,7 @@ export function formatBrl(cents: number): string {
 }
 
 function register(ctx: VitreToolContext, p: CatalogProduct): void {
+  if (ctx.seenProducts) ctx.seenProducts.set(p.productId, p);
   for (const v of p.variants) {
     ctx.verifiedPricesCents.add(v.priceCents);
     if (v.compareAtCents) ctx.verifiedPricesCents.add(v.compareAtCents);
@@ -284,4 +287,32 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
     console.error(`[vitre_web_tools] ${name} falhou:`, (e as Error).message);
     return { ok: false, data: null, errorCode: "TOOL_ERROR", errorMessage: "falha ao consultar" };
   }
+}
+
+// ── pós-processamento da resposta (achados da homologação real) ─────────────
+
+const INTERNAL_RE = /\b(buscar_produtos|mostrar_produtos|detalhar_produto|comparar_produtos|sugerir_complementares|solicitar_atendimento_humano|produtoIds?|productId)\b|\bids?\s*:\s*\d{6,}/i;
+
+/** Remove linhas que expõem nome de ferramenta/ids internos (o modelo às vezes "escreve" a chamada). */
+export function stripInternalMentions(text: string): string {
+  return text.split("\n").filter((l) => !INTERNAL_RE.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const TITLE_STOP = new Set(["em", "de", "da", "do", "para", "com", "e", "acrilico", "vitre", "decor", "a", "o"]);
+
+/**
+ * Cartões automáticos: produtos JÁ VERIFICADOS neste turno cujo nome o texto cita.
+ * Nunca cria cartão de produto que não veio de ferramenta (dados sempre do catálogo).
+ */
+export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct>, max = 3): CatalogProduct[] {
+  const t = normalizeText(text);
+  const out: CatalogProduct[] = [];
+  for (const p of seen.values()) {
+    const words = normalizeText(p.title).split(" ").filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
+    if (!words.length) continue;
+    const hit = words.filter((w) => t.includes(w)).length;
+    if (hit / words.length >= 0.6) out.push(p);
+    if (out.length >= max) break;
+  }
+  return out;
 }

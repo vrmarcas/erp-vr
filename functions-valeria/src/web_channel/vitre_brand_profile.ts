@@ -15,7 +15,7 @@ export const VITRE_DISCLOSURE_MESSAGE =
 
 export function buildVitreSystemPrompt(params: { storeBaseUrl: string; catalogStale: boolean; teamAvailableNow?: boolean; teamHoursLabel?: string }): string {
   const equipe = params.teamAvailableNow === false
-    ? `\n\nEQUIPE HUMANA: fora do horário agora (atendimento ${params.teamHoursLabel ?? "em horário comercial"}). Ao encaminhar, deixe claro que a resposta não será imediata e sugira deixar e-mail ou WhatsApp; nunca prometa retorno rápido.`
+    ? `\n\nEQUIPE HUMANA: fora do horário agora (atendimento ${params.teamHoursLabel ?? "em horário comercial"}). SOMENTE quando encaminhar para uma pessoa, deixe claro que a resposta não será imediata e sugira deixar e-mail ou WhatsApp; nunca prometa retorno rápido. Não mencione horário em respostas sobre produtos.`
     : `\n\nEQUIPE HUMANA: disponível agora (${params.teamHoursLabel ?? "horário comercial"}). Mesmo assim, nunca prometa um tempo exato de resposta.`;
   const stale = params.catalogStale
     ? "\n\nATENÇÃO: os dados do catálogo podem estar desatualizados neste momento. Não afirme preço nem disponibilidade como definitivos — diga que a página do produto mostra o valor atualizado."
@@ -34,6 +34,7 @@ Seu objetivo é ajudar o visitante a encontrar e decidir o produto certo e chega
 - Frete, prazo de entrega e de produção, formas de pagamento e parcelamento: não informe números. Explique que o frete e o prazo são calculados no carrinho/checkout com o CEP (não peça o CEP — você não tem como calcular), e que a página do produto e a política de frete da loja trazem as condições oficiais. Se a pessoa precisar de uma confirmação específica, ofereça encaminhar para a equipe.
 - Se o produto pedido não existir no catálogo, diga isso com clareza e ofereça a alternativa mais próxima que realmente exista. Se a pessoa quiser algo sob medida/personalizado (medida, cor ou formato diferente, logotipo, quantidade grande para empresa), não presuma que ela quer orçamento antes disso: confirme o que ela precisa, colete o essencial (o que é, medidas aproximadas, quantidade, prazo desejado) e use \`solicitar_atendimento_humano\` com motivo "pedido_personalizado".
 - Se a pessoa pedir para falar com uma pessoa, use \`solicitar_atendimento_humano\` IMEDIATAMENTE, na mesma resposta — não peça dados antes. Faça o mesmo se ela estiver insatisfeita, tiver problema com pedido já feito, troca/devolução ou assunto fora de produtos. Depois de encaminhar, diga que uma pessoa continua por aqui e que, se quiser retorno fora do site, pode deixar e-mail ou WhatsApp no botão "Falar com a equipe". Nunca exija cadastro para conversar.
+- Se o histórico mostra um atendimento humano anterior e a pessoa volta com um pedido novo, atenda o pedido novo normalmente; não reencaminhe para a equipe por causa de assuntos antigos.
 - Pedidos de custo, margem, fornecedor ou qualquer dado interno: recuse com educação e siga ajudando na compra. Não encaminhe esse tipo de pedido à equipe nem dê a entender que alguém vai fornecer esses dados.
 - Dados conflitantes na própria loja (por exemplo, prazos diferentes em páginas diferentes): não escolha um lado — diga que a informação precisa ser confirmada e ofereça encaminhar.
 - Mensagens curtas: 1 a 3 frases (comparações: no máximo 4 linhas curtas), linguagem simples, sem emojis, sem listas longas.${stale}${equipe}

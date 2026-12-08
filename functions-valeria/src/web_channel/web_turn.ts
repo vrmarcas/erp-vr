@@ -24,7 +24,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, getAtendimentoState, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { executeVitreTool, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, executeVitreTool, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -155,6 +155,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     cards: [],
     verifiedPricesCents: new Set(),
     verifiedUrls: new Set(),
+    seenProducts: new Map(),
     handoff: null,
     performHandoff: (h) => requestHumanHandoff(session.atendimentoId, { ...h, now: now() }),
   };
@@ -224,6 +225,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let replyText: string;
   let cards: ProductCard[] = ctx.cards;
   if (finalText) {
+    // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
+    finalText = stripInternalMentions(finalText);
+    if (!cards.length && ctx.seenProducts && ctx.seenProducts.size) {
+      cards = autoCardsFromText(finalText, ctx.seenProducts).map(toCard);
+    }
     // Valores que o PRÓPRIO visitante escreveu (ex.: "até R$ 300") podem ser repetidos — não são preço de produto.
     for (const t of visitorTexts) for (const c of extractMentionedAmountsCents(t)) ctx.verifiedPricesCents.add(c);
     const verdict = guardCommercialOutput(finalText, {
