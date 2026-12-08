@@ -370,3 +370,10 @@ describe("motor: forçar resposta na última iteração (opt-in)", () => {
     expect(r.finalText).toBe("Aqui estão.");
   });
 });
+
+test("materiais: comparação na descrição ('sensação de peça de vidro') não vira material", () => {
+  const cesena = products.find((p) => /cesena/.test(p.handle) && /maquiagem/.test(p.handle))!;
+  expect(cesena.description).toMatch(/vidro/);
+  expect(cesena.materials.join(" ")).not.toMatch(/vidro/i);
+  expect(products.every((p) => p.materials.every((m) => /acr[ií]lico/i.test(m)))).toBe(true);
+});

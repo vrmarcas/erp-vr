@@ -95,7 +95,9 @@ function toCents(raw: unknown): number | null {
 }
 
 const DIM_RE = /\b\d{1,3}(?:[.,]\d)?\s?(?:x|×)\s?\d{1,3}(?:[.,]\d)?(?:\s?(?:x|×)\s?\d{1,3}(?:[.,]\d)?)?\s?cm\b/gi;
-const MAT_RE = /\b(acr[ií]lico[^.\n,;]{0,40}?\d{1,2}\s?mm|\d{1,2}\s?mm[^.\n,;]{0,30}?acr[ií]lico|acr[ií]lico cristal(?:ino)?|acr[ií]lico espelhado|acr[ií]lico fum[eê]|madeira|mdf|metal|vidro|inox|a[cç]o)\b/gi;
+// Só padrões de acrílico com espessura/acabamento. Achado da homologação real: palavras soltas
+// ("vidro", "metal") apareciam em comparações ("sensação de peça de vidro") e viravam um material falso.
+const MAT_RE = /\b(acr[ií]lico[^.\n,;]{0,40}?\d{1,2}\s?mm|\d{1,2}\s?mm[^.\n,;]{0,30}?acr[ií]lico|acr[ií]lico cristal(?:ino)?|acr[ií]lico espelhado|acr[ií]lico fum[eê])\b/gi;
 
 const CATEGORY_WORDS = [
   "organizador", "suporte", "porta", "bandeja", "mesa", "carrinho", "caixa", "quadro", "oratorio", "escadinha",
