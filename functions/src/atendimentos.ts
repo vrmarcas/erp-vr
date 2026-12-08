@@ -796,7 +796,7 @@ export const atdEnviarMensagemHumano = functions
     ...(isCanalWebSite(atd) ? { visibleToVisitor: true } : {}),
     createdAt: now,
   });
-  await snap.ref.set({ ultimaMensagem: texto, ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
+  await snap.ref.set({ ultimaMensagem: texto, ultimaInteracaoEm: now, updatedAt: now, ...(isCanalWebSite(atd) ? { naoLidas: 0 } : {}) }, { merge: true });
   return { ok: true, jaProcessado: false, enviadoAoCanal: enviadoAoCanal || isCanalWebSite(atd) };
 });
 
@@ -926,6 +926,8 @@ export const atdAssumirAtendimento = functions
       assumedBy: caller.uid,
       assumedAt: now,
       updatedAt: now,
+      // Canal site (2026-12-08): assumir = conversa lida (contador da aba E-commerce). Outros canais inalterados.
+      ...(isCanalWebSite(atd) ? { naoLidas: 0 } : {}),
     },
     { merge: true }
   );
@@ -995,7 +997,7 @@ export const atdResolverAtendimento = functions.https.onCall(async (data, contex
 
   const now = Date.now();
   // Sprint P1.0 — resolver limpa a pendência de handoff (nunca apaga histórico).
-  await snap.ref.set({ status: "resolvido", requiresHuman: false, updatedAt: now }, { merge: true });
+  await snap.ref.set({ status: "resolvido", requiresHuman: false, updatedAt: now, ...(isCanalWebSite(snap.data()) ? { naoLidas: 0 } : {}) }, { merge: true });
   await writeAudit("atendimentos_audit_log", "resolver", caller.uid, caller.role, { atendimentoId });
   return { ok: true };
 });

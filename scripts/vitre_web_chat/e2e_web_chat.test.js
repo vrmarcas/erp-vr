@@ -296,6 +296,7 @@ async function atdIdDe(token) {
     await atd.atdAssumirAtendimento.run({ atendimentoId: atdA }, ctxCom);
     eq(axiosCalls.length, ax, 'ERP chamou serviço externo para canal site');
     eq((await db.collection('atendimentos').doc(atdA).get()).data().modoAtendimento, 'humano');
+    eq((await db.collection('atendimentos').doc(atdA).get()).data().naoLidas, 0, 'assumir não zerou não lidas do site');
     const p = await call('/poll?after=0', { token: A });
     assert(p.json.messages.some((m) => m.from === 'system' && /equipe Vitre Decor entrou/.test(m.text)), 'aviso de entrada');
     assert(!p.raw.includes('Bruna Vendas assumiu'), 'nome completo interno vazou');
