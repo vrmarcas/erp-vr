@@ -32,7 +32,7 @@ export const WEB_TURN_LOCKS_COL = "valeria_web_turn_locks";
 export const WEB_TURN_TRACES_COL = "valeria_web_turn_traces";
 
 export const WEB_CORE_LIMITS: CoreLimits = {
-  maxToolIterations: 4,
+  maxToolIterations: 5,
   maxWallClockMs: 35_000,
   maxTotalTokens: 16_000,
   maxResponseChars: 700,
@@ -46,6 +46,8 @@ export const MSG_BUDGET =
   "Agora não consigo continuar a consultoria automática. Para não te deixar sem resposta, toque em \"Falar com a equipe\" e deixe seu contato — uma pessoa da Vitre Decor continua com você.";
 export const MSG_FALLBACK =
   "Para não te passar uma informação imprecisa, prefiro chamar uma pessoa da equipe. Toque em \"Falar com a equipe\" e deixe seu contato, se quiser.";
+export const MSG_DISCOUNT_SAFE =
+  "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe.";
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
 export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
 
@@ -185,6 +187,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       },
       // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
       reasoningEffort: "low",
+      forceAnswerOnLastIteration: true,
       startedAt,
       logPrefix: "[web_vitre]",
     });
@@ -225,7 +228,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       guardResult = verdict.removedLinks ? `LINKS_REMOVED_${verdict.removedLinks}` : "OK";
     } else {
       guardResult = verdict.reason;
-      replyText = cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
+      replyText = verdict.reason === "UNVERIFIED_DISCOUNT" ? MSG_DISCOUNT_SAFE : cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
     }
   } else {
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;

@@ -120,6 +120,12 @@ export interface CoreTurnInput<C> {
   context: C;
   /** Gate final de controle humano (opcional). */
   finalAuthorizer?: () => Promise<{ authorized: boolean; reason?: string }>;
+  /**
+   * Opcional (padrão false = comportamento do loop original): na ÚLTIMA iteração
+   * permitida, não oferece ferramentas — o modelo precisa responder com o que já
+   * coletou, em vez de terminar o turno sem texto (MAX_ITERATIONS).
+   */
+  forceAnswerOnLastIteration?: boolean;
   /** Opcional — repassado ao provedor (modelos de raciocínio). */
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
   startedAt?: number;
@@ -156,11 +162,13 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
     if (Date.now() - startedAt > limits.maxWallClockMs) { stopReason = "MAX_WALL_CLOCK"; break; }
     if (totalTokens > limits.maxTotalTokens) { stopReason = "MAX_TOKENS"; break; }
 
+    const lastIteration = input.forceAnswerOnLastIteration === true && iteration === limits.maxToolIterations - 1;
+    const noTools = effectToolFired || lastIteration || input.tools.length === 0;
     const request: LlmChatRequest = {
       model: input.model,
       messages,
-      tools: effectToolFired ? [] : input.tools,
-      toolChoice: effectToolFired || input.tools.length === 0 ? "none" : "auto",
+      tools: noTools ? [] : input.tools,
+      toolChoice: noTools ? "none" : "auto",
       maxOutputTokens: Math.max(256, limits.maxOutputTokens),
       timeoutMs: computeCallTimeoutMs(startedAt, limits.maxWallClockMs),
       ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),

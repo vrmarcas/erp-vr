@@ -356,3 +356,17 @@ describe("achados da homologação real (2026-12-08)", () => {
     expect(p).toMatch(/não repita sua apresentação/);
   });
 });
+
+describe("motor: forçar resposta na última iteração (opt-in)", () => {
+  const base = { model: "gpt-5-mini", systemPrompt: "s", history: [], currentUserMessage: { role: "user" as const, text: "oi" }, tools: VITRE_TOOL_SCHEMAS, effectClassOf: (n: string) => VITRE_TOOL_EFFECTS[n] ?? null };
+  const call = (n: number) => ok({ toolCalls: [{ id: String(n), toolName: "buscar_produtos", arguments: { consulta: "bandeja", precoMaximoReais: null, limite: 1 } }] });
+  test("sem a flag, ferramentas até o fim viram MAX_ITERATIONS (comportamento original preservado)", async () => {
+    const r = await runConversationTurn({ ...base, client: new ScriptedClient([() => call(1), () => call(2)]), context: ctx(), toolExecutor: executeVitreTool, limits: { ...{ maxToolIterations: 2, maxWallClockMs: 20000, maxTotalTokens: 99999, maxResponseChars: 700, maxOutputTokens: 2500, maxToolCallsPerResponse: 3 } } });
+    expect(r.stopReason).toBe("MAX_ITERATIONS");
+  });
+  test("com a flag, a última chamada não oferece ferramentas e o modelo responde", async () => {
+    const client = new ScriptedClient([() => call(1), (req) => { expect(req.tools).toHaveLength(0); expect(req.toolChoice).toBe("none"); return ok({ text: "Aqui estão." }); }]);
+    const r = await runConversationTurn({ ...base, client, context: ctx(), toolExecutor: executeVitreTool, forceAnswerOnLastIteration: true, limits: { maxToolIterations: 2, maxWallClockMs: 20000, maxTotalTokens: 99999, maxResponseChars: 700, maxOutputTokens: 2500, maxToolCallsPerResponse: 3 } });
+    expect(r.finalText).toBe("Aqui estão.");
+  });
+});
