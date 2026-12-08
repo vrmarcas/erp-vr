@@ -72,6 +72,11 @@ export interface LlmChatRequest {
    * passe este campo é afetado).
    */
   timeoutMs?: number;
+  /**
+   * ValerIA Core (2026-12-08) — esforço de raciocínio para modelos de raciocínio
+   * (gpt-5*). Opcional: ausente = comportamento anterior (padrão do provedor).
+   */
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
 }
 
 export type LlmErrorCode = "TIMEOUT" | "RATE_LIMITED" | "PROVIDER_UNAVAILABLE" | "AUTH_REJECTED" | "INVALID_RESPONSE" | "UNKNOWN_ERROR";

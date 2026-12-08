@@ -343,3 +343,16 @@ describe("horário da equipe humana", () => {
     expect(parseWebConfig({ budgetPeriodKey: "../x" }).budgetPeriodKey).toBeNull();
   });
 });
+
+describe("achados da homologação real (2026-12-08)", () => {
+  test("valor citado pelo próprio visitante é reconhecido (pode ser repetido sem virar preço inventado)", () => {
+    const { extractMentionedAmountsCents } = require("../valeria_core/commercial_output_guard");
+    expect(extractMentionedAmountsCents("Até uns R$ 300. O que indica?")).toEqual([30000]);
+    expect(extractMentionedAmountsCents("tenho 1.200 reais")).toEqual([120000]);
+  });
+  test("prompt Vitre: handoff imediato quando pedem uma pessoa; não repete apresentação", () => {
+    const p = buildVitreSystemPrompt({ storeBaseUrl: STORE, catalogStale: false });
+    expect(p).toMatch(/IMEDIATAMENTE/);
+    expect(p).toMatch(/não repita sua apresentação/);
+  });
+});

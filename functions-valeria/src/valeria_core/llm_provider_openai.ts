@@ -154,6 +154,7 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
       // adaptador já assume a nomenclatura atual.
       max_completion_tokens: request.maxOutputTokens,
     };
+    if (request.reasoningEffort) body.reasoning_effort = request.reasoningEffort;
     if (request.tools.length > 0) {
       body.tools = toOpenAiTools(request.tools);
       body.tool_choice = request.toolChoice === "none" ? "none" : "auto";

@@ -17,6 +17,8 @@ const REVIEWER_UID = 'nHVUeCIpuqQ3ulkRTwThs4Tm4O83';
 const tok = execSync('gcloud auth print-access-token', { encoding: 'utf8' }).trim();
 const H = { Authorization: `Bearer ${tok}`, 'x-goog-user-project': P };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+// JSON canônico (chaves ordenadas) — a API não garante ordem dos campos.
+const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
 
 async function doc(path, pick) {
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/${path}`, { headers: H });
@@ -25,7 +27,7 @@ async function doc(path, pick) {
   if (d.error) return { error: d.error.status };
   const f = d.fields || {};
   const val = (x) => x && (x.stringValue ?? x.booleanValue ?? x.integerValue ?? x.doubleValue ?? (x.nullValue === null ? null : undefined));
-  const out = { exists: true, updateTime: d.updateTime, fieldNames: Object.keys(f).sort(), fieldsHash: sha(JSON.stringify(f)) };
+  const out = { exists: true, updateTime: d.updateTime, fieldNames: Object.keys(f).sort(), fieldsHash: sha(JSON.stringify(canon(f))) };
   for (const k of pick || []) out[k] = val(f[k]);
   return out;
 }
@@ -49,7 +51,7 @@ async function doc(path, pick) {
   fp.reviewerUser = await doc(`erp_vr_usuarios/${REVIEWER_UID}`, ['funcao', 'ativo', 'restritoAoAtendimentoId']);
   fp.demoAtendimento = await doc('atendimentos/demo_meta_app_review', ['channel', 'status', 'modoAtendimento']);
   const pb = await (await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/valeria_meta_pilot_budget?pageSize=20`, { headers: H })).json();
-  fp.pilotBudgetDocs = (pb.documents || []).map((d) => ({ id: d.name.split('/').pop(), updateTime: d.updateTime, hash: sha(JSON.stringify(d.fields || {})) }));
+  fp.pilotBudgetDocs = (pb.documents || []).sort((x, y) => x.name.localeCompare(y.name)).map((d) => ({ id: d.name.split('/').pop(), updateTime: d.updateTime, hash: sha(JSON.stringify(canon(d.fields || {}))) }));
   fp.publicPages = {};
   for (const pg of ['privacidade.html', 'exclusao-de-dados.html', 'termos-de-servico.html', '']) {
     const r = await fetch(`https://${P}.web.app/${pg}`);

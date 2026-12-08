@@ -19,7 +19,7 @@ import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
 import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
-import { guardCommercialOutput } from "../valeria_core/commercial_output_guard";
+import { extractMentionedAmountsCents, guardCommercialOutput } from "../valeria_core/commercial_output_guard";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, getAtendimentoState, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, type ProductCard } from "./web_atendimento_store";
@@ -33,7 +33,7 @@ export const WEB_TURN_TRACES_COL = "valeria_web_turn_traces";
 
 export const WEB_CORE_LIMITS: CoreLimits = {
   maxToolIterations: 4,
-  maxWallClockMs: 25_000,
+  maxWallClockMs: 35_000,
   maxTotalTokens: 16_000,
   maxResponseChars: 700,
   maxOutputTokens: 2_500,
@@ -183,6 +183,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         const st = await getAtendimentoState(session.atendimentoId);
         return st.modoAtendimento === "humano" ? { authorized: false, reason: "HUMAN_TOOK_OVER" } : { authorized: true };
       },
+      // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
+      reasoningEffort: "low",
       startedAt,
       logPrefix: "[web_vitre]",
     });
@@ -211,6 +213,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let replyText: string;
   let cards: ProductCard[] = ctx.cards;
   if (finalText) {
+    // Valores que o PRÓPRIO visitante escreveu (ex.: "até R$ 300") podem ser repetidos — não são preço de produto.
+    for (const t of visitorTexts) for (const c of extractMentionedAmountsCents(t)) ctx.verifiedPricesCents.add(c);
     const verdict = guardCommercialOutput(finalText, {
       pricesCents: ctx.verifiedPricesCents,
       urls: ctx.verifiedUrls,

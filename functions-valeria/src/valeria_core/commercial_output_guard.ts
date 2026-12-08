@@ -34,6 +34,14 @@ const PRICE_RE = /R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+(?:,[0-
 const URL_RE = /https?:\/\/[^\s<>()"']+/gi;
 const DISCOUNT_RE = /\b(\d{1,2})\s?%\s*(de\s+)?(desconto|off)\b|\bcupom\b/gi;
 
+/** Valores em reais citados num texto (ex.: o orçamento que o próprio visitante informou: "até R$ 300", "300 reais"). */
+export function extractMentionedAmountsCents(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(PRICE_RE)) { const c = parseBrlToCents(m[1]); if (c !== null) out.push(c); }
+  for (const m of text.matchAll(/\b([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+)\s*(?:reais|conto)\b/gi)) { const c = parseBrlToCents(m[1]); if (c !== null) out.push(c); }
+  return out;
+}
+
 export function parseBrlToCents(raw: string): number | null {
   const norm = raw.replace(/\./g, "").replace(",", ".");
   const v = Number(norm);

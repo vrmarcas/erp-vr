@@ -120,6 +120,8 @@ export interface CoreTurnInput<C> {
   context: C;
   /** Gate final de controle humano (opcional). */
   finalAuthorizer?: () => Promise<{ authorized: boolean; reason?: string }>;
+  /** Opcional — repassado ao provedor (modelos de raciocínio). */
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
   startedAt?: number;
   logPrefix?: string;
 }
@@ -161,6 +163,7 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
       toolChoice: effectToolFired || input.tools.length === 0 ? "none" : "auto",
       maxOutputTokens: Math.max(256, limits.maxOutputTokens),
       timeoutMs: computeCallTimeoutMs(startedAt, limits.maxWallClockMs),
+      ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
     };
 
     const result = await input.client.chat(request);
