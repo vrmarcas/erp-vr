@@ -165,6 +165,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let costUsd = 0, inputTokens = 0, outputTokens = 0;
   let guardResult: string | null = null;
   let toolNames: string[] = [];
+  let debug: Record<string, unknown> | null = null;
 
   if (inner) {
     const sessionState = newCostGuardSessionState();
@@ -206,6 +207,15 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     outputTokens = result.outputTokens;
     costUsd = sessionState.costUsd;
     toolNames = result.toolCalls.map((t) => `${t.toolName}:${t.ok ? "ok" : t.errorCode}`);
+    if (cfg.debugTraces) {
+      const cut = (x: unknown, n: number) => String(typeof x === "string" ? x : JSON.stringify(x)).slice(0, n);
+      debug = {
+        history: history.map((m) => ({ role: m.role, text: cut(m.text ?? "", 220) })),
+        current: cut(p.text, 300),
+        toolCalls: result.toolCalls.map((t) => ({ name: t.toolName, args: cut(t.arguments, 300), ok: t.ok, result: cut(t.resultData, 600) })),
+        rawFinal: cut(result.finalText ?? "", 600),
+      };
+    }
     if (stopReason !== "PROVIDER_ERROR") {
       // Só reconcilia quando a chamada terminou de forma conhecida — em erro de provedor a reserva fica (regra do Core).
       await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd, inputTokens, outputTokens });
@@ -258,11 +268,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },
     now: now(),
   });
-  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now() });
+  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug });
   return { kind: "DONE", aiReplied: true, reason: stopReason };
 }
 
-async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number }): Promise<void> {
+async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null }): Promise<void> {
   try {
     await admin.firestore().collection(WEB_TURN_TRACES_COL).add({
       channelId: WEB_CHANNEL_ID,
@@ -279,6 +289,7 @@ async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebC
       outputTokens: t.outputTokens,
       durationMs: t.now - t.startedAt,
       createdAt: t.now,
+      ...(t.debug ? { debug: t.debug } : {}),
     });
   } catch (e) {
     console.error("[web_turn] trace falhou (não bloqueia):", (e as Error).message);

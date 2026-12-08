@@ -42,6 +42,8 @@ export interface WebChannelConfig {
   sessionTtlHours: number;
   /** Período fixo do teto de IA (ex.: rodada de homologação). null = teto diário. */
   budgetPeriodKey: string | null;
+  /** Só homologação: grava no rastro do turno o contexto enviado ao modelo e os argumentos/resultados das ferramentas. */
+  debugTraces: boolean;
   /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). */
   teamHours: TeamHours;
 }
@@ -84,6 +86,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   markConversationsAsTest: true,
   sessionTtlHours: 72,
   budgetPeriodKey: null,
+  debugTraces: false,
   teamHours: DEFAULT_TEAM_HOURS,
 };
 
@@ -121,6 +124,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
     budgetPeriodKey: typeof r.budgetPeriodKey === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.budgetPeriodKey) ? r.budgetPeriodKey : null,
     teamHours: parseTeamHours(r.teamHours),
+    debugTraces: r.debugTraces === true,
   };
 }
 
