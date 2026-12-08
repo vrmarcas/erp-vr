@@ -27,9 +27,20 @@ export interface VitreToolContext {
   verifiedUrls: Set<string>;
   /** Produtos que as ferramentas devolveram neste turno (fonte para cartões automáticos). */
   seenProducts?: Map<string, CatalogProduct>;
-  handoff: null | { motivo: string; resumo: string | null; nome: string | null; email: string | null; telefoneE164: string | null };
+  handoff: null | { motivo: string; resumo: string | null; nome: string | null; email: string | null; telefoneE164: string | null; resumoComercial?: Record<string, unknown> };
   /** Efeito real do handoff — injetado (Firestore em produção, fake em teste). */
   performHandoff: (h: NonNullable<VitreToolContext["handoff"]>) => Promise<void>;
+  /** Orçamento ativo (centavos por unidade) — aplicado pelo BACKEND em buscas, complementares e cartões. */
+  budgetCents?: number | null;
+  /** Contato informado voluntariamente no chat (registrar_contato). */
+  contact?: { nome: string | null; email: string | null; telefoneE164: string | null } | null;
+  performContact?: (c: { nome: string | null; email: string | null; telefoneE164: string | null }) => Promise<void>;
+  /** Produtos fora do orçamento que o modelo tentou exibir (nunca viram cartão). */
+  blockedByBudget?: string[];
+}
+
+function withinBudget(p: CatalogProduct, ctx: VitreToolContext): boolean {
+  return !ctx.budgetCents || p.priceMinCents <= ctx.budgetCents;
 }
 
 const HANDOFF_MOTIVOS = ["pedido_personalizado", "pedido_do_cliente", "pos_venda", "duvida_sem_dado", "insatisfacao", "outro"] as const;
@@ -41,6 +52,7 @@ export const VITRE_TOOL_EFFECTS: Record<string, ToolEffectClass> = {
   sugerir_complementares: "READ_ONLY",
   mostrar_produtos: "READ_ONLY",
   solicitar_atendimento_humano: "EXTERNAL_EFFECT",
+  registrar_contato: "EXTERNAL_EFFECT",
 };
 
 export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
@@ -97,8 +109,22 @@ export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
         nome: { type: ["string", "null"] },
         email: { type: ["string", "null"] },
         whatsapp: { type: ["string", "null"] },
+        finalidade: { type: ["string", "null"], description: "Para que é a compra, se o cliente disse (ex.: presente para a mãe)." },
+        produtosDeInteresseIds: { type: ["array", "null"], items: { type: "string" }, description: "Ids dos produtos pelos quais o cliente demonstrou interesse." },
+        quantidade: { type: ["integer", "null"] },
+        duvidasPendentes: { type: ["string", "null"], description: "O que o cliente ainda quer saber/confirmar." },
+        preferencias: { type: ["string", "null"], description: "Preferências declaradas (tamanho, estilo, cor)." },
       },
       required: ["motivo", "resumo", "nome", "email", "whatsapp"],
+    },
+  },
+  {
+    name: "registrar_contato",
+    description: "Registra nome, WhatsApp e/ou e-mail que o cliente ESCREVEU na conversa para continuar o atendimento depois. Só use com dados que o cliente informou voluntariamente.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: { nome: { type: ["string", "null"] }, email: { type: ["string", "null"] }, whatsapp: { type: ["string", "null"] } },
+      required: ["nome", "email", "whatsapp"],
     },
   },
 ];
@@ -164,6 +190,7 @@ function details(p: CatalogProduct, ctx: VitreToolContext) {
     descricaoDaLoja: p.description.slice(0, 1200),
     medidas: p.dimensions,
     materiais: p.materials,
+    prazoDeProducaoNaFicha: p.productionTime,
     disponivel: p.available,
     variantes: p.variants.map((v) => ({
       variante: v.title === "Default Title" ? "única" : v.title,
@@ -223,16 +250,39 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const motivo = str(o.motivo, "motivo", 40);
       if (!(HANDOFF_MOTIVOS as readonly string[]).includes(motivo)) return fail("VALIDATION_ERROR", "motivo inválido");
       const resumo = optStr(o.resumo, 500);
+      const resumoComercial: Record<string, unknown> = {};
+      const fin = optStr(o.finalidade, 200); if (fin) resumoComercial.finalidade = fin;
+      const duv = optStr(o.duvidasPendentes, 300); if (duv) resumoComercial.duvidasPendentes = duv;
+      const pref = optStr(o.preferencias, 200); if (pref) resumoComercial.preferencias = pref;
+      if (typeof o.quantidade === "number" && o.quantidade > 0 && o.quantidade <= 500) resumoComercial.quantidade = Math.round(o.quantidade);
+      if (Array.isArray(o.produtosDeInteresseIds) && ctx.catalog.snapshot) {
+        const ps = (o.produtosDeInteresseIds as unknown[]).map((x) => findProduct(ctx.catalog.snapshot!.products, String(x))).filter((x): x is CatalogProduct => !!x).slice(0, 5);
+        if (ps.length) resumoComercial.produtosDeInteresse = ps.map((p) => ({ productId: p.productId, titulo: p.title, precoCents: p.priceMinCents }));
+      }
       const nomeRaw = optStr(o.nome, 80);
       const emailRaw = optStr(o.email, 120);
       const zapRaw = optStr(o.whatsapp, 30);
       const nome = nomeRaw && writtenByVisitor(nomeRaw, ctx) ? nomeRaw : null;
       const email = emailRaw && EMAIL_RE.test(emailRaw) && writtenByVisitor(emailRaw, ctx) ? emailRaw.toLowerCase() : null;
       const tel = zapRaw && writtenByVisitor(zapRaw, ctx) ? normalizePhoneBr(zapRaw) : null;
-      const h = { motivo, resumo, nome, email, telefoneE164: tel };
+      const h = { motivo, resumo, nome, email, telefoneE164: tel, resumoComercial };
       if (!ctx.handoff) await ctx.performHandoff(h);
       ctx.handoff = h;
-      return { ok: true, data: { encaminhado: true, contatoRegistrado: !!(email || tel), nomeRegistrado: !!nome }, errorCode: null, errorMessage: null };
+      if ((email || tel) && ctx.performContact && !ctx.contact) { ctx.contact = { nome, email, telefoneE164: tel }; await ctx.performContact(ctx.contact); }
+      return { ok: true, data: { encaminhado: true, contatoRegistrado: !!(email || tel || ctx.contact), nomeRegistrado: !!nome }, errorCode: null, errorMessage: null };
+    }
+
+    if (name === "registrar_contato") {
+      const o = obj(rawArgs, ["nome", "email", "whatsapp"]);
+      const nomeRaw = optStr(o.nome, 80), emailRaw = optStr(o.email, 120), zapRaw = optStr(o.whatsapp, 30);
+      const nome = nomeRaw && writtenByVisitor(nomeRaw, ctx) ? nomeRaw : null;
+      const email = emailRaw && EMAIL_RE.test(emailRaw) && writtenByVisitor(emailRaw, ctx) ? emailRaw.toLowerCase() : null;
+      const tel = zapRaw && writtenByVisitor(zapRaw, ctx) ? normalizePhoneBr(zapRaw) : null;
+      if (!nome && !email && !tel) return fail("VALIDATION_ERROR", "nenhum dado de contato escrito pelo cliente foi reconhecido");
+      if (!ctx.performContact) return fail("TOOL_ERROR", "registro de contato indisponível");
+      ctx.contact = { nome, email, telefoneE164: tel };
+      await ctx.performContact(ctx.contact);
+      return { ok: true, data: { registrado: true, nome: !!nome, email: !!email, whatsapp: !!tel }, errorCode: null, errorMessage: null };
     }
 
     const snap = ctx.catalog.snapshot;
@@ -243,10 +293,12 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
     if (name === "buscar_produtos") {
       const o = obj(rawArgs, ["consulta", "precoMaximoReais", "limite"]);
       const consulta = str(o.consulta, "consulta", 120);
-      const max = typeof o.precoMaximoReais === "number" && o.precoMaximoReais > 0 ? Math.round(o.precoMaximoReais * 100) : null;
+      const argMax = typeof o.precoMaximoReais === "number" && o.precoMaximoReais > 0 ? Math.round(o.precoMaximoReais * 100) : null;
+      // O orçamento do backend prevalece — o modelo nunca consegue ampliar o teto declarado pelo cliente.
+      const max = ctx.budgetCents ? Math.min(argMax ?? ctx.budgetCents, ctx.budgetCents) : argMax;
       const limite = typeof o.limite === "number" ? o.limite : 5;
       const found = searchProducts(products, consulta, { precoMaxCents: max, limite, somenteDisponiveis: true });
-      return { ok: true, data: { total: found.length, produtos: found.map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+      return { ok: true, data: { total: found.length, produtos: found.map((p) => summary(p, ctx)), ...(ctx.budgetCents ? { orcamentoAplicado: formatBrl(ctx.budgetCents) } : {}), ...staleNote }, errorCode: null, errorMessage: null };
     }
     if (name === "detalhar_produto") {
       const o = obj(rawArgs, ["produtoId"]);
@@ -265,7 +317,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const o = obj(rawArgs, ["produtoId"]);
       const base = findProduct(products, str(o.produtoId, "produtoId", 80));
       if (!base) return fail("NOT_FOUND", "produto não encontrado");
-      return { ok: true, data: { complementares: complementaryProducts(products, base).map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+      return { ok: true, data: { complementares: complementaryProducts(products, base).filter((p) => withinBudget(p, ctx)).map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
     }
     if (name === "mostrar_produtos") {
       const o = obj(rawArgs, ["produtoIds"]);
@@ -274,12 +326,14 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       for (const id of ids) {
         const p = findProduct(products, id);
         if (!p) continue;
+        if (!withinBudget(p, ctx)) { (ctx.blockedByBudget ??= []).push(p.productId); continue; }
+        if (!p.available) continue;
         register(ctx, p);
         if (!ctx.cards.some((c) => c.productId === p.productId) && ctx.cards.length < 4) ctx.cards.push(toCard(p));
         shown.push(p.productId);
       }
-      if (!shown.length) return fail("NOT_FOUND", "nenhum dos ids existe no catálogo");
-      return { ok: true, data: { exibidos: shown }, errorCode: null, errorMessage: null };
+      if (!shown.length) return fail("NOT_FOUND", ctx.blockedByBudget?.length ? "produtos acima do orçamento do cliente ou indisponíveis — busque opções dentro do orçamento" : "nenhum dos ids existe no catálogo");
+      return { ok: true, data: { exibidos: shown, ...(ctx.blockedByBudget?.length ? { naoExibidosAcimaDoOrcamento: ctx.blockedByBudget } : {}) }, errorCode: null, errorMessage: null };
     }
     return fail("UNKNOWN_TOOL", "ferramenta inexistente");
   } catch (e) {

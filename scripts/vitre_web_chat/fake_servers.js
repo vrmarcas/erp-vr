@@ -79,10 +79,20 @@ async function decide(body) {
       return text(`Separei estas opções. A ${p.nome} sai por ${p.preco} e está ${p.disponivel ? 'disponível' : 'indisponível'}. Quer que eu compare com outra?`);
     }
     if (lastName === 'solicitar_atendimento_humano') return text('Encaminhei sua conversa para a equipe da Vitre Decor.');
+    if (lastName === 'registrar_contato') return text('Obrigada, Marina! Registrei seu contato para a equipe continuar o atendimento.');
     return text('Certo.');
   }
 
   if (/DEMORA/.test(u)) await sleep(3500);
+  // Simula o BUG REAL do teste pessoal: o modelo ancora no assunto anterior e ignora o teto do cliente.
+  if (/presente de até/i.test(u)) return toolCall('buscar_produtos', { consulta: 'porta vinho', precoMaximoReais: 999, limite: 5 });
+  if (/MEDIDA_FALSA/.test(u)) return text('O Porta Vinho Cosenza mede 34cm x 11cm x 11cm. Quer que eu mostre de novo?');
+  if (/WhatsApp é/i.test(u)) return toolCall('registrar_contato', { nome: 'Marina Teste', email: null, whatsapp: '(62) 99999-0000' });
+  if (/três unidades|tres unidades/i.test(u)) {
+    const sys = String(msgs[0].content || '');
+    const m = sys.match(/(\d+) × R\$ ([\d.,]+) = (R\$ [\d.,]+)/);
+    return text(m ? `Pode sim! Três unidades ficam ${m[3]} no total.` : 'Pode sim!');
+  }
   if (/INVENTA_PRECO/.test(u)) return text('Esse modelo sai por R$ 12,34 hoje.');
   if (/LINK_FALSO/.test(u)) return text('Veja a promoção em https://evil.example/promo agora.');
   if (/DESCONTO_FALSO/.test(u)) return text('Consigo 15% de desconto pra você.');

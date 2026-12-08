@@ -21,7 +21,7 @@ import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { createSession, hashIp, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
-import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff } from "./web_atendimento_store";
+import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
@@ -131,7 +131,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       });
       if (outcome.kind === "REJECTED") { res.status(outcome.httpStatus).json({ ok: false, code: outcome.code }); return; }
       const after = typeof body.after === "number" ? body.after : 0;
-      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), messages: await listPublicMessages(session.atendimentoId, after), state: await publicState(session.atendimentoId) });
+      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), offerContact: outcome.offerContact === true, messages: await listPublicMessages(session.atendimentoId, after), state: await publicState(session.atendimentoId) });
       return;
     }
 
@@ -157,17 +157,25 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         const { recordVisitorMessage } = await import("./web_atendimento_store");
         await recordVisitorMessage({ atendimentoId: session.atendimentoId, sessionHash: session.sessionHash, clientMessageId: `handoff${Date.now()}`, text: "Quero falar com uma pessoa da equipe.", isTeste: cfg.markConversationsAsTest, pagePath: sanitizePagePath(body.pagePath) });
       }
-      await requestHumanHandoff(session.atendimentoId, {
-        motivo: "pedido_do_cliente",
-        resumo: null,
-        nome: nome || null,
-        email: email || null,
-        telefoneE164: whatsapp ? `+55${whatsapp}` : null,
-      });
-      if (hasContact) {
-        await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ consentimentoContato: { aceito: true, em: Date.now(), texto: "Autorizo a Vitre Decor a me contatar sobre este atendimento." } }, { merge: true });
+      // Já encaminhado (pela ValerIA ou antes) ou com humano: só registra o contato, sem repetir o encaminhamento.
+      const jaEncaminhado = st.exists && (st.status === "aguardando_humano" || st.modoAtendimento === "humano");
+      if (!jaEncaminhado) {
+        await requestHumanHandoff(session.atendimentoId, {
+          motivo: "pedido_do_cliente",
+          resumo: null,
+          nome: nome || null,
+          email: email || null,
+          telefoneE164: whatsapp ? `+55${whatsapp}` : null,
+        });
       }
-      await appendMessage(session.atendimentoId, { actorType: "system", text: msgHandoff(cfg), actorName: "Sistema", idempotencyKey: `handoff_${Date.now()}`, publicSystem: true });
+      if (hasContact || nome) {
+        await saveVisitorContact(session.atendimentoId, { nome: nome || null, email: email || null, telefoneE164: whatsapp ? `+55${whatsapp}` : null }, "formulario");
+        await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ webContext: { contatoInformado: hasContact }, resumoComercial: { contatoInformado: hasContact } }, { merge: true });
+      }
+      const aviso = jaEncaminhado
+        ? (hasContact ? `Obrigada${nome ? ", " + nome.split(" ")[0] : ""}! Seu contato ficou registrado para a equipe da Vitre Decor continuar o atendimento.` : "Sua conversa já está com a equipe da Vitre Decor.")
+        : msgHandoff(cfg);
+      await appendMessage(session.atendimentoId, { actorType: "system", text: aviso, actorName: "Sistema", idempotencyKey: `handoff_${Date.now()}`, publicSystem: true });
       res.status(200).json({ ok: true, state: await publicState(session.atendimentoId) });
       return;
     }

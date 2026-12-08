@@ -104,9 +104,9 @@ describe("catálogo Shopify (snapshot público real de vitredecor.com)", () => {
 });
 
 describe("ferramentas Vitre — permissões mínimas, validação e ausência de dado interno", () => {
-  test("6 ferramentas; só solicitar_atendimento_humano tem efeito", () => {
+  test("7 ferramentas; só handoff e registro de contato têm efeito (nenhuma escreve preço/orçamento/financeiro)", () => {
     expect(VITRE_TOOL_SCHEMAS.map((t) => t.name).sort()).toEqual(Object.keys(VITRE_TOOL_EFFECTS).sort());
-    expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n)).toEqual(["solicitar_atendimento_humano"]);
+    expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n).sort()).toEqual(["registrar_contato", "solicitar_atendimento_humano"]);
   });
 
   test("buscar_produtos devolve só campos comerciais públicos (nunca custo/margem/fornecedor)", async () => {
@@ -141,7 +141,7 @@ describe("ferramentas Vitre — permissões mínimas, validação e ausência de
     const c = ctx({ visitorTexts: ["Meu nome é Ana, meu email é ana@exemplo.com"] });
     const r = await executeVitreTool("solicitar_atendimento_humano", { motivo: "pedido_do_cliente", resumo: "quer falar com pessoa", nome: "Ana", email: "ana@exemplo.com", whatsapp: "62999990000" }, c);
     expect(r.ok).toBe(true);
-    expect(c.handoff).toEqual({ motivo: "pedido_do_cliente", resumo: "quer falar com pessoa", nome: "Ana", email: "ana@exemplo.com", telefoneE164: null });
+    expect(c.handoff).toEqual({ motivo: "pedido_do_cliente", resumo: "quer falar com pessoa", nome: "Ana", email: "ana@exemplo.com", telefoneE164: null, resumoComercial: {} });
     expect(c.performHandoff).toHaveBeenCalledTimes(1);
   });
 
@@ -409,4 +409,62 @@ test("busca: 'porta vinho' traz só porta-vinhos (todas as palavras no título g
   const r = searchProducts(products, "porta vinho");
   expect(r.length).toBeGreaterThan(0);
   r.forEach((p) => expect(p.title).toMatch(/Vinho/));
+});
+
+
+describe("refinamento comercial (achados do teste pessoal, 2026-12-08)", () => {
+  const { buildContextBlock, nextState, EMPTY_STATE } = require("../web_channel/conversation_context");
+  const { stripUnverifiedMeasures, numbersIn } = require("../valeria_core/commercial_output_guard");
+  test("orçamento do backend prevalece na busca (modelo não amplia o teto)", async () => {
+    const c = ctx({ budgetCents: 20000 });
+    const r = await executeVitreTool("buscar_produtos", { consulta: "presente", precoMaximoReais: 999, limite: 8 }, c);
+    const ps = (r.data as { produtos: Array<{ produtoId: string }> }).produtos;
+    ps.forEach((x) => expect(findProduct(products, x.produtoId)!.priceMinCents).toBeLessThanOrEqual(20000));
+  });
+  test("cartão acima do orçamento nunca é exibido", async () => {
+    const caro = products.find((p) => p.priceMinCents > 20000)!;
+    const barato = products.find((p) => p.priceMinCents <= 20000 && p.available)!;
+    const c = ctx({ budgetCents: 20000 });
+    await executeVitreTool("mostrar_produtos", { produtoIds: [caro.productId, barato.productId] }, c);
+    expect(c.cards.map((k) => k.productId)).toEqual([barato.productId]);
+    expect(c.blockedByBudget).toEqual([caro.productId]);
+  });
+  test("medida inventada é removida; medida da ficha permanece (caso real Cosenza)", () => {
+    const cos = products.find((p) => /Cosenza/.test(p.title) && /Vinho/.test(p.title))!;
+    expect(cos.dimensions[0]).toMatch(/9cm comprimento x 30cm largura x 17cm altura/);
+    const nums = new Set<string>(); cos.dimensions.forEach((d: string) => numbersIn(d).forEach((n: string) => nums.add(n)));
+    const bad = stripUnverifiedMeasures("Segue as medidas do Porta Vinho Cosenza: 34cm x 11cm x 11cm. Quer ver o cartão?", nums);
+    expect(bad.removed).toBeGreaterThan(0);
+    expect(bad.text).not.toMatch(/34cm/);
+    const good = stripUnverifiedMeasures("O Cosenza mede 9cm x 30cm x 17cm.", nums);
+    expect(good.removed).toBe(0);
+  });
+  test("todas as 47 fichas têm medida e prazo de produção extraídos", () => {
+    expect(products.filter((p) => p.dimensions.length).length).toBe(products.length);
+    expect(products.filter((p) => p.productionTime).length).toBe(products.length);
+  });
+  test("registrar_contato só aceita dado escrito pelo visitante", async () => {
+    const saved: unknown[] = [];
+    const c = ctx({ visitorTexts: ["meu nome é Marina Teste e meu WhatsApp é (62) 99999-0000"], performContact: async (x: unknown) => { saved.push(x); } });
+    const ok = await executeVitreTool("registrar_contato", { nome: "Marina Teste", email: null, whatsapp: "(62) 99999-0000" }, c);
+    expect(ok.ok).toBe(true);
+    expect(saved).toEqual([{ nome: "Marina Teste", email: null, telefoneE164: "+5562999990000" }]);
+    const inventado = await executeVitreTool("registrar_contato", { nome: "Fulano", email: "x@y.com", whatsapp: null }, ctx({ visitorTexts: ["oi"], performContact: async () => undefined }));
+    expect(inventado.ok).toBe(false);
+  });
+  test("contexto destaca a mensagem atual, numera últimos cartões e calcula totais", () => {
+    const st = nextState(nextState(EMPTY_STATE, "Meu orçamento é R$ 150."), "Posso comprar três unidades?");
+    const lp = products.filter((p) => p.priceMinCents <= 15000).slice(0, 2);
+    const b = buildContextBlock({ currentText: "Posso comprar três unidades?", state: st, lastProducts: lp });
+    expect(b).toMatch(/MENSAGEM ATUAL DO CLIENTE/);
+    expect(b).toMatch(/1\. /);
+    expect(b).toMatch(/ORÇAMENTO ATIVO: até R\$ 150,00/);
+    expect(b).toMatch(/3 × /);
+  });
+  test("mudança de assunto limpa orçamento e quantidade anteriores", () => {
+    let st = nextState(EMPTY_STATE, "Estou procurando um presente de até R$ 200.");
+    expect(st.orcamentoMaxCents).toBe(20000);
+    st = nextState(st, "Quero algo para organizar perfumes.");
+    expect(st.orcamentoMaxCents).toBeNull();
+  });
 });

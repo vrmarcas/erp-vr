@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-08T21:17:19.254Z",
-  "passed": 30,
+  "when": "2026-12-08T22:28:55.111Z",
+  "passed": 36,
   "failed": 0,
-  "openaiFakeCalls": 22,
+  "openaiFakeCalls": 45,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -45,7 +45,7 @@
       "ok": true
     },
     {
-      "desc": "6. backend chamou o modelo com o perfil Vitre, 6 ferramentas e chave só no servidor",
+      "desc": "6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor",
       "ok": true
     },
     {
@@ -142,6 +142,30 @@
     },
     {
       "desc": "30. teto TOTAL por período (rodada de homologação) não reinicia e bloqueia sem chamar IA",
+      "ok": true
+    },
+    {
+      "desc": "31. BUG REAL: mudança de assunto com orçamento — mesmo se o modelo ancorar no assunto antigo e pedir teto R$ 999, os cartões respeitam R$ 200",
+      "ok": true
+    },
+    {
+      "desc": "32. medida inventada pelo modelo nunca chega ao visitante (caso real \"34cm x 11cm x 11cm\")",
+      "ok": true
+    },
+    {
+      "desc": "33. quantidade: total unitário × 3 calculado pelo backend e aceito pela guarda",
+      "ok": true
+    },
+    {
+      "desc": "34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento",
+      "ok": true
+    },
+    {
+      "desc": "35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento",
+      "ok": true
+    },
+    {
+      "desc": "36. visitantes anônimos: \"Visitante #N\" distinto, sequencial e estável; nome informado substitui; número permanece",
       "ok": true
     }
   ]

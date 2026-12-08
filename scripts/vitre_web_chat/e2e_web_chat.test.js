@@ -154,10 +154,10 @@ async function atdIdDe(token) {
     assert(st.costUsdActual > 0 && st.costUsdReserved < 0.02, 'reserva não reconciliada: ' + JSON.stringify(st));
   });
 
-  await test('6. backend chamou o modelo com o perfil Vitre, 6 ferramentas e chave só no servidor', async () => {
+  await test('6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor', async () => {
     const req = oai.stats.requests[0];
     assert(/Vitre Decor/.test(req.system) && !/VR Marcas/.test(req.system), 'prompt errado');
-    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'mostrar_produtos', 'solicitar_atendimento_humano', 'sugerir_complementares']);
+    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
     eq(req.auth, 'Bearer e2e-fake-openai-key-not-real');
     eq(req.model, 'gpt-5-mini');
   });
@@ -411,6 +411,74 @@ async function atdIdDe(token) {
     const b = await budget.reserveChannelBudget(cfg, 'p2', Date.UTC(2026, 11, 9, 12)); // outro dia, mesmo período
     const c = await budget.reserveChannelBudget(cfg, 'p3', Date.UTC(2026, 11, 10, 12));
     eq([a.allowed, b.allowed, c.allowed], [true, true, false]);
+  });
+
+  await test('31. BUG REAL: mudança de assunto com orçamento — mesmo se o modelo ancorar no assunto antigo e pedir teto R$ 999, os cartões respeitam R$ 200', async () => {
+    await setCfg({ maxSessionsPerIpPerHour: 200, minIntervalMsPerSession: 500 });
+    const F = await novaSessao();
+    await enviar(F, 'Quero um porta vinho');
+    const r = await enviar(F, 'Estou procurando um presente de até R$ 200. O que você me recomenda?');
+    const v = r.json.messages.filter((m) => m.from === 'valeria').pop();
+    assert(v.cards.length >= 1, 'sem cartões');
+    v.cards.forEach((c) => assert(c.priceCents <= 20000, 'cartão acima do orçamento: ' + c.title + ' ' + c.priceCents));
+    const atdF = await atdIdDe(F);
+    const d = (await db.collection('atendimentos').doc(atdF).get()).data();
+    eq(d.webContext.orcamentoMaxCents, 20000);
+    eq(d.resumoComercial.orcamentoMaxCents, 20000);
+    // o contexto enviado ao modelo destaca a mensagem atual e o orçamento
+    const req = oai.stats.requests[oai.stats.requests.length - 2];
+    assert(/MENSAGEM ATUAL DO CLIENTE/.test(req.system) && /ORÇAMENTO ATIVO: até R\$ 200,00/.test(req.system), 'contexto sem destaque/orçamento');
+  });
+
+  await test('32. medida inventada pelo modelo nunca chega ao visitante (caso real "34cm x 11cm x 11cm")', async () => {
+    const G = await novaSessao();
+    await enviar(G, 'Quero um porta vinho');
+    const r = await enviar(G, 'MEDIDA_FALSA quanto mede o Cosenza?');
+    assert(!JSON.stringify(r.json.messages).includes('34cm'), 'medida inventada chegou');
+    const tr = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', await atdIdDe(G)).get()).docs.map((x) => x.data().guardResult);
+    assert(tr.some((g) => /MEASURE_STRIPPED/.test(g)), 'guarda de medida não registrou: ' + tr);
+  });
+
+  await test('33. quantidade: total unitário × 3 calculado pelo backend e aceito pela guarda', async () => {
+    const H2 = await novaSessao();
+    await enviar(H2, 'Quero um porta vinho');
+    const r = await enviar(H2, 'Posso comprar três unidades?');
+    const v = r.json.messages.filter((m) => m.from === 'valeria').pop();
+    assert(/três unidades ficam R\$ [\d.,]+ no total/i.test(v.text), 'total não veio: ' + v.text);
+  });
+
+  await test('34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento', async () => {
+    const J = await novaSessao();
+    const r1 = await enviar(J, 'Quero falar com uma pessoa');
+    eq(r1.json.offerContact, true, 'não ofereceu contato');
+    const r2 = await enviar(J, 'Pode sim: meu nome é Marina Teste e meu WhatsApp é (62) 99999-0000');
+    eq(r2.status, 200);
+    const d = (await db.collection('atendimentos').doc(await atdIdDe(J)).get()).data();
+    eq(d.nome, 'Marina Teste'); eq(d.telefoneE164, '+5562999990000');
+    eq(d.consentimentoContato.origem, 'chat');
+    eq(d.resumoComercial.contatoInformado, true);
+  });
+
+  await test('35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento', async () => {
+    const K = await novaSessao();
+    await enviar(K, 'Quero falar com uma pessoa');
+    const r = await call('/handoff', { method: 'POST', token: K, body: { nome: 'Paula', email: 'paula@exemplo.com', consent: true } });
+    eq(r.status, 200);
+    const msgs = (await call('/poll?after=0', { token: K })).json.messages.map((m) => m.text);
+    assert(msgs.some((t) => /Obrigada, Paula! Seu contato ficou registrado/.test(t)), 'sem agradecimento');
+    eq(msgs.filter((t) => /encaminhei|Registrei seu pedido/i.test(t)).length <= 1, true, 'encaminhamento repetido');
+  });
+
+  await test('36. visitantes anônimos: "Visitante #N" distinto, sequencial e estável; nome informado substitui; número permanece', async () => {
+    const V1 = await novaSessao(), V2 = await novaSessao();
+    await enviar(V1, 'oi'); await enviar(V2, 'oi');
+    const a1 = (await db.collection('atendimentos').doc(await atdIdDe(V1)).get()).data();
+    const a2 = (await db.collection('atendimentos').doc(await atdIdDe(V2)).get()).data();
+    assert(/^Visitante #\d+$/.test(a1.nome) && /^Visitante #\d+$/.test(a2.nome), 'formato: ' + a1.nome + ' / ' + a2.nome);
+    assert(a1.visitanteNumero !== a2.visitanteNumero, 'números iguais');
+    await enviar(V1, 'Quero um porta vinho');
+    eq((await db.collection('atendimentos').doc(await atdIdDe(V1)).get()).data().visitanteNumero, a1.visitanteNumero, 'número mudou');
+    assert(!JSON.stringify(a1).includes(V1), 'token na identificação');
   });
 
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);

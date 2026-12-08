@@ -39134,6 +39134,12 @@ function atdRenderThreadHeader(atd){
     if(atd.modoAtendimento==='humano'){
       input.placeholder = 'Responder como '+((typeof _currentSession!=='undefined'&&_currentSession&&_currentSession.user)||'atendente')+'…';
       input.disabled = !podeAgir;
+    } else if(atd.channel==='site'){
+      // Canal web Vitre (2026-12-08): o canal está conectado — a mensagem reflete o estado real.
+      input.placeholder = atd.status==='aguardando_humano'
+        ? 'Cliente aguardando — assuma este atendimento para responder…'
+        : 'Atendimento conduzido pela ValerIA (assistente virtual) — assuma para responder…';
+      input.disabled = true;
     } else if(ehCanalMeta){
       // Canal Meta real: nunca "não conectado" — só ainda não assumido.
       input.placeholder = 'Assuma o atendimento para responder ao cliente…';
@@ -39753,6 +39759,7 @@ function atdRenderPainel(atd){
   html += '<div class="atd-painel-sec"><h4>Contato</h4>';
   html += '<div class="atd-painel-row"><span>Nome</span><span>'+cfgEsc(atd.nome||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Telefone</span><span>'+cfgEsc(atd.telefoneE164||'—')+'</span></div>';
+  if(atd.channel==='site') html += '<div class="atd-painel-row"><span>E-mail</span><span>'+cfgEsc(atd.email||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Empresa</span><span>'+cfgEsc(atd.empresa||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Responsável</span><span>'+cfgEsc(atd.responsavelNome||'Valéria')+'</span></div>';
   html += '</div>';
@@ -39762,6 +39769,26 @@ function atdRenderPainel(atd){
   html += '</div>';
   if(atd.resumo){
     html += '<div class="atd-painel-sec"><h4>Necessidade</h4><div style="font-size:12px;color:var(--text);line-height:1.5">'+cfgEsc(atd.resumo)+'</div></div>';
+  }
+  // Canal web Vitre (2026-12-08) — resumo comercial mantido pelo backend a cada turno. Só mostra o que
+  // foi identificado (nunca preenche campo vazio) e separa: recomendado × interesse × pedido confirmado.
+  if(atd.channel==='site' && atd.resumoComercial && typeof atd.resumoComercial==='object'){
+    var rc = atd.resumoComercial, brl = function(c){ return 'R$ '+(Number(c)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+    var row = function(k,v){ return v ? '<div class="atd-painel-row"><span>'+k+'</span><span>'+v+'</span></div>' : ''; };
+    var lista = function(arr){ return (Array.isArray(arr)&&arr.length) ? arr.map(function(x){ return cfgEsc(x.titulo||'')+(x.precoCents?' · '+brl(x.precoCents):''); }).join('<br>') : ''; };
+    var motivo = rc.motivoEncaminhamento ? cfgEsc(atdHumanReasonLabel(rc.motivoEncaminhamento)) : '';
+    var corpo = row('Finalidade', cfgEsc(rc.finalidade||''))
+      + row('Orçamento', rc.orcamentoMaxCents ? 'até '+brl(rc.orcamentoMaxCents) : '')
+      + row('Quantidade', rc.quantidade ? cfgEsc(String(rc.quantidade))+' un.' : '')
+      + row('Preferências', cfgEsc(rc.preferencias||''))
+      + row('Interesse (IA)', lista(rc.produtosDeInteresse))
+      + row('Recomendados', lista(rc.produtosRecomendados))
+      + row('Dúvidas', cfgEsc(rc.duvidasPendentes||''))
+      + row('Encaminhamento', motivo)
+      + row('Contato', rc.contatoInformado ? '✅ informado pelo visitante' : '');
+    html += '<div class="atd-painel-sec"><h4>Resumo comercial (site)</h4>'
+      + (corpo || '<div style="font-size:11px;color:var(--muted)">Ainda sem dados comerciais identificados.</div>')
+      + '<div style="font-size:10.5px;color:var(--muted);margin-top:4px">Pedido confirmado: nenhum — a confirmação é sempre do vendedor.</div></div>';
   }
   // RODADA 9, Bloco H — painel estruturado: dados que a ValerIA já extrai
   // da conversa em tempo real (valeria_briefings/{atendimentoId}), com

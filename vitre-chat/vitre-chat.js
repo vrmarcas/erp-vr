@@ -291,6 +291,8 @@
       applyState(r.state);
       if (r.reason === "HUMAN" && !r.aiReplied) addSystemOnce("hum", "Sua mensagem foi entregue à equipe da Vitre Decor.");
       if (r.reason === "AI_UNAVAILABLE") showHandoffForm();
+      // Encaminhado pela ValerIA sem contato: oferece (opcional) o mesmo formulário para não perder a conversa.
+      if (r.offerContact) showHandoffForm({ continuidade: true });
     }).catch(function () { setTyping(false); setBusy(false); addSystem("Sem conexão. Sua mensagem pode não ter sido enviada."); });
   }
 
@@ -315,7 +317,8 @@
     try { api("/event", { method: "POST", body: { type: "card_click", productId: String(productId) }, keepalive: true }); } catch (e) {}
   }
 
-  function showHandoffForm() {
+  function showHandoffForm(opts) {
+    opts = opts && opts.continuidade ? opts : {};
     if (!state.started) { if (!state.open) toggle(); }
     if (shadow.querySelector && shadow.querySelector(".form")) return;
     var nome = el("input", { type: "text", maxlength: "80", placeholder: "Seu nome (opcional)", autocomplete: "name" });
@@ -323,15 +326,18 @@
     var consent = el("input", { type: "checkbox" });
     var err = el("div", { class: "err" });
     var form = el("div", { class: "form" }, [
-      el("div", { text: "Uma pessoa da equipe Vitre Decor continua o atendimento por aqui. Se quiser retorno fora do site, deixe um contato." }),
+      el("div", { text: opts.continuidade
+        ? "Caso precise sair do site enquanto aguarda, deixe seu nome e WhatsApp ou e-mail para continuarmos depois. É opcional."
+        : "Uma pessoa da equipe Vitre Decor continua o atendimento por aqui. Se quiser retorno fora do site, deixe um contato (opcional)." }),
       nome, contato,
       el("label", {}, [consent, document.createTextNode("Autorizo a Vitre Decor a me contatar sobre este atendimento.")]),
       err,
       el("div", { class: "row" }, [
-        el("button", { class: "cx", type: "button", text: "Cancelar", onclick: function () { form.remove(); } }),
-        el("button", { class: "ok", type: "button", text: "Chamar a equipe", onclick: function () {
+        el("button", { class: "cx", type: "button", text: opts.continuidade ? "Agora não" : "Cancelar", onclick: function () { form.remove(); } }),
+        el("button", { class: "ok", type: "button", text: opts.continuidade ? "Enviar contato" : "Chamar a equipe", onclick: function () {
           var c = String(contato.value || "").trim();
           var body = { nome: String(nome.value || "").trim(), pagePath: location.pathname };
+          if (opts.continuidade && !c) { err.textContent = "Informe um WhatsApp ou e-mail — ou toque em Agora não."; return; }
           if (c) {
             if (/@/.test(c)) body.email = c; else body.whatsapp = c;
             if (!consent.checked) { err.textContent = "Para registrar seu contato, marque a autorização."; return; }

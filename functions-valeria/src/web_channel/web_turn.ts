@@ -19,10 +19,12 @@ import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
 import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
-import { extractMentionedAmountsCents, guardCommercialOutput } from "../valeria_core/commercial_output_guard";
+import { extractMentionedAmountsCents, guardCommercialOutput, numbersIn, stripUnverifiedMeasures } from "../valeria_core/commercial_output_guard";
+import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConversationState } from "./conversation_context";
+import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
-import { appendMessage, getAtendimentoState, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, type ProductCard } from "./web_atendimento_store";
+import { appendMessage, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
 import { autoCardsFromText, executeVitreTool, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
@@ -74,7 +76,7 @@ export interface WebTurnDeps {
 
 export type WebTurnOutcome =
   | { kind: "REJECTED"; httpStatus: number; code: string }
-  | { kind: "DONE"; aiReplied: boolean; reason: string };
+  | { kind: "DONE"; aiReplied: boolean; reason: string; offerContact?: boolean };
 
 function budgetCfg(cfg: WebChannelConfig): ChannelBudgetConfig {
   return { channelId: WEB_CHANNEL_ID, maxCostUsdPerDay: dailyBudgetUsd(cfg), perCallReserveUsd: cfg.perTurnReserveUsd, periodKey: cfg.budgetPeriodKey };
@@ -114,6 +116,15 @@ export async function handleVisitorMessage(params: {
   if (rec.duplicate) return { kind: "DONE", aiReplied: false, reason: "DUPLICATE" };
 
   if (rec.state.modoAtendimento === "humano" || rec.state.status === "aguardando_humano") {
+    // Aguardando a equipe: contato escrito pelo visitante é registrado pelo backend (sem IA), com consentimento.
+    const c = extractContact(params.text);
+    if (c) {
+      await saveVisitorContact(session.atendimentoId, c, "chat", now());
+      await admin.firestore().collection("atendimentos").doc(session.atendimentoId).set({ webContext: { contatoInformado: true }, resumoComercial: { contatoInformado: true } }, { merge: true });
+      if (rec.state.modoAtendimento !== "humano") {
+        await appendMessage(session.atendimentoId, { actorType: "system", text: `Obrigada${c.nome ? ", " + c.nome.split(" ")[0] : ""}! Seu contato ficou registrado para a equipe da Vitre Decor continuar o atendimento.`, actorName: "Sistema", idempotencyKey: `contato_${rec.messageId}`, publicSystem: true, now: now() });
+      }
+    }
     return { kind: "DONE", aiReplied: false, reason: "HUMAN_CONTROL" };
   }
   if (!cfg.aiEnabled) {
@@ -146,6 +157,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   const catalog = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
   const history = await loadHistoryForLlm(session.atendimentoId, cfg.historyLimit, p.messageId);
   const visitorTexts = [p.text, ...history.filter((m) => m.role === "user").map((m) => m.text ?? "")];
+  const prev = await getWebContext(session.atendimentoId);
+  const state: WebConversationState = nextState({ ...EMPTY_STATE, ...(prev.state as Partial<WebConversationState> | null ?? {}) }, p.text);
+  const lastProducts: CatalogProduct[] = catalog.snapshot
+    ? state.ultimosProdutosIds.map((id) => findProduct(catalog.snapshot!.products, id)).filter((x): x is CatalogProduct => !!x)
+    : [];
 
   const ctx: VitreToolContext = {
     atendimentoId: session.atendimentoId,
@@ -158,6 +174,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     seenProducts: new Map(),
     handoff: null,
     performHandoff: (h) => requestHumanHandoff(session.atendimentoId, { ...h, now: now() }),
+    budgetCents: state.orcamentoMaxCents,
+    contact: null,
+    performContact: (c) => saveVisitorContact(session.atendimentoId, c, "chat", now()),
   };
 
   let finalText: string | null = null;
@@ -184,7 +203,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       client,
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
-      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours.label }),
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours.label })
+        + buildContextBlock({ currentText: p.text, state, lastProducts }),
       history,
       currentUserMessage: { role: "user", text: p.text },
       tools: VITRE_TOOL_SCHEMAS,
@@ -212,6 +232,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       debug = {
         history: history.map((m) => ({ role: m.role, text: cut(m.text ?? "", 220) })),
         current: cut(p.text, 300),
+        state,
+        lastProducts: lastProducts.map((x) => x.title),
         toolCalls: result.toolCalls.map((t) => ({ name: t.toolName, args: cut(t.arguments, 300), ok: t.ok, result: cut(t.resultData, 600) })),
         rawFinal: cut(result.finalText ?? "", 600),
       };
@@ -237,11 +259,25 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (finalText) {
     // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
     finalText = stripInternalMentions(finalText);
-    if (!cards.length && ctx.seenProducts && ctx.seenProducts.size) {
-      cards = autoCardsFromText(finalText, ctx.seenProducts).map(toCard);
-    }
+    // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
+    const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
+    for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
+    const allowed = (x: CatalogProduct) => x.available && (!state.orcamentoMaxCents || x.priceMinCents <= state.orcamentoMaxCents);
+    // Coerência texto × cartões: produto citado no texto e verificado ganha cartão (respeitando orçamento e disponibilidade).
+    const mentioned = autoCardsFromText(finalText, ref, 4);
+    for (const mp of mentioned) if (allowed(mp) && cards.length < 3 && !cards.some((c) => c.productId === mp.productId)) cards = [...cards, toCard(mp)];
+    // Medidas: só números presentes nas fichas verificadas (ou ditos pelo visitante).
+    const measureNums = new Set<string>();
+    for (const rp of ref.values()) for (const t of [...rp.dimensions, ...rp.materials, ...rp.variants.map((v) => v.title)]) numbersIn(t).forEach((n) => measureNums.add(n));
+    for (const t of visitorTexts) numbersIn(t).forEach((n) => measureNums.add(n));
+    const meas = stripUnverifiedMeasures(finalText, measureNums);
+    if (meas.removed) finalText = meas.text || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
+    // Totais por quantidade (unitário × quantidade) calculados pelo backend.
+    if (state.quantidade && state.quantidade > 1) for (const rp of ref.values()) for (const v of rp.variants) ctx.verifiedPricesCents.add(v.priceCents * state.quantidade);
+    for (const rp of lastProducts) register2(ctx, rp);
     // Valores que o PRÓPRIO visitante escreveu (ex.: "até R$ 300") podem ser repetidos — não são preço de produto.
     for (const t of visitorTexts) for (const c of extractMentionedAmountsCents(t)) ctx.verifiedPricesCents.add(c);
+    if (meas.removed) guardResult = `MEASURE_STRIPPED_${meas.removed}`;
     const verdict = guardCommercialOutput(finalText, {
       pricesCents: ctx.verifiedPricesCents,
       urls: ctx.verifiedUrls,
@@ -249,7 +285,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     });
     if (verdict.ok) {
       replyText = trimAtSentence(verdict.text) || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
-      guardResult = verdict.removedLinks ? `LINKS_REMOVED_${verdict.removedLinks}` : "OK";
+      guardResult = guardResult ?? (verdict.removedLinks ? `LINKS_REMOVED_${verdict.removedLinks}` : "OK");
     } else {
       guardResult = verdict.reason;
       replyText = verdict.reason === "UNVERIFIED_DISCOUNT" ? MSG_DISCOUNT_SAFE : cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
@@ -258,6 +294,22 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;
     cards = ctx.handoff ? [] : cards;
   }
+
+  // Estado comercial persistido (backend) e resumo para o vendedor no ERP — nunca inventa campo vazio.
+  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact };
+  const resumoPatch: Record<string, unknown> = {
+    orcamentoMaxCents: newState.orcamentoMaxCents,
+    quantidade: newState.quantidade,
+    // Sem cartões neste turno: mantém a última lista recomendada como está (já no formato do resumo).
+    produtosRecomendados: cards.length
+      ? cards.map((c) => ({ productId: c.productId, titulo: c.title, precoCents: c.priceCents }))
+      : ((prev.resumoComercial?.produtosRecomendados as unknown[] | undefined) ?? []),
+    contatoInformado: newState.contatoInformado,
+    atualizadoEm: now(),
+    ...(ctx.handoff ? { motivoEncaminhamento: ctx.handoff.motivo, resumoEncaminhamento: ctx.handoff.resumo, ...(ctx.handoff.resumoComercial ?? {}) } : {}),
+  };
+  await saveWebContext(session.atendimentoId, newState as unknown as Record<string, unknown>, resumoPatch);
+  const offerContact = !!ctx.handoff && !newState.contatoInformado;
 
   await appendMessage(session.atendimentoId, {
     actorType: "valeria",
@@ -269,7 +321,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     now: now(),
   });
   await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug });
-  return { kind: "DONE", aiReplied: true, reason: stopReason };
+  return { kind: "DONE", aiReplied: true, reason: stopReason, offerContact };
 }
 
 async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null }): Promise<void> {
@@ -295,3 +347,13 @@ async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebC
     console.error("[web_turn] trace falhou (não bloqueia):", (e as Error).message);
   }
 }
+
+/** Registra preços e URL de um produto de referência (últimos cartões) como dados verificados do turno. */
+function register2(ctx: VitreToolContext, p: CatalogProduct): void {
+  for (const v of p.variants) {
+    ctx.verifiedPricesCents.add(v.priceCents);
+    if (v.compareAtCents) ctx.verifiedPricesCents.add(v.compareAtCents);
+  }
+  ctx.verifiedUrls.add(p.url);
+}
+void normalizeText;

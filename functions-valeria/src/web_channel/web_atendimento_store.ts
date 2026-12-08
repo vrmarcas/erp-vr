@@ -102,12 +102,19 @@ export async function recordVisitorMessage(params: {
   const atdRef = db().collection(ATENDIMENTOS_COL).doc(params.atendimentoId);
   const msgId = `v_${params.clientMessageId}`;
   const msgRef = atdRef.collection(MENSAGENS_SUBCOL).doc(msgId);
+  const counterRef = db().collection("valeria_web_counters").doc("visitantes");
   return db().runTransaction(async (tx) => {
-    const [atdSnap, msgSnap] = await Promise.all([tx.get(atdRef), tx.get(msgRef)]);
+    // Todas as leituras antes das escritas (regra de transação do Firestore).
+    const [atdSnap, msgSnap, counterSnap] = await Promise.all([tx.get(atdRef), tx.get(msgRef), tx.get(counterRef)]);
     const preview = params.text.slice(0, 200);
     let state: WebAtendimentoState;
     if (!atdSnap.exists) {
+      // Identificação amigável e estável ("Visitante #1001"): número sequencial alocado na MESMA
+      // transação que cria o atendimento — único, nunca derivado do token de sessão.
+      const numero = ((counterSnap.data() as { next?: number } | undefined)?.next ?? 1001);
+      tx.set(counterRef, { next: numero + 1, updatedAt: params.now ?? Date.now() }, { merge: true });
       tx.set(atdRef, {
+        visitanteNumero: numero,
         id: params.atendimentoId,
         channel: "site",
         canalLabel: "E-commerce",
@@ -117,7 +124,7 @@ export async function recordVisitorMessage(params: {
         providerConversationId: null,
         contactId: null, leadId: null, clienteId: null,
         telefoneE164: null, email: null,
-        nome: "Visitante do site",
+        nome: `Visitante #${numero}`,
         empresa: null,
         modoAtendimento: "valeria",
         responsavelUid: null, responsavelNome: null,
@@ -229,7 +236,8 @@ export async function loadHistoryForLlm(atendimentoId: string, limit: number, ex
     if (m.actorType === "customer") out.push({ role: "user", text });
     else if (m.actorType === "valeria") {
       const cards = Array.isArray(m.cards) ? (m.cards as ProductCard[]) : [];
-      const cardsNote = cards.length ? `\n[cartões exibidos ao visitante: ${cards.map((c) => `${c.title} (id ${c.productId})`).join("; ")}]` : "";
+      // Sem ids no histórico: a lista numerada e verificada dos ÚLTIMOS cartões vem no bloco de contexto.
+      const cardsNote = cards.length ? `\n[produtos mostrados em cartões: ${cards.map((c) => c.title).join("; ")}]` : "";
       out.push({ role: "assistant", text: text + cardsNote });
     } else if (m.actorType === "human") out.push({ role: "assistant", text: `[atendente humano] ${text}` });
   }
@@ -281,5 +289,30 @@ export async function requestHumanHandoff(atendimentoId: string, params: { motiv
   if (params.nome) patch.nome = params.nome.slice(0, 80);
   if (params.email) patch.email = params.email.slice(0, 120);
   if (params.telefoneE164) patch.telefoneE164 = params.telefoneE164;
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
+}
+
+// ── estado comercial da conversa (backend) e resumo para o ERP ───────────────
+
+export async function getWebContext(atendimentoId: string): Promise<{ state: Record<string, unknown> | null; resumoComercial: Record<string, unknown> | null }> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  const d = (snap.data() ?? {}) as Record<string, unknown>;
+  return { state: (d.webContext as Record<string, unknown>) ?? null, resumoComercial: (d.resumoComercial as Record<string, unknown>) ?? null };
+}
+
+export async function saveWebContext(atendimentoId: string, state: Record<string, unknown>, resumoPatch: Record<string, unknown>): Promise<void> {
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ webContext: state, resumoComercial: resumoPatch }, { merge: true });
+}
+
+/** Contato informado voluntariamente no chat — com registro do consentimento (texto e hora). Nunca cria cliente no CRM. */
+export async function saveVisitorContact(atendimentoId: string, c: { nome: string | null; email: string | null; telefoneE164: string | null }, origem: "chat" | "formulario", now = Date.now()): Promise<void> {
+  const patch: Record<string, unknown> = {
+    contatoInformadoEm: now,
+    consentimentoContato: { aceito: true, origem, em: now, texto: origem === "chat" ? "Contato informado voluntariamente pelo visitante na conversa, para continuidade deste atendimento." : "Autorizo a Vitre Decor a me contatar sobre este atendimento." },
+    updatedAt: now,
+  };
+  if (c.nome) patch.nome = c.nome.slice(0, 80);
+  if (c.email) patch.email = c.email.slice(0, 120);
+  if (c.telefoneE164) patch.telefoneE164 = c.telefoneE164;
   await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
 }

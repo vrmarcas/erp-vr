@@ -69,3 +69,28 @@ export function guardCommercialOutput(text: string, facts: VerifiedCommercialFac
   });
   return { ok: true, text: cleaned.replace(/[ \t]{2,}/g, " ").trim(), removedLinks };
 }
+
+// ── medidas (achado da homologação real: "34cm x 11cm x 11cm" inventado; a ficha diz 9 x 30 x 17 cm) ──
+
+const MEASURE_RE = /(\d+(?:[.,]\d+)?)\s*(cm|mm|cent[ií]metros|mil[ií]metros)\b/gi;
+
+/** Números de um texto, normalizados ("6,5" → "6.5", "06" → "6"). */
+export function numbersIn(text: string): string[] {
+  return (String(text).match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => String(Number(n.replace(",", "."))));
+}
+
+/**
+ * Remove as frases que citam medida (cm/mm) cujo número não aparece nos dados
+ * verificados do turno (fichas dos produtos + o que o próprio visitante escreveu).
+ */
+export function stripUnverifiedMeasures(text: string, verified: Set<string>): { text: string; removed: number } {
+  const parts = text.split(/(?<=[.!?])\s+|\n/);
+  let removed = 0;
+  const kept = parts.filter((sentence) => {
+    for (const m of sentence.matchAll(MEASURE_RE)) {
+      if (!verified.has(String(Number(m[1].replace(",", "."))))) { removed++; return false; }
+    }
+    return true;
+  });
+  return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };
+}

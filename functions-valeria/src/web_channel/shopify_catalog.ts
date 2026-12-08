@@ -47,6 +47,8 @@ export interface CatalogProduct {
   description: string;
   dimensions: string[];
   materials: string[];
+  /** Texto literal da ficha (ex.: "em média 06 à 08 dias úteis"), ou null se não cadastrado. */
+  productionTime: string | null;
   images: string[];
   variants: CatalogVariant[];
   priceMinCents: number;
@@ -113,6 +115,36 @@ const ENVIRONMENT_KEYWORDS: Record<string, string[]> = {
   escritorio_organizacao: ["organizador multiuso", "tool box", "documento", "escritorio", "caixa"],
 };
 
+// Achado da homologação real (2026-12-08): as fichas da Vitre usam "Medidas: 9cm comprimento x 30cm
+// largura x 17cm altura" — o padrão antigo não reconhecia NENHUM dos 47 produtos e, sem o dado, o modelo
+// inventou medidas. Agora: linha "Medidas" literal (com número + cm) e, como reserva, o padrão N x N cm.
+const MEASURE_LINE_RE = /medidas?\s*:?\s*([^\n]{3,240})/gi;
+const DIM_WORDS_RE = /\d+(?:[.,]\d+)?\s*cm(?:\s+[a-zà-ú]+)?\s*[x×]\s*\d+(?:[.,]\d+)?\s*cm(?:\s+[a-zà-ú]+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?\s*cm(?:\s+[a-zà-ú]+)?)?/gi;
+
+function htmlLines(html: string): string {
+  return htmlToText(String(html || "").replace(/<[^>]+>/g, "\n"));
+}
+
+export function extractDimensions(bodyHtml: string, description: string): string[] {
+  const lines = htmlLines(bodyHtml);
+  const out: string[] = [];
+  for (const m of lines.matchAll(MEASURE_LINE_RE)) {
+    const v = m[1].replace(/\s+/g, " ").trim();
+    if (/\d\s*(cm|mm|m)\b/i.test(v)) out.push(v.replace(/[.;]+$/, ""));
+  }
+  for (const m of description.matchAll(DIM_WORDS_RE)) out.push(m[0].replace(/\s+/g, " ").trim());
+  for (const m of description.matchAll(DIM_RE)) out.push(m[0].replace(/\s+/g, " ").trim());
+  return Array.from(new Set(out)).slice(0, 4);
+}
+
+export function extractProductionTime(bodyHtml: string): string | null {
+  const lines = htmlLines(bodyHtml);
+  const m = lines.match(/prazo de produ[çc][ãa]o\s*:?\s*\n*\s*([^\n]{3,90})/i);
+  if (!m) return null;
+  const v = m[1].replace(/\s+/g, " ").trim();
+  return /\d/.test(v) ? v.replace(/[.;]+$/, "") : null;
+}
+
 export function deriveCategory(title: string): string {
   const t = normalizeText(title);
   const first = t.split(" ")[0] || "";
@@ -163,7 +195,8 @@ export function normalizeShopifyProduct(raw: RawShopifyProduct, storeBaseUrl: st
   if (valid.length === 0) return null;
   const title = raw.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "").trim();
   const description = htmlToText(raw.body_html ?? "").slice(0, 1500);
-  const dimensions = Array.from(new Set((description.match(DIM_RE) ?? []).map((d) => d.replace(/\s+/g, " ").trim()))).slice(0, 6);
+  const dimensions = extractDimensions(raw.body_html ?? "", description);
+  const productionTime = extractProductionTime(raw.body_html ?? "");
   const materials = Array.from(new Set((description.match(MAT_RE) ?? []).map((m) => m.replace(/\s+/g, " ").trim()))).slice(0, 4);
   const images = (raw.images ?? []).map((i) => String(i.src || "")).filter((u) => /^https:\/\/cdn\.shopify\.com\//.test(u) || /^https:\/\/[a-z0-9.-]+\/cdn\/shop\//.test(u)).slice(0, 4);
   const tags = Array.isArray(raw.tags) ? raw.tags.join(" ") : String(raw.tags || "");
@@ -177,6 +210,7 @@ export function normalizeShopifyProduct(raw: RawShopifyProduct, storeBaseUrl: st
     description,
     dimensions,
     materials,
+    productionTime,
     images,
     variants: valid,
     priceMinCents: Math.min(...prices),
