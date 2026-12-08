@@ -317,3 +317,41 @@ export async function saveVisitorContact(atendimentoId: string, c: { nome: strin
   if (c.telefoneE164) patch.telefoneE164 = c.telefoneE164;
   await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
 }
+
+/**
+ * Exclusão dos dados de UMA conversa do site (pedido do titular — pelo próprio chat
+ * ou pela equipe via scripts/vitre_web_chat/excluir_conversa_web.js).
+ * Apaga mensagens, rastros de turno e eventos de clique; remove do atendimento
+ * contato, consentimento, resumo comercial e contexto. Mantém só o registro
+ * mínimo de que a exclusão ocorreu (número do visitante e data), sem conteúdo.
+ * Só age em atendimentos do canal site (nunca WhatsApp/Meta).
+ */
+export async function forgetWebConversation(atendimentoId: string, por: "visitante" | "equipe", now = Date.now()): Promise<{ mensagens: number; rastros: number; eventos: number }> {
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const snap = await atdRef.get();
+  if (snap.exists && snap.get("channel") !== "site") throw new Error("NOT_SITE_CHANNEL");
+  const delAll = async (refs: FirebaseFirestore.DocumentReference[]) => {
+    for (let i = 0; i < refs.length; i += 400) {
+      const b = db().batch();
+      refs.slice(i, i + 400).forEach((d) => b.delete(d));
+      await b.commit();
+    }
+    return refs.length;
+  };
+  const mensagens = await delAll(await atdRef.collection(MENSAGENS_SUBCOL).listDocuments());
+  const rastros = await delAll((await db().collection("valeria_web_turn_traces").where("atendimentoId", "==", atendimentoId).get()).docs.map((d) => d.ref));
+  const eventos = await delAll((await db().collection("valeria_web_events").where("atendimentoId", "==", atendimentoId).get()).docs.map((d) => d.ref));
+  if (snap.exists) {
+    const n = snap.get("visitanteNumero");
+    await atdRef.set({
+      nome: typeof n === "number" ? `Visitante #${n} (dados excluídos)` : "Visitante (dados excluídos)",
+      email: null, telefoneE164: null, resumo: null,
+      ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
+      consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
+      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(),
+      exclusaoSolicitadaEm: now, exclusaoPor: por,
+      status: "resolvido", requiresHuman: false, naoLidas: 0, updatedAt: now,
+    }, { merge: true });
+  }
+  return { mensagens, rastros, eventos };
+}

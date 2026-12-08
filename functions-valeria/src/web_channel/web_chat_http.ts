@@ -21,7 +21,7 @@ import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { createSession, hashIp, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
-import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact } from "./web_atendimento_store";
+import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
@@ -192,21 +192,8 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     }
 
     if (route === "/forget" && req.method === "POST") {
-      // Exclusão pelo próprio titular: apaga mensagens e dados de contato da conversa e revoga a sessão.
-      const atdRef = admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId);
-      const msgs = await atdRef.collection(MENSAGENS_SUBCOL).listDocuments();
-      for (let i = 0; i < msgs.length; i += 400) {
-        const b = admin.firestore().batch();
-        msgs.slice(i, i + 400).forEach((d) => b.delete(d));
-        await b.commit();
-      }
-      const exists = (await atdRef.get()).exists;
-      if (exists) {
-        await atdRef.set({
-          nome: "Visitante (dados excluídos)", email: null, telefoneE164: null, resumo: null, ultimaMensagem: "[conversa excluída a pedido do visitante]",
-          consentimentoContato: null, exclusaoSolicitadaEm: Date.now(), status: "resolvido", requiresHuman: false, updatedAt: Date.now(),
-        }, { merge: true });
-      }
+      // Exclusão pelo próprio titular: mensagens, rastros, eventos, contato, resumo e contexto; revoga a sessão.
+      await forgetWebConversation(session.atendimentoId, "visitante");
       await admin.firestore().collection(WEB_SESSIONS_COL).doc(session.sessionHash).set({ revoked: true, revokedAt: Date.now() }, { merge: true });
       res.status(200).json({ ok: true });
       return;

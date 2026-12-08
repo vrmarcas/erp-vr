@@ -372,6 +372,10 @@ async function atdIdDe(token) {
     eq((await db.collection('atendimentos').doc(atdB).collection('mensagens').get()).size, 0);
     const d = (await db.collection('atendimentos').doc(atdB).get()).data();
     eq(d.email, null); assert(d.exclusaoSolicitadaEm, 'sem registro de exclusão');
+    // 2026-12-08: resumo comercial, contexto, consentimento, rastros e eventos também são apagados.
+    for (const k of ['resumoComercial', 'webContext', 'consentimentoContato', 'contatoInformadoEm']) eq(d[k], undefined, k + ' sobreviveu à exclusão');
+    eq((await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atdB).get()).size, 0, 'rastros sobreviveram');
+    eq((await db.collection('valeria_web_events').where('atendimentoId', '==', atdB).get()).size, 0, 'eventos sobreviveram');
     eq((await call('/poll?after=0', { token: B })).status, 401);
   });
 
