@@ -5408,6 +5408,18 @@ function _authFirebaseError(code){
             <button class="kb-fb" data-f="humano" onclick="atdFiltro('humano',this)">👤 Humano</button>
             <button class="kb-fb" data-f="nao_lidos" onclick="atdFiltro('nao_lidos',this)">🔵 Não lidos</button>
             <button class="kb-fb" data-f="resolvidos" onclick="atdFiltro('resolvidos',this)">✓ Resolvidos</button>
+            <!-- Canal web Vitre (2026-12-08) — filtro por canal/marca, aplicado só no cliente (mesmo padrão dos filtros acima). -->
+            <select id="atdFiltroCanal" onchange="atdRenderLista()" title="Filtrar por canal" style="font-size:11px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">
+              <option value="">Todos os canais</option>
+              <option value="site">🛒 E-commerce (site)</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="erp_web">Web (ERP)</option>
+            </select>
+            <select id="atdFiltroMarca" onchange="atdRenderLista()" title="Filtrar por marca" style="font-size:11px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">
+              <option value="">Todas as marcas</option>
+              <option value="vitre">Vitre Decor</option>
+              <option value="vr">VR Marcas</option>
+            </select>
           </div>
           <div class="atd-list-scroll" id="atdListaBody"><div class="atd-empty">Carregando…</div></div>
         </div>
@@ -38865,7 +38877,12 @@ function atdRenderLista(){
   var wrap = document.getElementById('atdListaBody'); if(!wrap) return;
   var q = (document.getElementById('atdSearch')||{}).value || '';
   q = q.toLowerCase().trim();
+  var fCanal = (document.getElementById('atdFiltroCanal')||{}).value || '';
+  var fMarca = (document.getElementById('atdFiltroMarca')||{}).value || '';
   var lista = ATD_CACHE.filter(function(a){
+    if(fCanal==='whatsapp' && !(a.channel==='whatsapp' || a.channel==='whatsapp_meta')) return false;
+    if(fCanal && fCanal!=='whatsapp' && a.channel!==fCanal) return false;
+    if(fMarca && a.marca!==fMarca) return false;
     if(ATD_FILTRO==='valeria' && !(a.modoAtendimento==='valeria' && a.status!=='resolvido')) return false;
     if(ATD_FILTRO==='aguardando_humano' && a.status!=='aguardando_humano') return false;
     if(ATD_FILTRO==='humano' && a.modoAtendimento!=='humano') return false;
@@ -38897,6 +38914,7 @@ function atdRenderLista(){
   wrap.innerHTML = lista.map(function(a){
     var modo = atdModoLabel(a);
     var testeTag = a.isTeste ? '<span class="badge" style="background:#FEF3C7;color:#92400E">🧪 teste</span>' : '';
+    if(a.channel==='site') testeTag = '<span class="badge" style="background:#ECFDF5;color:#065F46;font-weight:700">🛒 E-commerce · Vitre Decor</span>' + testeTag;
     var precisaHumano = a.requiresHuman===true && a.status!=='resolvido';
     var handoffTag = precisaHumano
       ? '<span class="badge" style="background:#FEE2E2;color:#991B1B;font-weight:800">⚠️ Precisa de humano · '+cfgEsc(atdHumanReasonLabel(a.humanReason))+'</span>'
@@ -39059,8 +39077,8 @@ function atdAbrirEnvioOrcamentoValeria(){
 
 function atdRenderThreadHeader(atd){
   document.getElementById('atdThreadNome').textContent = atd.nome || 'Sem nome';
-  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : atd.channel;
-  document.getElementById('atdThreadSub').textContent = origemLbl + (atd.telefoneE164 ? ' · '+atd.telefoneE164 : '');
+  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : (atd.channel==='site' ? 'E-commerce (site) · Vitre Decor' : atd.channel);
+  document.getElementById('atdThreadSub').textContent = origemLbl + (atd.telefoneE164 ? ' · '+atd.telefoneE164 : '') + (atd.channel==='site' && atd.email ? ' · '+atd.email : '');
   var modo = atdModoLabel(atd);
   document.getElementById('atdThreadModoBadge').innerHTML = '<span class="badge '+modo.cls+'">'+modo.txt+'</span>';
   document.getElementById('atdTesteBanner').style.display = atd.isTeste ? '' : 'none';
@@ -39236,8 +39254,15 @@ function atdRenderMsgs(lista){
     var cls = 'atd-msg-'+(m.actorType||'system');
     var falhou = m.deliveryStatus==='failed';
     var retryBtn = falhou ? '<button type="button" class="atd-retry-btn" onclick="atdRetentar(\''+cfgEsc(m.id)+'\', this)">🔄 Tentar novamente</button>' : '';
+    // Canal web Vitre — cartões de produto que a ValerIA exibiu ao visitante (dados verificados pelo backend).
+    var cardsHtml = (Array.isArray(m.cards) && m.cards.length) ? '<div style="margin-top:6px;display:flex;flex-direction:column;gap:3px">' + m.cards.map(function(c){
+      var preco = (typeof c.priceCents==='number') ? 'R$ '+(c.priceCents/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '';
+      var url = /^https:\/\//.test(String(c.url||'')) ? String(c.url) : '';
+      return '<div style="font-size:11px">🛍️ '+(url?'<a href="'+cfgEsc(url)+'" target="_blank" rel="noopener noreferrer">'+cfgEsc(c.title||'')+'</a>':cfgEsc(c.title||''))+(preco?' · '+cfgEsc(preco):'')+'</div>';
+    }).join('') + '</div>' : '';
     return '<div class="atd-msg '+cls+(falhou?' atd-msg-failed':'')+'">'
       + cfgEsc(atdTextoExibicaoMsg(m))
+      + cardsHtml
       + atdAnexoHtml(m)
       + '<div class="atd-msg-meta">'+cfgEsc(m.actorName||'')+' · '+atdFmtHora(m.createdAt)+'</div>'
       + retryBtn
@@ -39328,6 +39353,14 @@ function atdEnviar(){
   if(!texto && !anexo) return;
   var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
   if(!atd) return;
+
+  // Canal web Vitre (2026-12-08) — conversa do site só recebe resposta HUMANA
+  // (o "simular mensagem do cliente" é exclusivo de conversas de teste do
+  // ChatVolt) e não aceita anexo pelo ERP neste MVP.
+  if(atd.channel==='site'){
+    if(anexo){ showToast('Envio de arquivo para o chat do site ainda não está disponível.', 'warn'); return; }
+    if(atd.modoAtendimento!=='humano'){ showToast('Assuma o atendimento para responder ao visitante do site.', 'warn'); return; }
+  }
 
   if(anexo){
     // Envio de anexo manual só existe no modo humano (envio real outbound

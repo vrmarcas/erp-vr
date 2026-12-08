@@ -55,6 +55,16 @@ const provider: AIProvider = new ChatVoltProvider();
 // marca: 'vitre' | 'vr' | 'misto' | 'indefinido'
 // actorType (mensagens): 'customer' | 'valeria' | 'human' | 'system'
 
+/**
+ * Canal web Vitre (2026-12-08) — conversas do chat do site (`channel:"site"`)
+ * têm adaptador PRÓPRIO: a resposta humana é só gravada em `/mensagens` e
+ * o widget a recebe pelo endpoint `valeriaWebChat/poll` (functions-valeria).
+ * Nunca tenta ChatVolt nem WhatsApp para elas.
+ */
+function isCanalWebSite(atd: FirebaseFirestore.DocumentData | undefined): boolean {
+  return !!atd && atd.channel === "site";
+}
+
 function db() {
   return admin.firestore();
 }
@@ -420,6 +430,9 @@ export const atdSimularMensagemCliente = functions
     if (!atd.isTeste) {
       throw new functions.https.HttpsError("failed-precondition", "Simular mensagem de cliente só é permitido em conversas de teste.");
     }
+    if (isCanalWebSite(atd)) {
+      throw new functions.https.HttpsError("failed-precondition", "Conversas do chat do site não aceitam mensagem simulada — use o próprio widget para testar.");
+    }
 
     const acquired = await acquireIdem("atendimentos_idem", `atd_sim:${atendimentoId}:${requestId}`);
     if (!acquired) {
@@ -737,7 +750,7 @@ export const atdEnviarMensagemHumano = functions
   let providerMessageIdReal: string | null = null;
   const providerConversationId = (atd.providerConversationId as string | null) ?? atendimentoId;
   const apiKey = process.env.CHATVOLT_API_KEY;
-  if (apiKey && atd.channel && atd.channel !== "erp_web") {
+  if (apiKey && atd.channel && atd.channel !== "erp_web" && !isCanalWebSite(atd)) {
     try {
       const convResp = await axios.get(
         `https://app.chatvolt.ai/api/conversations/${providerConversationId}`,
@@ -775,12 +788,14 @@ export const atdEnviarMensagemHumano = functions
     actorName: nome,
     text: texto,
     attachments: [],
-    deliveryStatus: enviadoAoCanal ? "sent" : (atd.channel === "erp_web" ? "sent" : "failed"),
-    provider: enviadoAoCanal ? "chatvolt" : "erp",
+    // Canal site: "sent" = disponível ao widget (entrega pelo poll do adaptador web).
+    deliveryStatus: enviadoAoCanal || atd.channel === "erp_web" || isCanalWebSite(atd) ? "sent" : "failed",
+    provider: enviadoAoCanal ? "chatvolt" : (isCanalWebSite(atd) ? "web" : "erp"),
+    ...(isCanalWebSite(atd) ? { visibleToVisitor: true } : {}),
     createdAt: now,
   });
   await snap.ref.set({ ultimaMensagem: texto, ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
-  return { ok: true, jaProcessado: false, enviadoAoCanal };
+  return { ok: true, jaProcessado: false, enviadoAoCanal: enviadoAoCanal || isCanalWebSite(atd) };
 });
 
 // ── 3b. Confirmar pagamento (Sprint P1.3 — fluxo Pix Troféu GoJovem) ───────
@@ -912,8 +927,11 @@ export const atdAssumirAtendimento = functions
     { merge: true }
   );
   // Silencia a IA de verdade no canal (WhatsApp real inclusive) — nunca só
-  // localmente no ERP, ver setChatvoltAiEnabled.
-  await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, false);
+  // localmente no ERP, ver setChatvoltAiEnabled. Canal site: a própria
+  // ValerIA web relê modoAtendimento no início e no fim de cada turno.
+  if (!isCanalWebSite(atd)) {
+    await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, false);
+  }
   const sysRef = snap.ref.collection(SUB_MSG).doc();
   await sysRef.set({
     id: sysRef.id, atendimentoId, providerMessageId: null, idempotencyKey: null,
@@ -939,10 +957,16 @@ export const atdDevolverParaValeria = functions
 
   const now = Date.now();
   await snap.ref.set(
-    { modoAtendimento: "valeria", responsavelUid: null, responsavelNome: null, resumedAt: now, updatedAt: now },
+    {
+      modoAtendimento: "valeria", responsavelUid: null, responsavelNome: null, resumedAt: now, updatedAt: now,
+      // Canal site: a ValerIA web não responde enquanto status=aguardando_humano — devolver reabre de verdade.
+      ...(isCanalWebSite(atd) ? { status: "aberto", requiresHuman: false } : {}),
+    },
     { merge: true }
   );
-  await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, true);
+  if (!isCanalWebSite(atd)) {
+    await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, true);
+  }
   const nome = await nomeStaff(caller.uid);
   const sysRef = snap.ref.collection(SUB_MSG).doc();
   await sysRef.set({
