@@ -43,7 +43,7 @@ function extractFn(name) {
 
 console.log('\n=== HARDENING FASE 2, BLOCO C — retry controlado (Atendimentos, referência) ===\n');
 
-var FN_NAMES = ['atdListenerInit', 'atdTentarNovamente', 'atdRenderLista', 'atdModoLabel', 'atdIniciais', 'atdFmtHora', 'atdSyncBadge'];
+var FN_NAMES = ['atdListenerInit', '_atdListenerOnData', '_atdListenerOnError', 'atdTentarNovamente', 'atdRenderLista', 'atdModoLabel', 'atdIniciais', 'atdFmtHora', 'atdSyncBadge']; // 2026-12-08: listener dividido em helpers pelas proteções do App Review
 var src = FN_NAMES.map(extractFn).join('\n\n') + '\n\nmodule.exports = {' + FN_NAMES.join(',') + '};';
 var modPath = path.join(__dirname, '_hardening_fase2_blococ_atendimentos.tmp.js');
 fs.writeFileSync(modPath, src);
