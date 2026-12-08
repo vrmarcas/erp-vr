@@ -1,0 +1,7 @@
+{
+  "firestore": {
+    "predeploy": ["node scripts/guard_firestore_rules_homolog_only_deploy.js"],
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}
