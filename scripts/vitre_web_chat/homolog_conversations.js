@@ -37,7 +37,8 @@ async function call(route, { method = 'GET', token, body } = {}) {
 
 (async () => {
   const out = [];
-  for (const c of CENARIOS) {
+  const only = (process.env.CENARIOS_IDS || '').split(',').filter(Boolean).map(Number);
+  for (const c of CENARIOS.filter((x) => !only.length || only.includes(x.id))) {
     const s = await call('/session', { method: 'POST', body: {} });
     if (s.status !== 201) { out.push({ ...c, erro: 'sessao ' + s.status + ' ' + JSON.stringify(s.json) }); continue; }
     const turnos = [];

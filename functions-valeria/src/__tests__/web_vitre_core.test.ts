@@ -377,3 +377,12 @@ test("materiais: comparação na descrição ('sensação de peça de vidro') n�
   expect(cesena.materials.join(" ")).not.toMatch(/vidro/i);
   expect(products.every((p) => p.materials.every((m) => /acr[ií]lico/i.test(m)))).toBe(true);
 });
+
+test("resposta longa é cortada no fim de uma frase, nunca no meio", () => {
+  const { trimAtSentence } = require("../web_channel/web_turn");
+  const t = "Primeira frase completa. " + "Segunda frase bem longa ".repeat(60) + "fim.";
+  const r = trimAtSentence(t, 900);
+  expect(r.length).toBeLessThanOrEqual(900);
+  expect(r.endsWith(".") || r.endsWith("…")).toBe(true);
+  expect(trimAtSentence("curta.", 900)).toBe("curta.");
+});

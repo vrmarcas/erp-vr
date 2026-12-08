@@ -35,7 +35,7 @@ export const WEB_CORE_LIMITS: CoreLimits = {
   maxToolIterations: 5,
   maxWallClockMs: 35_000,
   maxTotalTokens: 16_000,
-  maxResponseChars: 700,
+  maxResponseChars: 1_400,
   maxOutputTokens: 2_500,
   maxToolCallsPerResponse: 3,
 };
@@ -46,6 +46,14 @@ export const MSG_BUDGET =
   "Agora não consigo continuar a consultoria automática. Para não te deixar sem resposta, toque em \"Falar com a equipe\" e deixe seu contato — uma pessoa da Vitre Decor continua com você.";
 export const MSG_FALLBACK =
   "Para não te passar uma informação imprecisa, prefiro chamar uma pessoa da equipe. Toque em \"Falar com a equipe\" e deixe seu contato, se quiser.";
+/** Achado da homologação real: resposta cortada no meio da frase. Corta no fim da última frase que cabe. */
+export function trimAtSentence(text: string, max = 900): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "), cut.lastIndexOf(".\n"), cut.lastIndexOf("?\n"));
+  return end > max * 0.5 ? cut.slice(0, end + 1).trim() : cut.replace(/\s+\S*$/, "").trim() + "…";
+}
+
 export const MSG_DISCOUNT_SAFE =
   "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe.";
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
@@ -224,7 +232,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`],
     });
     if (verdict.ok) {
-      replyText = verdict.text || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
+      replyText = trimAtSentence(verdict.text) || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
       guardResult = verdict.removedLinks ? `LINKS_REMOVED_${verdict.removedLinks}` : "OK";
     } else {
       guardResult = verdict.reason;
