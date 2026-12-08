@@ -2440,7 +2440,8 @@ function _cloudLoadAll() {
   _cloudLoad("chatvolt_agent_id", function(d){ if(d) _chatvoltAgentId=d; done(); });
   _cloudLoad("chatvolt_marca", function(d){ if(d) _chatvoltMarca=d; done(); });
   _cloudLoad("chatvolt_fase", function(d){ if(d) _chatvoltFase=d; done(); });
-  _cloudLoad("shopify_cfg", function(d){ if(d&&typeof d==='object') _SHOPIFY_CFG=d; done(); });
+  // P0 2026-12-08 — só a URL pública é mantida em memória; um token legado nesse doc nunca é carregado (e as Rules passam a negar leitura de cliente).
+  _cloudLoad("shopify_cfg", function(d){ if(d&&typeof d==='object') _SHOPIFY_CFG={url:String(d.url||'')}; done(); });
   _cloudLoad("crm_site_leads", function(d){ if(d&&Array.isArray(d)) SITE_LEADS=d; done(); });
   _cloudLoad("erp_usuarios", function(d){
     if(d&&d.length){ _USR_DATA=d; var sw=document.getElementById('authSyncWarn'); if(sw) sw.style.display='none'; try{ usrRender(); }catch(e){} }
@@ -5128,25 +5129,14 @@ function _authFirebaseError(code){
             </div>
             <button onclick="document.getElementById('siteShopifyPanelDiv').style.display='none'" style="margin-left:auto;background:none;border:none;cursor:pointer;font-size:18px;color:var(--muted)">✕</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-            <div>
-              <label style="font-size:10px;color:var(--muted);display:block;margin-bottom:4px">URL da loja (.myshopify.com)</label>
-              <input id="shopifyStoreUrl" type="text" placeholder="vitredecor.myshopify.com"
-                style="width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;font-family:monospace;box-sizing:border-box">
-            </div>
-            <div>
-              <label style="font-size:10px;color:var(--muted);display:block;margin-bottom:4px">Admin API Access Token</label>
-              <input id="shopifyToken" type="password" placeholder="shpat_xxxxxxxxxxxx"
-                style="width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;font-family:monospace;box-sizing:border-box">
-            </div>
-          </div>
-          <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:11px;color:#92400E;line-height:1.5">
-            <strong>Como obter o token:</strong> No painel Shopify → Configurações → Aplicativos → Desenvolver aplicativos → Criar aplicativo → 
-            em "Permissões da API Admin" ative <em>read_customers</em> e <em>read_orders</em> → Instalar → copiar o "Token de acesso da API Admin".
+          <!-- P0 2026-12-08 — o token Admin da Shopify NUNCA mais passa pelo navegador:
+               a sincronização roda no servidor (callable shopifySincronizarClientes),
+               com o token no Secret Manager (escopo mínimo read_customers). -->
+          <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:11px;color:#065F46;line-height:1.5">
+            🔒 A conexão com a Shopify é feita pelo servidor do ERP. Nenhum token é digitado ou guardado no navegador.
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button onclick="siteShopifySync()" style="padding:9px 20px;background:#059669;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer;font-size:12px">🔄 Sincronizar Agora</button>
-            <button onclick="siteSalvarConfig()" style="padding:9px 14px;background:var(--surface);border:1.5px solid var(--border);border-radius:8px;font-weight:700;cursor:pointer;font-size:11px;color:var(--text)">💾 Salvar Config</button>
             <span id="shopifySyncStatus" style="font-size:11px;color:var(--muted)"></span>
           </div>
           <!-- CSV import -->
@@ -44294,53 +44284,33 @@ function siteShopifyPanel() {
   var p = document.getElementById('siteShopifyPanelDiv');
   if(!p) return;
   p.style.display = p.style.display==='none' ? '' : 'none';
-  // Load saved config
-  if(_SHOPIFY_CFG.url) document.getElementById('shopifyStoreUrl').value = _SHOPIFY_CFG.url;
-  if(_SHOPIFY_CFG.token) document.getElementById('shopifyToken').value = _SHOPIFY_CFG.token;
 }
 
+// P0 2026-12-08 — mantida só por compatibilidade (botão removido): nunca mais grava token no Firestore.
 function siteSalvarConfig() {
-  var url = (document.getElementById('shopifyStoreUrl').value||'').trim();
-  var token = (document.getElementById('shopifyToken').value||'').trim();
-  _SHOPIFY_CFG={url:url,token:token}; if(typeof _cloudSave==='function'&&_cloudReady) _cloudSave('shopify_cfg',_SHOPIFY_CFG);
-  showToast('Configuração salva!','ok');
+  showToast('A configuração da Shopify agora fica no servidor do ERP.','ok');
 }
 
 function siteShopifySync() {
-  var url = (document.getElementById('shopifyStoreUrl').value||'').trim();
-  var token = (document.getElementById('shopifyToken').value||'').trim();
-  if(!url || !token){ showToast('Preencha URL e Token antes de sincronizar.','warn'); return; }
-  // Save config
-  _SHOPIFY_CFG={url:url,token:token}; if(typeof _cloudSave==='function'&&_cloudReady) _cloudSave('shopify_cfg',_SHOPIFY_CFG);
   var stEl = document.getElementById('shopifySyncStatus');
   if(stEl) stEl.textContent = '⏳ Sincronizando...';
-
-  // Shopify Admin API - customers endpoint
-  var shopUrl = url.replace(/\/$/, '');
-  if(!shopUrl.includes('.myshopify.com')) shopUrl = shopUrl+'.myshopify.com';
-  var apiUrl = 'https://'+shopUrl+'/admin/api/2024-01/customers.json?limit=250';
-
-  fetch(apiUrl, {
-    headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' }
-  }).then(function(r){
-    if(!r.ok) throw new Error('HTTP '+r.status+' - verifique o token e a URL da loja.');
-    return r.json();
-  }).then(function(data){
-    var customers = data.customers || [];
+  if(!(window.firebase && firebase.functions)){ if(stEl) stEl.textContent='❌ Sem conexão com o servidor.'; return; }
+  firebase.functions().httpsCallable('shopifySincronizarClientes')({}).then(function(r){
+    var customers = (r && r.data && Array.isArray(r.data.leads)) ? r.data.leads : [];
     var added = 0, updated = 0;
     customers.forEach(function(c){
-      var existIdx = SITE_LEADS.findIndex(function(l){ return l.shopifyId===String(c.id); });
+      var existIdx = SITE_LEADS.findIndex(function(l){ return l.shopifyId===String(c.shopifyId); });
       var lead = {
-        id: existIdx>=0 ? SITE_LEADS[existIdx].id : 'sl'+c.id,
-        shopifyId: String(c.id),
-        nome: (c.first_name||'') + ' ' + (c.last_name||''),
+        id: existIdx>=0 ? SITE_LEADS[existIdx].id : 'sl'+c.shopifyId,
+        shopifyId: String(c.shopifyId),
+        nome: c.nome||'',
         email: c.email||'',
-        tel: c.phone||'',
-        cidade: (c.default_address&&c.default_address.city)||'',
-        dataCad: c.created_at||new Date().toISOString(),
-        origem: c.orders_count > 0 ? 'compra' : 'cadastro',
-        qtdPedidos: c.orders_count||0,
-        totalPedidos: parseFloat(c.total_spent||'0'),
+        tel: c.tel||'',
+        cidade: c.cidade||'',
+        dataCad: c.dataCad||new Date().toISOString(),
+        origem: c.origem==='compra' ? 'compra' : 'cadastro',
+        qtdPedidos: c.qtdPedidos||0,
+        totalPedidos: Number(c.totalPedidos)||0,
         status: existIdx>=0 ? SITE_LEADS[existIdx].status : 'novo',
         notas: existIdx>=0 ? SITE_LEADS[existIdx].notas : ''
       };
@@ -44351,14 +44321,9 @@ function siteShopifySync() {
     if(stEl) stEl.textContent = '✅ '+added+' novos · '+updated+' atualizados ('+customers.length+' total)';
     showToast(customers.length+' clientes sincronizados!','ok');
   }).catch(function(err){
-    if(stEl) stEl.textContent = '❌ Erro: '+err.message;
-    var msg = err.message||'';
-    if(msg.toLowerCase().includes('failed to fetch')||msg.toLowerCase().includes('cors')){
-      showToast('CORS bloqueado - use o Shopify Proxy App ou importe via CSV','warn');
-      if(stEl) stEl.innerHTML = '❌ CORS bloqueado pelo Shopify.<br><small>Solução: No Shopify Admin → Aplicativos → Criar app → ative CORS para o seu domínio, ou importe o CSV de clientes abaixo.</small>';
-    } else {
-      showToast('Erro ao sincronizar: '+err.message,'err');
-    }
+    var msg = (err && err.message) || 'falha desconhecida';
+    if(stEl) stEl.textContent = '❌ '+msg;
+    showToast('Não foi possível sincronizar com a Shopify: '+msg+' — você ainda pode importar o CSV de clientes.','err');
   });
 }
 

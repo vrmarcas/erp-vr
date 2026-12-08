@@ -207,3 +207,6 @@ export {
   valeriaPrepararCadastroProvisorio,
 } from "./valeria_pre_orcamento_identidade";
 export { valeriaCriarRascunhoPersonalizado } from "./valeria_pre_orcamento_personalizado";
+
+// ── P0 2026-12-08 — sincronização de clientes Shopify server-side (token Admin no Secret Manager, nunca no navegador).
+export { shopifySincronizarClientes } from "./shopify_admin_sync";
