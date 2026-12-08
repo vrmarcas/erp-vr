@@ -38814,7 +38814,8 @@ function atdListenerInit(){
   // em firestore.rules); esta ramificação só evita que o SDK do client tente
   // uma consulta que o servidor negaria por inteiro (listas não são
   // avaliáveis contra uma regra restrita a um ID — só leituras por doc).
-  var restritoId = _currentSession && _currentSession.restritoAoAtendimentoId;
+  // Mesmo comportamento em produção (_currentSession sempre existe no app); o guard só permite extrair a função isolada nos testes.
+  var restritoId = (typeof _currentSession!=='undefined' && _currentSession) ? _currentSession.restritoAoAtendimentoId : null;
   if(restritoId){
     ATD_UNSUB = _db.collection('atendimentos').doc(restritoId).onSnapshot(function(doc){
       _atdListenerOnData(doc.exists ? [doc.data()] : []);
