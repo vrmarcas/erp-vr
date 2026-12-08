@@ -272,6 +272,9 @@
     chipsEl.style.display = "none";
     var cid = rid();
     var local = { id: "local_" + cid, from: "visitor", text: text, createdAt: 0 };
+    // Achado na homologação real: o poll podia trazer a cópia do servidor (v_<cid>) antes da
+    // resposta do POST e a mensagem aparecia duas vezes. O id do servidor é reservado ANTES do envio.
+    state.ids["v_" + cid] = true;
     renderMessage(local);
     setBusy(true);
     if (state.modo !== "humano" && !state.aguardandoHumano) setTyping(true);
@@ -284,7 +287,6 @@
         if (r.code === "CHANNEL_DISABLED") { addSystem("O chat foi pausado. Você pode falar com a gente pelo WhatsApp da loja."); return; }
         addSystem("Não consegui enviar agora. Tente novamente."); return;
       }
-      state.ids["v_" + cid] = true;
       (r.messages || []).forEach(renderMessage);
       applyState(r.state);
       if (r.reason === "HUMAN" && !r.aiReplied) addSystemOnce("hum", "Sua mensagem foi entregue à equipe da Vitre Decor.");
