@@ -6,6 +6,7 @@
       "firebase.json",
       "firebase-valeria.json",
       "firebase-e2e-web-vitre.json",
+      "firebase-vitre-web-homolog.json",
       "**/.*",
       "**/node_modules/**",
       "functions/**",

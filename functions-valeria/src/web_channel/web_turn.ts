@@ -157,12 +157,16 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   if (inner) {
     const sessionState = newCostGuardSessionState();
+    // O cost guard checa ANTES de cada chamada: o pior caso do turno é o teto +
+    // UMA chamada (≤ ~US$ 0,01 com os limites de tokens abaixo). Por isso o teto
+    // por turno fica US$ 0,01 abaixo da reserva — o custo real nunca passa do reservado.
+    const execCap = Math.max(0.004, cfg.perTurnReserveUsd - 0.01);
     const client = new CostGuardedLlmClient(inner, {
       allowedModels: [cfg.model],
       maxCallsPerExecution: WEB_CORE_LIMITS.maxToolIterations,
       maxTotalTokensPerExecution: WEB_CORE_LIMITS.maxTotalTokens,
-      maxCostUsdPerExecution: cfg.perTurnReserveUsd,
-      maxCostUsdPerSession: cfg.perTurnReserveUsd,
+      maxCostUsdPerExecution: execCap,
+      maxCostUsdPerSession: execCap,
     }, sessionState);
     const result = await runConversationTurn<VitreToolContext>({
       client,

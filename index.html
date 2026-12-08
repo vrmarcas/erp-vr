@@ -1350,7 +1350,10 @@ function _homologFatal(reason) {
 // 100% intocada — este branch nunca é alcançado fora desses 2 hostnames.
 var _HOMOLOG_HOSTING_DOMAINS = ['erp-vrmarcas-homolog.web.app', 'erp-vrmarcas-homolog.firebaseapp.com'];
 function _homologHostingComputeMode(hostname) {
-  return _HOMOLOG_HOSTING_DOMAINS.indexOf(hostname) !== -1;
+  // 2026-12-08 — canais de PREVIEW do Hosting de homologação
+  // (erp-vrmarcas-homolog--<canal>-<hash>.web.app) também são homologação:
+  // sem isto, um preview cairia na configuração de PRODUÇÃO.
+  return _HOMOLOG_HOSTING_DOMAINS.indexOf(hostname) !== -1 || /^erp-vrmarcas-homolog--[a-z0-9-]+\.web\.app$/.test(hostname);
 }
 function _homologHostingValidateConfig(hostingMode, projectId) {
   if (!hostingMode) return { ok: true };

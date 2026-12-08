@@ -107,8 +107,10 @@ export async function reconcileChannelBudget(
     const aggSnap = await tx.get(aggRef);
     const agg = (aggSnap.data() ?? {}) as { costUsdReserved?: number; costUsdActual?: number; inputTokens?: number; outputTokens?: number };
     const reservedUsd = typeof data.reservedUsd === "number" ? data.reservedUsd : 0;
-    // Nunca reduz abaixo do custo real, nunca aumenta além do que a reserva já bloqueou.
-    const actualUsd = Math.min(Math.max(0, actual.costUsd), reservedUsd);
+    // Registra o custo REAL (nunca truncado na reserva — o chamador garante que o
+    // teto por turno cabe dentro da reserva; se um dia não couber, o excedente
+    // aparece no agregado e bloqueia as próximas reservas, nunca some).
+    const actualUsd = Math.max(0, actual.costUsd);
     tx.set(aggRef, {
       costUsdReserved: Math.max(0, (agg.costUsdReserved ?? 0) - reservedUsd + actualUsd),
       costUsdActual: (agg.costUsdActual ?? 0) + actual.costUsd,
