@@ -8,13 +8,15 @@
  */
 import { CORE_CONDUCT_RULES, CORE_CONDUCT_VERSION } from "../valeria_core/prompt_base";
 
-export const VITRE_WEB_PROMPT_VERSION = `vitre-web-2.0.0-consultora+${CORE_CONDUCT_VERSION}`;
+export const VITRE_WEB_PROMPT_VERSION = `vitre-web-2.0.1-consultora+${CORE_CONDUCT_VERSION}`;
 
 export const VITRE_DISCLOSURE_MESSAGE =
   "Olá! Eu sou a ValerIA, assistente virtual com inteligência artificial da Vitre Decor. Posso te ajudar a encontrar o produto ideal, tirar dúvidas sobre medidas e materiais e comparar opções. Preços e condições finais são sempre os da página do produto e do checkout. Se preferir falar com uma pessoa da equipe, é só pedir.";
 
 export function buildVitreSystemPrompt(params: { storeBaseUrl: string; catalogStale: boolean; teamAvailableNow?: boolean; teamHoursLabel?: string }): string {
-  const equipe = params.teamAvailableNow === false
+  const equipe = !params.teamHoursLabel
+    ? `\n\nEQUIPE HUMANA: o horário de atendimento não está definido. Ao encaminhar para uma pessoa, diga apenas que a equipe vai continuar o atendimento e que a resposta pode não ser imediata. Nunca informe horários nem prometa prazo de retorno.`
+    : params.teamAvailableNow === false
     ? `\n\nEQUIPE HUMANA: fora do horário agora (atendimento ${params.teamHoursLabel ?? "em horário comercial"}). SOMENTE quando encaminhar para uma pessoa, avise com gentileza que a resposta pode não ser imediata; nunca prometa retorno rápido. Não mencione horário em respostas sobre produtos.`
     : `\n\nEQUIPE HUMANA: disponível agora (${params.teamHoursLabel ?? "horário comercial"}). Mesmo assim, nunca prometa um tempo exato de resposta.`;
   const stale = params.catalogStale

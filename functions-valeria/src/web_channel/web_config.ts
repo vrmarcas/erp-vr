@@ -44,8 +44,9 @@ export interface WebChannelConfig {
   budgetPeriodKey: string | null;
   /** Só homologação: grava no rastro do turno o contexto enviado ao modelo e os argumentos/resultados das ferramentas. */
   debugTraces: boolean;
-  /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). */
-  teamHours: TeamHours;
+  /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). null = NÃO configurado:
+   *  nenhum horário é anunciado ao visitante e nenhuma disponibilidade é prometida. */
+  teamHours: TeamHours | null;
 }
 
 export interface TeamHours {
@@ -56,10 +57,12 @@ export interface TeamHours {
   label: string; // texto mostrado ao visitante
 }
 
-export const DEFAULT_TEAM_HOURS: TeamHours = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", label: "de segunda a sexta, das 9h às 18h" };
+/** Só um EXEMPLO de formato (testes/documentação) — NUNCA usado como padrão: o horário real é decisão da empresa. */
+export const EXAMPLE_TEAM_HOURS: TeamHours = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", label: "de segunda a sexta, das 9h às 18h" };
 
 /** Equipe humana disponível agora? Horário de Brasília (UTC-3, sem horário de verão). */
-export function isTeamAvailable(h: TeamHours, now = Date.now()): boolean {
+export function isTeamAvailable(h: TeamHours | null, now = Date.now()): boolean {
+  if (!h) return false;
   const br = new Date(now - 3 * 3600_000);
   const day = br.getUTCDay();
   const mins = br.getUTCHours() * 60 + br.getUTCMinutes();
@@ -87,7 +90,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   sessionTtlHours: 72,
   budgetPeriodKey: null,
   debugTraces: false,
-  teamHours: DEFAULT_TEAM_HOURS,
+  teamHours: null,
 };
 
 function clamp(v: unknown, min: number, max: number, dflt: number): number {
@@ -128,17 +131,15 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
   };
 }
 
-function parseTeamHours(raw: unknown): TeamHours {
-  if (!raw || typeof raw !== "object") return DEFAULT_TEAM_HOURS;
+/** Fail-closed: qualquer campo ausente/inválido => null (horário não configurado), nunca um horário inventado. */
+function parseTeamHours(raw: unknown): TeamHours | null {
+  if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
-  const hhmm = (v: unknown, d: string) => (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
-  const days = Array.isArray(o.days) ? (o.days as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6) : DEFAULT_TEAM_HOURS.days;
-  return {
-    days: days.length ? days : DEFAULT_TEAM_HOURS.days,
-    start: hhmm(o.start, DEFAULT_TEAM_HOURS.start),
-    end: hhmm(o.end, DEFAULT_TEAM_HOURS.end),
-    label: typeof o.label === "string" && o.label.trim() ? o.label.trim().slice(0, 80) : DEFAULT_TEAM_HOURS.label,
-  };
+  const ok = (v: unknown) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  const days = Array.isArray(o.days) ? (o.days as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6) : [];
+  const label = typeof o.label === "string" ? o.label.trim().slice(0, 80) : "";
+  if (!days.length || !ok(o.start) || !ok(o.end) || !label || String(o.start) >= String(o.end)) return null;
+  return { days, start: String(o.start), end: String(o.end), label };
 }
 
 /** Teto diário em USD derivado do teto em reais (câmbio conservador). */

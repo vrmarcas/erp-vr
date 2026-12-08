@@ -59,10 +59,13 @@ export function trimAtSentence(text: string, max = 900): string {
 export const MSG_DISCOUNT_SAFE =
   "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe.";
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
+/** Horário não configurado: não anuncia horário nem promete retorno imediato. */
+export const MSG_HANDOFF_NO_HOURS = "Registrei seu pedido para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui — a resposta pode não ser imediata. Se quiser retorno por e-mail ou WhatsApp, toque em \"Falar com a equipe\" e deixe seu contato.";
 export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
 
 /** Fora do horário: nunca promete resposta imediata. */
 export function msgHandoff(cfg: WebChannelConfig, now = Date.now()): string {
+  if (!cfg.teamHours) return MSG_HANDOFF_NO_HOURS;
   if (isTeamAvailable(cfg.teamHours, now)) return MSG_HANDOFF_DONE;
   return `Registrei seu pedido para a equipe da Vitre Decor. Nosso atendimento humano funciona ${cfg.teamHours.label}, então a resposta pode não ser imediata. Se quiser retorno por e-mail ou WhatsApp, toque em "Falar com a equipe" e deixe seu contato.`;
 }
@@ -203,7 +206,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       client,
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
-      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours.label })
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label })
         + buildContextBlock({ currentText: p.text, state, lastProducts }),
       history,
       currentUserMessage: { role: "user", text: p.text },
