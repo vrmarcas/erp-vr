@@ -1,0 +1,255 @@
+/**
+ * web_channel/web_turn.ts — adaptador do canal web para o ValerIA Core.
+ *
+ * Recebe UMA mensagem do visitante (já autenticada pela sessão) e:
+ *  1. aplica kill switch, rate limits e teto de mensagens da sessão;
+ *  2. persiste a mensagem no atendimento (reabertura legítima inclusa);
+ *  3. respeita controle humano (IA nunca responde com humano ativo ou
+ *     aguardando humano);
+ *  4. reserva orçamento diário do canal (transação atômica);
+ *  5. roda o MESMO loop de conversa do Core (`runConversationTurn`) com o
+ *     perfil Vitre e as ferramentas Vitre;
+ *  6. valida a saída (preços/links só verificados) e grava a resposta +
+ *     cartões montados pelo backend;
+ *  7. reconcilia o custo real e registra o rastro do turno.
+ */
+import * as admin from "firebase-admin";
+import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
+import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
+import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
+import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
+import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
+import { guardCommercialOutput } from "../valeria_core/commercial_output_guard";
+import { dailyBudgetUsd, type WebChannelConfig } from "./web_config";
+import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
+import { appendMessage, getAtendimentoState, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, type ProductCard } from "./web_atendimento_store";
+import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
+import { executeVitreTool, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
+import { getCatalog, type CatalogSource } from "./shopify_catalog";
+
+export const WEB_CHANNEL_ID = "web_vitre";
+export const WEB_TURN_LOCKS_COL = "valeria_web_turn_locks";
+export const WEB_TURN_TRACES_COL = "valeria_web_turn_traces";
+
+export const WEB_CORE_LIMITS: CoreLimits = {
+  maxToolIterations: 4,
+  maxWallClockMs: 25_000,
+  maxTotalTokens: 16_000,
+  maxResponseChars: 700,
+  maxOutputTokens: 2_500,
+  maxToolCallsPerResponse: 3,
+};
+
+export const MSG_AI_OFF =
+  "No momento a assistente virtual está pausada. Se quiser, deixe seu contato pelo botão \"Falar com a equipe\" que uma pessoa da Vitre Decor te responde.";
+export const MSG_BUDGET =
+  "Agora não consigo continuar a consultoria automática. Para não te deixar sem resposta, toque em \"Falar com a equipe\" e deixe seu contato — uma pessoa da Vitre Decor continua com você.";
+export const MSG_FALLBACK =
+  "Para não te passar uma informação imprecisa, prefiro chamar uma pessoa da equipe. Toque em \"Falar com a equipe\" e deixe seu contato, se quiser.";
+export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
+export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
+
+export interface WebTurnDeps {
+  makeLlmClient: (cfg: WebChannelConfig) => LlmToolCallingClient | null;
+  catalogSource: (cfg: WebChannelConfig) => CatalogSource;
+  ipHash: string;
+  now?: () => number;
+}
+
+export type WebTurnOutcome =
+  | { kind: "REJECTED"; httpStatus: number; code: string }
+  | { kind: "DONE"; aiReplied: boolean; reason: string };
+
+function budgetCfg(cfg: WebChannelConfig): ChannelBudgetConfig {
+  return { channelId: WEB_CHANNEL_ID, maxCostUsdPerDay: dailyBudgetUsd(cfg), perCallReserveUsd: cfg.perTurnReserveUsd };
+}
+
+export async function handleVisitorMessage(params: {
+  cfg: WebChannelConfig;
+  session: WebSession;
+  text: string;
+  clientMessageId: string;
+  pagePath: string | null;
+  deps: WebTurnDeps;
+}): Promise<WebTurnOutcome> {
+  const { cfg, session, deps } = params;
+  const now = deps.now ?? Date.now;
+  if (!cfg.enabled) return { kind: "REJECTED", httpStatus: 503, code: "CHANNEL_DISABLED" };
+
+  const text = params.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  if (!text) return { kind: "REJECTED", httpStatus: 400, code: "EMPTY_MESSAGE" };
+  if (text.length > cfg.maxMessageChars) return { kind: "REJECTED", httpStatus: 413, code: "MESSAGE_TOO_LONG" };
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(params.clientMessageId)) return { kind: "REJECTED", httpStatus: 400, code: "INVALID_CLIENT_MESSAGE_ID" };
+
+  if (!(await hitRateLimit("global_msg", 60_000, cfg.maxMessagesGlobalPerMinute, now()))) return { kind: "REJECTED", httpStatus: 429, code: "GLOBAL_RATE_LIMIT" };
+  if (!(await hitRateLimit(`ip_msg_${deps.ipHash}`, 3600_000, cfg.maxMessagesPerIpPerHour, now()))) return { kind: "REJECTED", httpStatus: 429, code: "IP_RATE_LIMIT" };
+  const gate = await gateSessionMessage(session.sessionHash, { minIntervalMs: cfg.minIntervalMsPerSession, maxPerDay: cfg.maxMessagesPerSessionPerDay }, now());
+  if (!gate.ok) return { kind: "REJECTED", httpStatus: 429, code: gate.reason };
+
+  const rec = await recordVisitorMessage({
+    atendimentoId: session.atendimentoId,
+    sessionHash: session.sessionHash,
+    clientMessageId: params.clientMessageId,
+    text,
+    isTeste: cfg.markConversationsAsTest,
+    pagePath: params.pagePath,
+    now: now(),
+  });
+  if (rec.duplicate) return { kind: "DONE", aiReplied: false, reason: "DUPLICATE" };
+
+  if (rec.state.modoAtendimento === "humano" || rec.state.status === "aguardando_humano") {
+    return { kind: "DONE", aiReplied: false, reason: "HUMAN_CONTROL" };
+  }
+  if (!cfg.aiEnabled) {
+    await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_AI_OFF, actorName: "Sistema", idempotencyKey: `aioff_${rec.messageId}`, meta: { publicReason: "AI_DISABLED" }, publicSystem: true, now: now() });
+    return { kind: "DONE", aiReplied: false, reason: "AI_DISABLED" };
+  }
+
+  const reservationKey = `${session.atendimentoId}__${rec.messageId}`;
+  const budget = await reserveChannelBudget(budgetCfg(cfg), reservationKey, now());
+  if (!budget.allowed) {
+    await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_BUDGET, actorName: "Sistema", idempotencyKey: `budget_${rec.messageId}`, meta: { publicReason: "DAILY_BUDGET_EXHAUSTED" }, publicSystem: true, now: now() });
+    return { kind: "DONE", aiReplied: false, reason: "DAILY_BUDGET_EXHAUSTED" };
+  }
+
+  const lock = await acquireTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, now());
+  if (!lock.acquired) return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
+
+  try {
+    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps });
+  } finally {
+    await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
+  }
+}
+
+async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps }): Promise<WebTurnOutcome> {
+  const { cfg, session, deps } = p;
+  const now = deps.now ?? Date.now;
+  const startedAt = now();
+  const inner = deps.makeLlmClient(cfg);
+  const catalog = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
+  const history = await loadHistoryForLlm(session.atendimentoId, cfg.historyLimit, p.messageId);
+  const visitorTexts = [p.text, ...history.filter((m) => m.role === "user").map((m) => m.text ?? "")];
+
+  const ctx: VitreToolContext = {
+    atendimentoId: session.atendimentoId,
+    catalog,
+    storeBaseUrl: cfg.storeBaseUrl,
+    visitorTexts,
+    cards: [],
+    verifiedPricesCents: new Set(),
+    verifiedUrls: new Set(),
+    handoff: null,
+    performHandoff: (h) => requestHumanHandoff(session.atendimentoId, { ...h, now: now() }),
+  };
+
+  let finalText: string | null = null;
+  let stopReason = "NO_PROVIDER";
+  let costUsd = 0, inputTokens = 0, outputTokens = 0;
+  let guardResult: string | null = null;
+  let toolNames: string[] = [];
+
+  if (inner) {
+    const sessionState = newCostGuardSessionState();
+    const client = new CostGuardedLlmClient(inner, {
+      allowedModels: [cfg.model],
+      maxCallsPerExecution: WEB_CORE_LIMITS.maxToolIterations,
+      maxTotalTokensPerExecution: WEB_CORE_LIMITS.maxTotalTokens,
+      maxCostUsdPerExecution: cfg.perTurnReserveUsd,
+      maxCostUsdPerSession: cfg.perTurnReserveUsd,
+    }, sessionState);
+    const result = await runConversationTurn<VitreToolContext>({
+      client,
+      model: cfg.model,
+      limits: WEB_CORE_LIMITS,
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale }),
+      history,
+      currentUserMessage: { role: "user", text: p.text },
+      tools: VITRE_TOOL_SCHEMAS,
+      toolExecutor: executeVitreTool,
+      effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
+      context: ctx,
+      finalAuthorizer: async () => {
+        const st = await getAtendimentoState(session.atendimentoId);
+        return st.modoAtendimento === "humano" ? { authorized: false, reason: "HUMAN_TOOK_OVER" } : { authorized: true };
+      },
+      startedAt,
+      logPrefix: "[web_vitre]",
+    });
+    stopReason = result.stopReason;
+    finalText = result.finalText;
+    inputTokens = result.inputTokens;
+    outputTokens = result.outputTokens;
+    costUsd = sessionState.costUsd;
+    toolNames = result.toolCalls.map((t) => `${t.toolName}:${t.ok ? "ok" : t.errorCode}`);
+    if (stopReason !== "PROVIDER_ERROR") {
+      // Só reconcilia quando a chamada terminou de forma conhecida — em erro de provedor a reserva fica (regra do Core).
+      await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd, inputTokens, outputTokens });
+    }
+  }
+
+  if (!inner) {
+    // Sem provedor configurado (ex.: secret ausente) — nenhuma chamada feita: devolve a reserva inteira.
+    await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 });
+  }
+
+  if (stopReason === "HUMAN_MODE") {
+    await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: 0, startedAt, now: now() });
+    return { kind: "DONE", aiReplied: false, reason: "HUMAN_TOOK_OVER" };
+  }
+
+  let replyText: string;
+  let cards: ProductCard[] = ctx.cards;
+  if (finalText) {
+    const verdict = guardCommercialOutput(finalText, {
+      pricesCents: ctx.verifiedPricesCents,
+      urls: ctx.verifiedUrls,
+      allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`],
+    });
+    if (verdict.ok) {
+      replyText = verdict.text || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
+      guardResult = verdict.removedLinks ? `LINKS_REMOVED_${verdict.removedLinks}` : "OK";
+    } else {
+      guardResult = verdict.reason;
+      replyText = cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
+    }
+  } else {
+    replyText = ctx.handoff ? MSG_HANDOFF_DONE : MSG_FALLBACK;
+    cards = ctx.handoff ? [] : cards;
+  }
+
+  await appendMessage(session.atendimentoId, {
+    actorType: "valeria",
+    text: replyText,
+    cards,
+    actorName: "ValerIA",
+    idempotencyKey: `reply_${p.messageId}`,
+    meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },
+    now: now(),
+  });
+  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now() });
+  return { kind: "DONE", aiReplied: true, reason: stopReason };
+}
+
+async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number }): Promise<void> {
+  try {
+    await admin.firestore().collection(WEB_TURN_TRACES_COL).add({
+      channelId: WEB_CHANNEL_ID,
+      atendimentoId: p.session.atendimentoId,
+      messageId: p.messageId,
+      promptVersion: VITRE_WEB_PROMPT_VERSION,
+      model: p.cfg.model,
+      stopReason: t.stopReason,
+      guardResult: t.guardResult,
+      tools: t.toolNames,
+      cards: t.cards,
+      costUsd: t.costUsd,
+      inputTokens: t.inputTokens,
+      outputTokens: t.outputTokens,
+      durationMs: t.now - t.startedAt,
+      createdAt: t.now,
+    });
+  } catch (e) {
+    console.error("[web_turn] trace falhou (não bloqueia):", (e as Error).message);
+  }
+}

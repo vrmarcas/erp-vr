@@ -1,0 +1,127 @@
+/**
+ * web_channel/web_config.ts — configuração do canal web (chat do site Vitre).
+ *
+ * Fonte: `erp_vr/valeria_web_config` (Firestore, escrita só pelo Admin SDK /
+ * Master no console — nunca pelo navegador público; a regra padrão do
+ * Firestore já nega leitura/escrita de cliente a este doc).
+ *
+ * FAIL-CLOSED: sem doc, ou `enabled !== true`, o canal inteiro fica
+ * desligado (widget mostra indisponível). `aiEnabled !== true` mantém o
+ * chat aberto só para contato humano, sem nenhuma chamada de IA. Este
+ * kill switch é EXCLUSIVO do canal web — não lê nem altera nenhuma flag
+ * do ChatVolt (`valeriaV2Enabled`, piloto ativo) nem da Meta.
+ *
+ * Todo valor numérico é limitado (clamp) — um doc mal editado nunca abre
+ * um limite absurdo.
+ */
+import * as admin from "firebase-admin";
+
+export const WEB_CONFIG_DOC = { col: "erp_vr", id: "valeria_web_config" } as const;
+
+export interface WebChannelConfig {
+  enabled: boolean;
+  aiEnabled: boolean;
+  model: string;
+  /** Teto diário de IA em REAIS (pedido: R$ 5/dia inicial). */
+  dailyBudgetBrl: number;
+  /** Câmbio CONSERVADOR usado para converter o teto (margem de segurança: maior que o câmbio real). */
+  usdBrlRate: number;
+  /** Pior caso reservado por turno, em USD (igual ao teto por execução do cost guard deste canal). */
+  perTurnReserveUsd: number;
+  storeBaseUrl: string;
+  allowedOrigins: string[];
+  maxMessageChars: number;
+  maxMessagesPerSessionPerDay: number;
+  minIntervalMsPerSession: number;
+  maxSessionsPerIpPerHour: number;
+  maxMessagesPerIpPerHour: number;
+  maxMessagesGlobalPerMinute: number;
+  historyLimit: number;
+  /** Enquanto true, conversas do site entram no ERP marcadas como teste (operação supervisionada). */
+  markConversationsAsTest: boolean;
+  sessionTtlHours: number;
+}
+
+export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
+  enabled: false,
+  aiEnabled: false,
+  model: "gpt-5-mini",
+  dailyBudgetBrl: 5,
+  usdBrlRate: 6.5,
+  perTurnReserveUsd: 0.02,
+  storeBaseUrl: "https://vitredecor.com",
+  allowedOrigins: ["https://vitredecor.com", "https://www.vitredecor.com"],
+  maxMessageChars: 600,
+  maxMessagesPerSessionPerDay: 40,
+  minIntervalMsPerSession: 2_500,
+  maxSessionsPerIpPerHour: 20,
+  maxMessagesPerIpPerHour: 120,
+  maxMessagesGlobalPerMinute: 120,
+  historyLimit: 12,
+  markConversationsAsTest: true,
+  sessionTtlHours: 72,
+};
+
+function clamp(v: unknown, min: number, max: number, dflt: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : dflt;
+  return Math.min(max, Math.max(min, n));
+}
+
+const ALLOWED_MODELS = ["gpt-5-mini", "gpt-5-mini-2025-08-07"];
+
+export function parseWebConfig(raw: Record<string, unknown> | undefined | null): WebChannelConfig {
+  const d = DEFAULT_WEB_CONFIG;
+  const r = raw ?? {};
+  const origins = Array.isArray(r.allowedOrigins)
+    ? (r.allowedOrigins as unknown[]).map(String).filter((o) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o))
+    : d.allowedOrigins;
+  const store = typeof r.storeBaseUrl === "string" && /^https:\/\/[a-z0-9.-]+$/i.test(r.storeBaseUrl) ? r.storeBaseUrl : d.storeBaseUrl;
+  return {
+    enabled: r.enabled === true,
+    aiEnabled: r.aiEnabled === true,
+    model: typeof r.model === "string" && ALLOWED_MODELS.includes(r.model) ? r.model : d.model,
+    dailyBudgetBrl: clamp(r.dailyBudgetBrl, 0, 200, d.dailyBudgetBrl),
+    usdBrlRate: clamp(r.usdBrlRate, 4, 10, d.usdBrlRate),
+    perTurnReserveUsd: clamp(r.perTurnReserveUsd, 0.005, 0.1, d.perTurnReserveUsd),
+    storeBaseUrl: store,
+    allowedOrigins: origins.length ? origins : d.allowedOrigins,
+    maxMessageChars: clamp(r.maxMessageChars, 50, 2000, d.maxMessageChars),
+    maxMessagesPerSessionPerDay: clamp(r.maxMessagesPerSessionPerDay, 1, 200, d.maxMessagesPerSessionPerDay),
+    minIntervalMsPerSession: clamp(r.minIntervalMsPerSession, 500, 60_000, d.minIntervalMsPerSession),
+    maxSessionsPerIpPerHour: clamp(r.maxSessionsPerIpPerHour, 1, 500, d.maxSessionsPerIpPerHour),
+    maxMessagesPerIpPerHour: clamp(r.maxMessagesPerIpPerHour, 1, 2000, d.maxMessagesPerIpPerHour),
+    maxMessagesGlobalPerMinute: clamp(r.maxMessagesGlobalPerMinute, 1, 5000, d.maxMessagesGlobalPerMinute),
+    historyLimit: clamp(r.historyLimit, 2, 30, d.historyLimit),
+    markConversationsAsTest: r.markConversationsAsTest !== false,
+    sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
+  };
+}
+
+/** Teto diário em USD derivado do teto em reais (câmbio conservador). */
+export function dailyBudgetUsd(cfg: WebChannelConfig): number {
+  return Math.floor((cfg.dailyBudgetBrl / cfg.usdBrlRate) * 10_000) / 10_000;
+}
+
+let cache: { cfg: WebChannelConfig; at: number } | null = null;
+// Só no Emulator o E2E pode encurtar o cache (para provar o kill switch sem esperar); em produção é sempre 15 s.
+const CACHE_MS = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_CONFIG_CACHE_MS !== undefined
+  ? Math.max(0, Number(process.env.VALERIA_WEB_CONFIG_CACHE_MS) || 0)
+  : 15_000;
+
+export function _resetWebConfigCacheForTests(): void {
+  cache = null;
+}
+
+/** Lida com cache curto (15 s) — o kill switch vale em no máximo 15 s em todas as instâncias. */
+export async function loadWebConfig(now = Date.now()): Promise<WebChannelConfig> {
+  if (cache && now - cache.at < CACHE_MS) return cache.cfg;
+  try {
+    const snap = await admin.firestore().collection(WEB_CONFIG_DOC.col).doc(WEB_CONFIG_DOC.id).get();
+    const cfg = parseWebConfig(snap.exists ? (snap.data() as Record<string, unknown>) : null);
+    cache = { cfg, at: now };
+    return cfg;
+  } catch (e) {
+    console.error("[web_config] leitura falhou — canal tratado como DESLIGADO:", (e as Error).message);
+    return { ...DEFAULT_WEB_CONFIG, enabled: false, aiEnabled: false };
+  }
+}

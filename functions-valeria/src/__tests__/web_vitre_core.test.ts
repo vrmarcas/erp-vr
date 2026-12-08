@@ -1,0 +1,323 @@
+/**
+ * Testes unitários (puros, sem I/O) do ValerIA Core extraído e do perfil
+ * Vitre e-commerce. Integração real (Firestore/Functions Emulator, HTTP,
+ * ERP) fica em scripts/vitre_web_chat/e2e_web_chat.test.js.
+ */
+import * as fs from "fs";
+import * as path from "path";
+import { guardCommercialOutput, parseBrlToCents } from "../valeria_core/commercial_output_guard";
+import { runConversationTurn, computeCallTimeoutMs } from "../valeria_core/conversation_engine";
+import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
+import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
+import { normalizeShopifyProduct, searchProducts, findProduct, complementaryProducts, htmlToText, tokenize, type CatalogProduct } from "../web_channel/shopify_catalog";
+import { executeVitreTool, VITRE_TOOL_SCHEMAS, VITRE_TOOL_EFFECTS, formatBrl, type VitreToolContext } from "../web_channel/vitre_web_tools";
+import { parseWebConfig, dailyBudgetUsd, DEFAULT_WEB_CONFIG } from "../web_channel/web_config";
+import { buildVitreSystemPrompt, VITRE_DISCLOSURE_MESSAGE } from "../web_channel/vitre_brand_profile";
+import { decidirReaberturaAtendimento, toPublicMessage } from "../web_channel/web_atendimento_store";
+import { isWellFormedToken, newSessionToken, hashToken } from "../web_channel/web_session";
+import { budgetDayKey } from "../valeria_core/channel_budget_guard";
+
+const STORE = "https://vitredecor.com";
+const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "vitre_products_raw.json"), "utf8")).products as Record<string, unknown>[];
+const products: CatalogProduct[] = raw.map((p) => normalizeShopifyProduct(p as never, STORE)).filter((p): p is CatalogProduct => !!p);
+
+function ctx(over: Partial<VitreToolContext> = {}): VitreToolContext {
+  return {
+    atendimentoId: "web_vitre_test",
+    catalog: { snapshot: { products, fetchedAt: Date.now(), source: "fixture", storeBaseUrl: STORE }, stale: false },
+    storeBaseUrl: STORE,
+    visitorTexts: [],
+    cards: [],
+    verifiedPricesCents: new Set(),
+    verifiedUrls: new Set(),
+    handoff: null,
+    performHandoff: jest.fn(async () => undefined),
+    ...over,
+  };
+}
+
+describe("catálogo Shopify (snapshot público real de vitredecor.com)", () => {
+  test("normaliza todos os produtos publicados com id, URL canônica, preço e imagens da CDN", () => {
+    expect(raw.length).toBeGreaterThan(0);
+    expect(products.length).toBe(raw.length);
+    for (const p of products) {
+      expect(p.url).toBe(`${STORE}/products/${p.handle}`);
+      expect(p.priceMinCents).toBeGreaterThan(0);
+      p.images.forEach((u) => expect(u.startsWith("https://cdn.shopify.com/")).toBe(true));
+      expect(p.title).not.toMatch(/\| Vitre Decor$/);
+    }
+  });
+
+  test("preço vigente = variant.price exatamente como a loja publica (amostra cruzada com o JSON bruto)", () => {
+    for (const r of raw) {
+      const p = findProduct(products, String(r.id))!;
+      const rawPrices = (r.variants as Array<{ price: string }>).map((v) => Math.round(Number(v.price) * 100));
+      expect(p.priceMinCents).toBe(Math.min(...rawPrices));
+      expect(p.priceMaxCents).toBe(Math.max(...rawPrices));
+    }
+  });
+
+  test("SKU vazio na Shopify vira null — nunca uma correspondência inventada", () => {
+    const semSku = raw.find((r) => (r.variants as Array<{ sku: string | null }>).some((v) => !v.sku));
+    expect(semSku).toBeDefined();
+    const p = findProduct(products, String(semSku!.id))!;
+    expect(p.variants.some((v) => v.sku === null)).toBe(true);
+  });
+
+  test("compare_at igual ao preço NÃO é tratado como promoção", () => {
+    const p = normalizeShopifyProduct({ id: 1, handle: "x", title: "X", variants: [{ id: 2, price: "265.00", compare_at_price: "265.00", available: true }] }, STORE)!;
+    expect(p.variants[0].compareAtCents).toBeNull();
+  });
+
+  test("produto sem preço numérico ou sem handle é descartado, nunca 'consertado'", () => {
+    expect(normalizeShopifyProduct({ id: 1, handle: "x", title: "X", variants: [{ id: 2, price: "abc", available: true }] }, STORE)).toBeNull();
+    expect(normalizeShopifyProduct({ id: 1, title: "X", variants: [{ id: 2, price: "10", available: true }] }, STORE)).toBeNull();
+    expect(normalizeShopifyProduct({ id: 1, handle: "../evil", title: "X", variants: [{ id: 2, price: "10" }] }, STORE)).toBeNull();
+  });
+
+  test("busca por finalidade encontra produtos reais relevantes (maquiagem, vinho, café)", () => {
+    expect(searchProducts(products, "organizador de maquiagem").map((p) => p.title).join(" ")).toMatch(/Maquiagem|Make/i);
+    expect(searchProducts(products, "vinho").map((p) => p.title).join(" ")).toMatch(/Vinho/i);
+    expect(searchProducts(products, "capsulas de cafe").map((p) => p.title).join(" ")).toMatch(/Cápsulas/i);
+    expect(searchProducts(products, "foguete espacial nuclear")).toHaveLength(0);
+  });
+
+  test("filtro de preço máximo respeitado", () => {
+    const r = searchProducts(products, "porta", { precoMaxCents: 30000 });
+    r.forEach((p) => expect(p.priceMinCents).toBeLessThanOrEqual(30000));
+  });
+
+  test("complementares nunca incluem o próprio produto e compartilham ambiente", () => {
+    const base = searchProducts(products, "porta guardanapo")[0];
+    const comp = complementaryProducts(products, base);
+    comp.forEach((c) => {
+      expect(c.productId).not.toBe(base.productId);
+      expect(c.environments.some((e) => base.environments.includes(e))).toBe(true);
+    });
+  });
+
+  test("htmlToText remove tags e scripts do body_html", () => {
+    expect(htmlToText("<p>Olá<script>x</script></p><b>mundo</b>")).not.toMatch(/</);
+    expect(tokenize("Quero um organizador para maquiagem")).toEqual(expect.arrayContaining(["organizador", "maquiagem", "make"]));
+  });
+});
+
+describe("ferramentas Vitre — permissões mínimas, validação e ausência de dado interno", () => {
+  test("6 ferramentas; só solicitar_atendimento_humano tem efeito", () => {
+    expect(VITRE_TOOL_SCHEMAS.map((t) => t.name).sort()).toEqual(Object.keys(VITRE_TOOL_EFFECTS).sort());
+    expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n)).toEqual(["solicitar_atendimento_humano"]);
+  });
+
+  test("buscar_produtos devolve só campos comerciais públicos (nunca custo/margem/fornecedor)", async () => {
+    const c = ctx();
+    const r = await executeVitreTool("buscar_produtos", { consulta: "bandeja", precoMaximoReais: null, limite: 5 }, c);
+    expect(r.ok).toBe(true);
+    const json = JSON.stringify(r.data).toLowerCase();
+    for (const proibido of ["custo", "margem", "markup", "fornecedor", "precovenda", "idexterno"]) expect(json).not.toContain(proibido);
+    expect(c.verifiedPricesCents.size).toBeGreaterThan(0);
+  });
+
+  test("argumentos extras ou JSON inválido do modelo são rejeitados", async () => {
+    expect((await executeVitreTool("buscar_produtos", { consulta: "x", precoMaximoReais: null, limite: 3, desconto: 50 }, ctx())).errorCode).toBe("VALIDATION_ERROR");
+    expect((await executeVitreTool("buscar_produtos", { __invalid_json__: "{" }, ctx())).errorCode).toBe("VALIDATION_ERROR");
+    expect((await executeVitreTool("aplicar_desconto", {}, ctx())).errorCode).toBe("UNKNOWN_TOOL");
+  });
+
+  test("mostrar_produtos só cria cartão para id existente; preço/URL/imagem vêm do catálogo", async () => {
+    const c = ctx();
+    const alvo = products[0];
+    const r = await executeVitreTool("mostrar_produtos", { produtoIds: [alvo.productId, "999999999"] }, c);
+    expect(r.ok).toBe(true);
+    expect(c.cards).toHaveLength(1);
+    expect(c.cards[0].url).toBe(alvo.url);
+    expect(c.cards[0].priceCents).toBe(alvo.priceMinCents);
+    expect(c.cards[0].image).toBe(alvo.images[0] ?? null);
+    const nenhum = await executeVitreTool("mostrar_produtos", { produtoIds: ["123"] }, ctx());
+    expect(nenhum.ok).toBe(false);
+  });
+
+  test("handoff: contato só é aceito se o visitante o escreveu", async () => {
+    const c = ctx({ visitorTexts: ["Meu nome é Ana, meu email é ana@exemplo.com"] });
+    const r = await executeVitreTool("solicitar_atendimento_humano", { motivo: "pedido_do_cliente", resumo: "quer falar com pessoa", nome: "Ana", email: "ana@exemplo.com", whatsapp: "62999990000" }, c);
+    expect(r.ok).toBe(true);
+    expect(c.handoff).toEqual({ motivo: "pedido_do_cliente", resumo: "quer falar com pessoa", nome: "Ana", email: "ana@exemplo.com", telefoneE164: null });
+    expect(c.performHandoff).toHaveBeenCalledTimes(1);
+  });
+
+  test("handoff com motivo fora da lista é rejeitado", async () => {
+    expect((await executeVitreTool("solicitar_atendimento_humano", { motivo: "dar_desconto", resumo: "", nome: null, email: null, whatsapp: null }, ctx())).errorCode).toBe("VALIDATION_ERROR");
+  });
+
+  test("catálogo indisponível → ferramenta falha explicitamente, nunca inventa", async () => {
+    const r = await executeVitreTool("buscar_produtos", { consulta: "bandeja", precoMaximoReais: null, limite: 3 }, ctx({ catalog: { snapshot: null, stale: true } }));
+    expect(r.errorCode).toBe("CATALOG_UNAVAILABLE");
+  });
+
+  test("catálogo velho → resultado marcado precisaConfirmacao", async () => {
+    const c = ctx();
+    c.catalog = { ...c.catalog, stale: true };
+    const r = await executeVitreTool("buscar_produtos", { consulta: "bandeja", precoMaximoReais: null, limite: 3 }, c);
+    expect((r.data as { precisaConfirmacao?: boolean }).precisaConfirmacao).toBe(true);
+  });
+});
+
+describe("guarda de saída comercial", () => {
+  const facts = { pricesCents: new Set([109000, 28500, 34500]), urls: new Set([`${STORE}/products/a`]), allowedPageUrlPrefixes: [`${STORE}/pages/`] };
+  test("aceita preço verificado em formatos variados", () => {
+    expect(guardCommercialOutput("Sai por R$ 1.090,00 ou R$285", facts).ok).toBe(true);
+    expect(parseBrlToCents("1.090,00")).toBe(109000);
+  });
+  test("rejeita preço inventado", () => {
+    const v = guardCommercialOutput("Esse custa R$ 99,90", facts);
+    expect(v.ok).toBe(false);
+  });
+  test("rejeita desconto/cupom inventado", () => {
+    expect(guardCommercialOutput("Te dou 10% de desconto", facts).ok).toBe(false);
+    expect(guardCommercialOutput("Use o cupom VITRE", facts).ok).toBe(false);
+  });
+  test("remove link não verificado e mantém link verificado", () => {
+    const v = guardCommercialOutput(`Veja ${STORE}/products/a e https://evil.example/x.`, facts);
+    expect(v.ok).toBe(true);
+    if (v.ok) {
+      expect(v.text).toContain(`${STORE}/products/a`);
+      expect(v.text).not.toContain("evil.example");
+      expect(v.removedLinks).toBe(1);
+    }
+  });
+  test("formatBrl usado nas ferramentas é aceito pela guarda (ida e volta)", () => {
+    const cents = 123456;
+    expect(guardCommercialOutput(`Preço ${formatBrl(cents)}`, { ...facts, pricesCents: new Set([cents]) }).ok).toBe(true);
+  });
+});
+
+class ScriptedClient implements LlmToolCallingClient {
+  readonly providerName = "scripted";
+  calls: LlmChatRequest[] = [];
+  constructor(private readonly script: Array<(req: LlmChatRequest) => LlmChatResult>) {}
+  async chat(req: LlmChatRequest): Promise<LlmChatResult> {
+    this.calls.push(req);
+    const step = this.script[this.calls.length - 1];
+    if (!step) throw new Error("script acabou");
+    return step(req);
+  }
+}
+const ok = (over: Partial<LlmChatResult>): LlmChatResult => ({ ok: true, text: null, toolCalls: [], usage: { inputTokens: 1000, outputTokens: 100 }, model: "gpt-5-mini", latencyMs: 1, errorCode: null, errorMessage: null, finishReason: "stop", ...over });
+
+describe("motor de conversa do Core (extraído de ValeriaLlmBrain.runTurn)", () => {
+  const base = { model: "gpt-5-mini", systemPrompt: "s", history: [], currentUserMessage: { role: "user" as const, text: "oi" }, tools: VITRE_TOOL_SCHEMAS, effectClassOf: (n: string) => VITRE_TOOL_EFFECTS[n] ?? null };
+
+  test("ferramenta → texto final", async () => {
+    const c = ctx();
+    const client = new ScriptedClient([
+      () => ok({ toolCalls: [{ id: "1", toolName: "buscar_produtos", arguments: { consulta: "bandeja", precoMaximoReais: null, limite: 2 } }], finishReason: "tool_calls" }),
+      () => ok({ text: "Separei duas bandejas." }),
+    ]);
+    const r = await runConversationTurn({ ...base, client, context: c, toolExecutor: executeVitreTool });
+    expect(r.stopReason).toBe("FINAL_TEXT");
+    expect(r.finalText).toBe("Separei duas bandejas.");
+    expect(r.toolCalls[0].ok).toBe(true);
+  });
+
+  test("ferramenta de efeito encerra a oferta de ferramentas no turno", async () => {
+    const c = ctx({ visitorTexts: ["quero falar com alguém"] });
+    const client = new ScriptedClient([
+      () => ok({ toolCalls: [{ id: "1", toolName: "solicitar_atendimento_humano", arguments: { motivo: "pedido_do_cliente", resumo: "x", nome: null, email: null, whatsapp: null } }] }),
+      (req) => { expect(req.tools).toHaveLength(0); expect(req.toolChoice).toBe("none"); return ok({ text: "Encaminhei." }); },
+    ]);
+    const r = await runConversationTurn({ ...base, client, context: c, toolExecutor: executeVitreTool });
+    expect(r.finalText).toBe("Encaminhei.");
+  });
+
+  test("resposta vazia / truncada nunca vira FINAL_TEXT", async () => {
+    expect((await runConversationTurn({ ...base, client: new ScriptedClient([() => ok({ text: "" })]), context: ctx(), toolExecutor: executeVitreTool })).stopReason).toBe("EMPTY_RESPONSE");
+    expect((await runConversationTurn({ ...base, client: new ScriptedClient([() => ok({ text: null, finishReason: "length" })]), context: ctx(), toolExecutor: executeVitreTool })).stopReason).toBe("TRUNCATED_RESPONSE");
+  });
+
+  test("gate final: humano assumiu durante o turno → resposta descartada", async () => {
+    const r = await runConversationTurn({ ...base, client: new ScriptedClient([() => ok({ text: "oi" })]), context: ctx(), toolExecutor: executeVitreTool, finalAuthorizer: async () => ({ authorized: false, reason: "HUMAN" }) });
+    expect(r.stopReason).toBe("HUMAN_MODE");
+    expect(r.finalText).toBeNull();
+  });
+
+  test("cost guard bloqueia modelo fora da allowlist ANTES de qualquer chamada real", async () => {
+    const inner = new ScriptedClient([]);
+    const guarded = new CostGuardedLlmClient(inner, { allowedModels: ["gpt-5-mini"], maxCallsPerExecution: 4, maxTotalTokensPerExecution: 16000, maxCostUsdPerExecution: 0.02, maxCostUsdPerSession: 0.02 }, newCostGuardSessionState());
+    const r = await runConversationTurn({ ...base, model: "gpt-4o", client: guarded, context: ctx(), toolExecutor: executeVitreTool });
+    expect(r.stopReason).toBe("COST_GUARD_BLOCKED");
+    expect(inner.calls).toHaveLength(0);
+  });
+
+  test("cost guard: teto de custo por execução interrompe o loop", async () => {
+    const inner = new ScriptedClient([
+      () => ok({ usage: { inputTokens: 200_000, outputTokens: 20_000 }, toolCalls: [{ id: "1", toolName: "buscar_produtos", arguments: { consulta: "x", precoMaximoReais: null, limite: 1 } }] }),
+      () => ok({ text: "não deveria chegar" }),
+    ]);
+    const state = newCostGuardSessionState();
+    const guarded = new CostGuardedLlmClient(inner, { allowedModels: ["gpt-5-mini"], maxCallsPerExecution: 4, maxTotalTokensPerExecution: 1_000_000, maxCostUsdPerExecution: 0.02, maxCostUsdPerSession: 1 }, state);
+    const r = await runConversationTurn({ ...base, client: guarded, context: ctx(), toolExecutor: executeVitreTool, limits: { maxToolIterations: 4, maxWallClockMs: 20000, maxTotalTokens: 1_000_000, maxResponseChars: 700, maxOutputTokens: 2500, maxToolCallsPerResponse: 3 } });
+    expect(r.stopReason).toBe("COST_GUARD_BLOCKED");
+    expect(inner.calls).toHaveLength(1);
+    expect(state.costUsd).toBeGreaterThan(0.02);
+  });
+
+  test("timeout por chamada nunca abaixo de 8s nem acima de 45s", () => {
+    expect(computeCallTimeoutMs(0, 20000, 19000)).toBe(8000);
+    expect(computeCallTimeoutMs(0, 999999, 0)).toBe(45000);
+  });
+});
+
+describe("configuração, sessão, prompt e privacidade", () => {
+  test("config ausente = canal fechado (fail-closed) e valores clampados", () => {
+    const c = parseWebConfig(null);
+    expect(c.enabled).toBe(false);
+    expect(c.aiEnabled).toBe(false);
+    const x = parseWebConfig({ enabled: true, aiEnabled: true, dailyBudgetBrl: 9999, model: "gpt-4o", allowedOrigins: ["javascript:alert(1)", "https://vitredecor.com"] });
+    expect(x.dailyBudgetBrl).toBe(200);
+    expect(x.model).toBe("gpt-5-mini");
+    expect(x.allowedOrigins).toEqual(["https://vitredecor.com"]);
+  });
+
+  test("teto padrão R$ 5/dia convertido com câmbio conservador (margem de segurança)", () => {
+    expect(DEFAULT_WEB_CONFIG.dailyBudgetBrl).toBe(5);
+    const usd = dailyBudgetUsd(DEFAULT_WEB_CONFIG);
+    expect(usd).toBeLessThan(5 / 5.5);
+    expect(usd).toBeGreaterThan(0.5);
+  });
+
+  test("token de sessão: 256 bits, formato estrito, só o hash é persistido", () => {
+    const t = newSessionToken();
+    expect(isWellFormedToken(t)).toBe(true);
+    expect(isWellFormedToken("vws_curto")).toBe(false);
+    expect(isWellFormedToken("web_vitre_abc")).toBe(false);
+    expect(hashToken(t)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("prompt Vitre: identifica IA, proíbe inventar preço/frete e não é o prompt da VR", () => {
+    const p = buildVitreSystemPrompt({ storeBaseUrl: STORE, catalogStale: false });
+    expect(p).toMatch(/assistente virtual com intelig[eê]ncia artificial/i);
+    expect(p).toMatch(/Nunca invente produto, preço, desconto/);
+    expect(p).not.toMatch(/VR Marcas/);
+    expect(p).not.toMatch(/WhatsApp de verdade/);
+    expect(VITRE_DISCLOSURE_MESSAGE).toMatch(/assistente virtual/);
+    expect(buildVitreSystemPrompt({ storeBaseUrl: STORE, catalogStale: true })).toMatch(/desatualizados/);
+  });
+
+  test("reabertura: resolvido + humano sem trava volta para a ValerIA; com trava, não", () => {
+    expect(decidirReaberturaAtendimento({ status: "resolvido", modoAtendimento: "humano" }, true).patch.modoAtendimento).toBe("valeria");
+    expect(decidirReaberturaAtendimento({ status: "resolvido", modoAtendimento: "humano", travaHumanaPermanente: true }, true).patch.modoAtendimento).toBeUndefined();
+    expect(decidirReaberturaAtendimento({ status: "aberto" }, true).reabrir).toBe(false);
+  });
+
+  test("mensagem pública nunca expõe meta interna nem mensagens de sistema não públicas", () => {
+    const pub = toPublicMessage({ id: "1", actorType: "valeria", text: "oi", cards: [], meta: { costUsd: 0.01, tools: ["x"] }, createdAt: 1 });
+    expect(JSON.stringify(pub)).not.toMatch(/costUsd|tools|meta/);
+    expect(toPublicMessage({ id: "2", actorType: "system", text: "Handoff interno XYZ", createdAt: 1 })).toBeNull();
+    expect(toPublicMessage({ id: "3", actorType: "system", text: "Gabriel Borges assumiu o atendimento.", createdAt: 1 })!.text).toBe("Uma pessoa da equipe Vitre Decor entrou na conversa.");
+    expect(toPublicMessage({ id: "4", actorType: "human", actorName: "Gabriel Borges", text: "Olá", createdAt: 1 })!.authorName).toBe("Gabriel");
+  });
+
+  test("dia contábil do orçamento em horário de Brasília", () => {
+    expect(budgetDayKey(Date.UTC(2026, 11, 9, 2, 0))).toBe("2026-12-08");
+    expect(budgetDayKey(Date.UTC(2026, 11, 9, 4, 0))).toBe("2026-12-09");
+  });
+});

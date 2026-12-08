@@ -1,0 +1,287 @@
+/**
+ * web_channel/vitre_web_tools.ts — ferramentas do perfil Vitre e-commerce.
+ *
+ * Permissões mínimas: 5 ferramentas SOMENTE LEITURA sobre o catálogo
+ * público da loja + 1 ferramenta de efeito (`solicitar_atendimento_humano`)
+ * que só marca o atendimento para uma pessoa. Nenhuma ferramenta escreve
+ * preço, orçamento, OS, financeiro ou CRM. Toda entrada do modelo é
+ * validada aqui (chaves conhecidas, tipos, tamanhos); ids de produto são
+ * conferidos contra o catálogo verificado — id inexistente nunca vira
+ * cartão. Dados de contato só são aceitos se o visitante os escreveu
+ * literalmente na conversa (o modelo não "inventa" um e-mail).
+ */
+import type { LlmToolSchema } from "../valeria_core/llm_tool_calling_client";
+import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversation_engine";
+import { CatalogProduct, CatalogView, complementaryProducts, findProduct, searchProducts } from "./shopify_catalog";
+import type { ProductCard } from "./web_atendimento_store";
+
+export interface VitreToolContext {
+  atendimentoId: string;
+  catalog: CatalogView;
+  storeBaseUrl: string;
+  /** Textos que o VISITANTE escreveu nesta conversa (mensagem atual + histórico). */
+  visitorTexts: string[];
+  /** Saídas acumuladas no turno — lidas pelo adaptador depois do loop. */
+  cards: ProductCard[];
+  verifiedPricesCents: Set<number>;
+  verifiedUrls: Set<string>;
+  handoff: null | { motivo: string; resumo: string | null; nome: string | null; email: string | null; telefoneE164: string | null };
+  /** Efeito real do handoff — injetado (Firestore em produção, fake em teste). */
+  performHandoff: (h: NonNullable<VitreToolContext["handoff"]>) => Promise<void>;
+}
+
+const HANDOFF_MOTIVOS = ["pedido_personalizado", "pedido_do_cliente", "pos_venda", "duvida_sem_dado", "insatisfacao", "outro"] as const;
+
+export const VITRE_TOOL_EFFECTS: Record<string, ToolEffectClass> = {
+  buscar_produtos: "READ_ONLY",
+  detalhar_produto: "READ_ONLY",
+  comparar_produtos: "READ_ONLY",
+  sugerir_complementares: "READ_ONLY",
+  mostrar_produtos: "READ_ONLY",
+  solicitar_atendimento_humano: "EXTERNAL_EFFECT",
+};
+
+export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
+  {
+    name: "buscar_produtos",
+    description: "Busca produtos reais da loja Vitre Decor por nome, tipo, uso, ambiente ou característica. Devolve até 8 produtos com id, nome, preço vigente e disponibilidade.",
+    jsonSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        consulta: { type: "string", description: "O que o visitante procura, em poucas palavras (ex.: 'organizador de maquiagem', 'porta vinho')." },
+        precoMaximoReais: { type: ["number", "null"], description: "Preço máximo em reais, só se o visitante informou." },
+        limite: { type: ["integer", "null"], description: "Quantos produtos (1-8). Padrão 5." },
+      },
+      required: ["consulta", "precoMaximoReais", "limite"],
+    },
+  },
+  {
+    name: "detalhar_produto",
+    description: "Detalhes de UM produto: descrição da loja, medidas e materiais cadastrados, variantes com preço e disponibilidade.",
+    jsonSchema: { type: "object", additionalProperties: false, properties: { produtoId: { type: "string" } }, required: ["produtoId"] },
+  },
+  {
+    name: "comparar_produtos",
+    description: "Compara de 2 a 3 produtos lado a lado (preço, medidas, materiais, disponibilidade).",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: { produtoIds: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 3 } },
+      required: ["produtoIds"],
+    },
+  },
+  {
+    name: "sugerir_complementares",
+    description: "Sugere até 3 produtos que combinam com um produto (mesmo ambiente/uso).",
+    jsonSchema: { type: "object", additionalProperties: false, properties: { produtoId: { type: "string" } }, required: ["produtoId"] },
+  },
+  {
+    name: "mostrar_produtos",
+    description: "Exibe ao visitante cartões (foto, nome, preço e botão para a página) dos produtos citados na sua resposta. Use sempre que recomendar produtos específicos.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: { produtoIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 4 } },
+      required: ["produtoIds"],
+    },
+  },
+  {
+    name: "solicitar_atendimento_humano",
+    description: "Encaminha a conversa para uma pessoa da equipe Vitre Decor (pedido personalizado, pedido explícito do visitante, pós-venda, dúvida sem dado na loja, insatisfação). Inclua nome/e-mail/WhatsApp SÓ se o visitante os escreveu.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        motivo: { type: "string", enum: [...HANDOFF_MOTIVOS] },
+        resumo: { type: "string", description: "Resumo objetivo do que o visitante precisa (até 500 caracteres)." },
+        nome: { type: ["string", "null"] },
+        email: { type: ["string", "null"] },
+        whatsapp: { type: ["string", "null"] },
+      },
+      required: ["motivo", "resumo", "nome", "email", "whatsapp"],
+    },
+  },
+];
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+class ToolInputError extends Error {}
+
+function obj(raw: unknown, allowed: string[]): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ToolInputError("argumentos devem ser um objeto");
+  const o = raw as Record<string, unknown>;
+  const extra = Object.keys(o).filter((k) => !allowed.includes(k));
+  if (extra.length) throw new ToolInputError(`campos não permitidos: ${extra.join(",")}`);
+  return o;
+}
+function str(v: unknown, field: string, max: number): string {
+  if (typeof v !== "string" || !v.trim()) throw new ToolInputError(`${field} obrigatório`);
+  return v.trim().slice(0, max);
+}
+function optStr(v: unknown, max: number): string | null {
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+}
+function idList(v: unknown, min: number, max: number): string[] {
+  if (!Array.isArray(v)) throw new ToolInputError("lista de ids obrigatória");
+  const ids = Array.from(new Set(v.map((x) => String(x).trim()).filter((x) => /^[A-Za-z0-9-]{1,80}$/.test(x))));
+  if (ids.length < min || ids.length > max) throw new ToolInputError(`informe de ${min} a ${max} ids válidos`);
+  return ids;
+}
+
+export function formatBrl(cents: number): string {
+  return "R$ " + (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function register(ctx: VitreToolContext, p: CatalogProduct): void {
+  for (const v of p.variants) {
+    ctx.verifiedPricesCents.add(v.priceCents);
+    if (v.compareAtCents) ctx.verifiedPricesCents.add(v.compareAtCents);
+  }
+  ctx.verifiedUrls.add(p.url);
+}
+
+function summary(p: CatalogProduct, ctx: VitreToolContext) {
+  register(ctx, p);
+  const promo = p.variants.find((v) => v.compareAtCents);
+  return {
+    produtoId: p.productId,
+    nome: p.title,
+    preco: p.priceMinCents === p.priceMaxCents ? formatBrl(p.priceMinCents) : `${formatBrl(p.priceMinCents)} a ${formatBrl(p.priceMaxCents)}`,
+    precoDe: promo ? formatBrl(promo.compareAtCents as number) : null,
+    disponivel: p.available,
+    categoria: p.category,
+    medidas: p.dimensions,
+    temVariantes: p.variants.length > 1,
+  };
+}
+
+function details(p: CatalogProduct, ctx: VitreToolContext) {
+  register(ctx, p);
+  return {
+    produtoId: p.productId,
+    nome: p.title,
+    descricaoDaLoja: p.description.slice(0, 1200),
+    medidas: p.dimensions,
+    materiais: p.materials,
+    disponivel: p.available,
+    variantes: p.variants.map((v) => ({
+      variante: v.title === "Default Title" ? "única" : v.title,
+      preco: formatBrl(v.priceCents),
+      precoDe: v.compareAtCents ? formatBrl(v.compareAtCents) : null,
+      disponivel: v.available,
+    })),
+    avisos: p.dataWarnings,
+  };
+}
+
+export function toCard(p: CatalogProduct): ProductCard {
+  const v = p.variants.find((x) => x.available && x.priceCents === p.priceMinCents) ?? p.variants[0];
+  return {
+    productId: p.productId,
+    variantId: p.variants.length === 1 ? v.variantId : null,
+    title: p.title,
+    url: p.url,
+    image: p.images[0] ?? null,
+    priceCents: p.priceMinCents,
+    compareAtCents: v.compareAtCents,
+    priceMaxCents: p.priceMaxCents,
+    available: p.available,
+  };
+}
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
+
+function normalizePhoneBr(raw: string): string | null {
+  const digits = raw.replace(/\D/g, "");
+  const d = digits.startsWith("55") && digits.length >= 12 ? digits.slice(2) : digits;
+  if (d.length !== 10 && d.length !== 11) return null;
+  return `+55${d}`;
+}
+
+function writtenByVisitor(value: string, ctx: VitreToolContext): boolean {
+  const v = value.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!v) return false;
+  const digits = v.replace(/\D/g, "");
+  return ctx.visitorTexts.some((t) => {
+    const tl = t.toLowerCase();
+    if (tl.includes(v)) return true;
+    return digits.length >= 10 && tl.replace(/\D/g, "").includes(digits.slice(-10));
+  });
+}
+
+// ── executor ─────────────────────────────────────────────────────────────────
+
+export async function executeVitreTool(name: string, rawArgs: unknown, ctx: VitreToolContext): Promise<CoreToolResult> {
+  const fail = (code: string, msg: string): CoreToolResult => ({ ok: false, data: null, errorCode: code, errorMessage: msg });
+  try {
+    if (!(name in VITRE_TOOL_EFFECTS)) return fail("UNKNOWN_TOOL", "ferramenta inexistente");
+    if (rawArgs && typeof rawArgs === "object" && "__invalid_json__" in (rawArgs as object)) return fail("VALIDATION_ERROR", "argumentos inválidos");
+
+    if (name === "solicitar_atendimento_humano") {
+      const o = obj(rawArgs, ["motivo", "resumo", "nome", "email", "whatsapp"]);
+      const motivo = str(o.motivo, "motivo", 40);
+      if (!(HANDOFF_MOTIVOS as readonly string[]).includes(motivo)) return fail("VALIDATION_ERROR", "motivo inválido");
+      const resumo = optStr(o.resumo, 500);
+      const nomeRaw = optStr(o.nome, 80);
+      const emailRaw = optStr(o.email, 120);
+      const zapRaw = optStr(o.whatsapp, 30);
+      const nome = nomeRaw && writtenByVisitor(nomeRaw, ctx) ? nomeRaw : null;
+      const email = emailRaw && EMAIL_RE.test(emailRaw) && writtenByVisitor(emailRaw, ctx) ? emailRaw.toLowerCase() : null;
+      const tel = zapRaw && writtenByVisitor(zapRaw, ctx) ? normalizePhoneBr(zapRaw) : null;
+      const h = { motivo, resumo, nome, email, telefoneE164: tel };
+      if (!ctx.handoff) await ctx.performHandoff(h);
+      ctx.handoff = h;
+      return { ok: true, data: { encaminhado: true, contatoRegistrado: !!(email || tel), nomeRegistrado: !!nome }, errorCode: null, errorMessage: null };
+    }
+
+    const snap = ctx.catalog.snapshot;
+    if (!snap) return fail("CATALOG_UNAVAILABLE", "catálogo indisponível no momento — ofereça encaminhar para a equipe");
+    const products = snap.products;
+    const staleNote = ctx.catalog.stale ? { precisaConfirmacao: true, aviso: "dados do catálogo podem estar desatualizados; confirme na página do produto" } : {};
+
+    if (name === "buscar_produtos") {
+      const o = obj(rawArgs, ["consulta", "precoMaximoReais", "limite"]);
+      const consulta = str(o.consulta, "consulta", 120);
+      const max = typeof o.precoMaximoReais === "number" && o.precoMaximoReais > 0 ? Math.round(o.precoMaximoReais * 100) : null;
+      const limite = typeof o.limite === "number" ? o.limite : 5;
+      const found = searchProducts(products, consulta, { precoMaxCents: max, limite, somenteDisponiveis: true });
+      return { ok: true, data: { total: found.length, produtos: found.map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+    }
+    if (name === "detalhar_produto") {
+      const o = obj(rawArgs, ["produtoId"]);
+      const p = findProduct(products, str(o.produtoId, "produtoId", 80));
+      if (!p) return fail("NOT_FOUND", "produto não encontrado no catálogo da loja");
+      return { ok: true, data: { ...details(p, ctx), ...staleNote }, errorCode: null, errorMessage: null };
+    }
+    if (name === "comparar_produtos") {
+      const o = obj(rawArgs, ["produtoIds"]);
+      const ids = idList(o.produtoIds, 2, 3);
+      const ps = ids.map((id) => findProduct(products, id));
+      if (ps.some((p) => !p)) return fail("NOT_FOUND", "algum produto não existe no catálogo");
+      return { ok: true, data: { comparacao: (ps as CatalogProduct[]).map((p) => details(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+    }
+    if (name === "sugerir_complementares") {
+      const o = obj(rawArgs, ["produtoId"]);
+      const base = findProduct(products, str(o.produtoId, "produtoId", 80));
+      if (!base) return fail("NOT_FOUND", "produto não encontrado");
+      return { ok: true, data: { complementares: complementaryProducts(products, base).map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+    }
+    if (name === "mostrar_produtos") {
+      const o = obj(rawArgs, ["produtoIds"]);
+      const ids = idList(o.produtoIds, 1, 4);
+      const shown: string[] = [];
+      for (const id of ids) {
+        const p = findProduct(products, id);
+        if (!p) continue;
+        register(ctx, p);
+        if (!ctx.cards.some((c) => c.productId === p.productId) && ctx.cards.length < 4) ctx.cards.push(toCard(p));
+        shown.push(p.productId);
+      }
+      if (!shown.length) return fail("NOT_FOUND", "nenhum dos ids existe no catálogo");
+      return { ok: true, data: { exibidos: shown }, errorCode: null, errorMessage: null };
+    }
+    return fail("UNKNOWN_TOOL", "ferramenta inexistente");
+  } catch (e) {
+    if (e instanceof ToolInputError) return { ok: false, data: null, errorCode: "VALIDATION_ERROR", errorMessage: e.message };
+    console.error(`[vitre_web_tools] ${name} falhou:`, (e as Error).message);
+    return { ok: false, data: null, errorCode: "TOOL_ERROR", errorMessage: "falha ao consultar" };
+  }
+}
