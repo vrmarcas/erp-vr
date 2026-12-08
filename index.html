@@ -38055,7 +38055,12 @@ function authLogin(){
       secSetLockout({count:0,until:0});
       _currentSession = {
         user: nome, email: email, funcao: role, uid: ctx.fbUser.uid,
-        loginTime: Date.now(), lastActivity: Date.now()
+        loginTime: Date.now(), lastActivity: Date.now(),
+        // Meta App Review (2026-12-07) — conta isolada: quando presente no
+        // próprio perfil (erp_vr_usuarios/{uid}), restringe a tela de
+        // Atendimentos a UM único documento (ver atdListenerInit()). Campo
+        // ausente/null para qualquer conta real — nenhum comportamento muda.
+        restritoAoAtendimentoId: uRec.restritoAoAtendimentoId || null
       };
       secSetSession(_currentSession);
       secAuditLog('login','Login — '+nome+' ('+( FUNCAO_LABEL[role]||role)+') via Firebase Auth');
@@ -38494,7 +38499,8 @@ function authUnlock(){
       }
       _currentSession = {
         user: (doc.data().nome||lockState.nome), email: lockState.email, funcao: role,
-        uid: lockState.uid, loginTime: Date.now(), lastActivity: Date.now()
+        uid: lockState.uid, loginTime: Date.now(), lastActivity: Date.now(),
+        restritoAoAtendimentoId: doc.data().restritoAoAtendimentoId || null
       };
       secSetSession(_currentSession);
       secClearLockState();
@@ -38761,30 +38767,50 @@ var _ATD_RETRY_COUNT = 0;
 var _ATD_RETRY_BUSY = false;
 var ATD_HANDOFF_NOTIFIED = {}; // Sprint P1.0 — evita repetir toast pro mesmo atendimento
 
+function _atdListenerOnData(docsData){
+  var anterior = ATD_CACHE;
+  ATD_CACHE = docsData;
+  _ATD_LOADED = true;
+  _ATD_LOAD_ERROR = false;
+  _ATD_FORBIDDEN = false;
+  _ATD_RETRY_COUNT = 0;
+  atdRenderLista();
+  atdSyncBadge();
+  atdNotificarNovosHandoffs(anterior, ATD_CACHE);
+  if(ATD_SELECTED_ID){
+    var atual = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
+    if(atual){ atdRenderThreadHeader(atual); atdRenderPainel(atual); } else { atdFecharThread(); }
+  }
+}
+function _atdListenerOnError(e){
+  console.error('[Atendimentos] listener falhou:', e);
+  if(e && e.code==='permission-denied'){ _ATD_FORBIDDEN = true; } else { _ATD_LOAD_ERROR = true; }
+  // Listener morreu no servidor — solta a referência para que uma
+  // tentativa (manual, ver atdTentarNovamente) possa recriar um novo.
+  ATD_UNSUB = null;
+  atdRenderLista();
+}
 function atdListenerInit(){
   if(ATD_UNSUB || typeof _db==='undefined' || !_db) return;
+  // Meta App Review (2026-12-07) — conta isolada: _currentSession.restritoAoAtendimentoId
+  // vem SÓ do próprio perfil (erp_vr_usuarios/{uid}, lido em authLogin()/
+  // authDesbloquear()) — ausente/null para qualquer conta real, nenhum
+  // vendedor é afetado. Quando presente, troca a consulta de "lista inteira
+  // (até 200)" por "um único documento por ID" — a mesma restrição que as
+  // Firestore Rules já aplicam no servidor para essa conta (isMetaAppReviewer()
+  // em firestore.rules); esta ramificação só evita que o SDK do client tente
+  // uma consulta que o servidor negaria por inteiro (listas não são
+  // avaliáveis contra uma regra restrita a um ID — só leituras por doc).
+  var restritoId = _currentSession && _currentSession.restritoAoAtendimentoId;
+  if(restritoId){
+    ATD_UNSUB = _db.collection('atendimentos').doc(restritoId).onSnapshot(function(doc){
+      _atdListenerOnData(doc.exists ? [doc.data()] : []);
+    }, _atdListenerOnError);
+    return;
+  }
   ATD_UNSUB = _db.collection('atendimentos').orderBy('updatedAt','desc').limit(200).onSnapshot(function(snap){
-    var anterior = ATD_CACHE;
-    ATD_CACHE = snap.docs.map(function(d){ return d.data(); });
-    _ATD_LOADED = true;
-    _ATD_LOAD_ERROR = false;
-    _ATD_FORBIDDEN = false;
-    _ATD_RETRY_COUNT = 0;
-    atdRenderLista();
-    atdSyncBadge();
-    atdNotificarNovosHandoffs(anterior, ATD_CACHE);
-    if(ATD_SELECTED_ID){
-      var atual = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
-      if(atual){ atdRenderThreadHeader(atual); atdRenderPainel(atual); } else { atdFecharThread(); }
-    }
-  }, function(e){
-    console.error('[Atendimentos] listener falhou:', e);
-    if(e && e.code==='permission-denied'){ _ATD_FORBIDDEN = true; } else { _ATD_LOAD_ERROR = true; }
-    // Listener morreu no servidor — solta a referência para que uma
-    // tentativa (manual, ver atdTentarNovamente) possa recriar um novo.
-    ATD_UNSUB = null;
-    atdRenderLista();
-  });
+    _atdListenerOnData(snap.docs.map(function(d){ return d.data(); }));
+  }, _atdListenerOnError);
 }
 // Botão manual "Tentar novamente" — nunca chamado para permission-denied
 // (ver atdRenderLista), só para falha transitória. Backoff crescente entre

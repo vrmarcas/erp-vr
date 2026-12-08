@@ -32,10 +32,23 @@ service cloud.firestore {
     }
 
     // comercial: pode ler/escrever orçamentos, CRM, clientes — não toca em config
+    // Meta App Review (2026-12-06): a conta de revisão da Meta usa role
+    // "comercial" (exigido pelas Cloud Functions de vendedor — ver
+    // isMetaAppReviewer() abaixo), mas é explicitamente excluída aqui para
+    // nunca herdar o acesso amplo de um comercial real — sua única via de
+    // leitura é a restrição dedicada no match de /atendimentos abaixo.
     function isComercial() {
       return isAuthenticated() && (
         userRole() == 'comercial' || userRole() == 'master' || userRole() == 'admin'
-      );
+      ) && !isMetaAppReviewer();
+    }
+
+    // Meta App Review (2026-12-06) — conta exclusiva de revisão externa da Meta,
+    // restrita por UID a UM único atendimento sintético de demonstração. Nunca
+    // vê nenhum atendimento real. Remover esta função e a restrição abaixo
+    // quando a revisão da Meta for concluída e a conta não for mais necessária.
+    function isMetaAppReviewer() {
+      return isAuthenticated() && request.auth.uid == 'nHVUeCIpuqQ3ulkRTwThs4Tm4O83';
     }
 
     // produção: acesso operacional (Kanban/OS, estoque)
@@ -56,8 +69,10 @@ service cloud.firestore {
     }
 
     // qualquer perfil autorizado (inclui financeiro agora)
+    // Meta App Review (2026-12-06): mesma exclusão explícita de isComercial()
+    // acima — a conta de revisão nunca deve herdar acesso de "qualquer staff".
     function isAnyStaff() {
-      return isAuthenticated() && userRole() in ['master', 'admin', 'comercial', 'producao', 'financeiro'];
+      return isAuthenticated() && userRole() in ['master', 'admin', 'comercial', 'producao', 'financeiro'] && !isMetaAppReviewer();
     }
 
     // ── marketing_connections ───────────────────────────────────────────────
@@ -594,11 +609,15 @@ service cloud.firestore {
     // (atendimentos.ts, Admin SDK) — nunca escrita direta do client, mesma
     // fronteira usada por vitre_orcamentos/erp_vr_compras.
     match /atendimentos/{atendimentoId} {
-      allow read:  if isComercial();
+      allow read:  if isMetaAppReviewer()
+                     ? atendimentoId == 'demo_meta_app_review'
+                     : isComercial();
       allow write: if false; // somente Cloud Functions (atendimentos.ts)
 
       match /mensagens/{mensagemId} {
-        allow read:  if isComercial();
+        allow read:  if isMetaAppReviewer()
+                       ? atendimentoId == 'demo_meta_app_review'
+                       : isComercial();
         allow write: if false; // somente Cloud Functions (atendimentos.ts)
       }
     }
