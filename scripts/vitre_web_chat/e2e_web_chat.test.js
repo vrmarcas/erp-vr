@@ -391,6 +391,25 @@ async function atdIdDe(token) {
     }
   });
 
+  await test('29. conta restrita a 1 atendimento (padrão da revisão Meta) não opera atendimento do site pelos callables', async () => {
+    await db.collection('erp_vr_usuarios').doc('e2e_restrito').set({ nome: 'Revisor Simulado', funcao: 'comercial', ativo: 1, restritoAoAtendimentoId: 'demo_meta_app_review' });
+    const ctxR = { auth: { uid: 'e2e_restrito', token: { role: 'comercial' } } };
+    for (const fn of ['atdAssumirAtendimento', 'atdResolverAtendimento', 'atdDevolverParaValeria']) {
+      let erro = null; try { await atd[fn].run({ atendimentoId: atdA }, ctxR); } catch (e) { erro = e; }
+      assert(erro && /demonstração autorizado/.test(erro.message), fn + ' não bloqueou conta restrita');
+    }
+    let erro = null; try { await atd.atdEnviarMensagemHumano.run({ atendimentoId: atdA, texto: 'x', requestId: 'r_' + cid() }, ctxR); } catch (e) { erro = e; }
+    assert(erro && /demonstração autorizado/.test(erro.message), 'enviar não bloqueou conta restrita');
+  });
+
+  await test('30. teto TOTAL por período (rodada de homologação) não reinicia e bloqueia sem chamar IA', async () => {
+    const cfg = { channelId: 'e2e_periodo', maxCostUsdPerDay: 0.04, perCallReserveUsd: 0.02, periodKey: 'homolog-e2e' };
+    const a = await budget.reserveChannelBudget(cfg, 'p1', Date.UTC(2026, 11, 8, 12));
+    const b = await budget.reserveChannelBudget(cfg, 'p2', Date.UTC(2026, 11, 9, 12)); // outro dia, mesmo período
+    const c = await budget.reserveChannelBudget(cfg, 'p3', Date.UTC(2026, 11, 10, 12));
+    eq([a.allowed, b.allowed, c.allowed], [true, true, false]);
+  });
+
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);
   console.log(`\n${passed} passaram, ${failed} falharam.`);
   require('fs').writeFileSync(path.join(__dirname, 'e2e_last_result.json'), JSON.stringify({ when: new Date().toISOString(), passed, failed, openaiFakeCalls: oai.stats.calls, shopifyFakeCalls: shop.stats.calls, erpExternalCalls: axiosCalls.length, evidencias }, null, 2));

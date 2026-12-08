@@ -22,7 +22,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { createSession, hashIp, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
 import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff } from "./web_atendimento_store";
-import { handleVisitorMessage, MSG_HANDOFF_DONE, type WebTurnDeps } from "./web_turn";
+import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
 import { VITRE_DISCLOSURE_MESSAGE } from "./vitre_brand_profile";
@@ -30,11 +30,18 @@ import { VITRE_DISCLOSURE_MESSAGE } from "./vitre_brand_profile";
 type Req = functions.https.Request;
 type Res = functions.Response;
 
+/**
+ * Nome do secret (Secret Manager) com a chave OpenAI deste canal. Em produção:
+ * "OPENAI_API_KEY". O pacote de homologação isolado define outro nome por
+ * ambiente (ver scripts/vitre_web_chat/prepare_homolog_package.js).
+ */
+let openAiSecretName = "OPENAI_API_KEY";
+
 export function defaultDeps(ipHash: string): WebTurnDeps {
   return {
     ipHash,
     makeLlmClient: () => {
-      const key = process.env.OPENAI_API_KEY;
+      const key = process.env[openAiSecretName];
       if (!key) return null;
       // Base alternativa SÓ no Emulator (servidor OpenAI-compatível local do E2E — nenhuma chamada paga).
       const base = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_OPENAI_BASE_URL ? process.env.VALERIA_WEB_OPENAI_BASE_URL : undefined;
@@ -160,7 +167,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       if (hasContact) {
         await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ consentimentoContato: { aceito: true, em: Date.now(), texto: "Autorizo a Vitre Decor a me contatar sobre este atendimento." } }, { merge: true });
       }
-      await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_HANDOFF_DONE, actorName: "Sistema", idempotencyKey: `handoff_${Date.now()}`, publicSystem: true });
+      await appendMessage(session.atendimentoId, { actorType: "system", text: msgHandoff(cfg), actorName: "Sistema", idempotencyKey: `handoff_${Date.now()}`, publicSystem: true });
       res.status(200).json({ ok: true, state: await publicState(session.atendimentoId) });
       return;
     }
@@ -212,9 +219,14 @@ function publicReason(reason: string): string {
   return "OK";
 }
 
-export const valeriaWebChat = functions
-  .runWith({ secrets: ["OPENAI_API_KEY"], timeoutSeconds: 60, memory: "512MB", maxInstances: 10 })
-  .https.onRequest((req, res) => handleWebChatRequest(req, res));
+export function buildValeriaWebChat(secretName: string) {
+  openAiSecretName = secretName;
+  return functions
+    .runWith({ secrets: [secretName], timeoutSeconds: 60, memory: "512MB", maxInstances: 10 })
+    .https.onRequest((req, res) => handleWebChatRequest(req, res));
+}
+
+export const valeriaWebChat = buildValeriaWebChat("OPENAI_API_KEY");
 
 /** Atualização periódica do cache do catálogo Shopify (leitura pública, sem credencial). */
 export const valeriaWebCatalogSync = functions

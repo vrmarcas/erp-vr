@@ -22,7 +22,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import axios from "axios";
-import { getCallerVerificado, requireRole, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
+import { getCallerVerificado, requireRole, requireAtendimentoAuthorized, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
 import { ChatVoltProvider, VALERIA_AGENT_ID, VALERIA_ORGANIZATION_ID } from "./chatvolt_provider";
 import { AIProvider } from "./ai_provider";
 import { checkAuth } from "./valeria";
@@ -709,6 +709,8 @@ export const atdEnviarMensagemHumano = functions
   const texto = String(data?.texto || "").trim();
   const requestId = String(data?.requestId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  // 2026-12-08 — conta restrita (ex.: revisão Meta) nunca opera outro atendimento por este callable (Admin SDK ignora Rules).
+  requireAtendimentoAuthorized(caller, atendimentoId);
   if (!texto) throw new functions.https.HttpsError("invalid-argument", "texto obrigatório.");
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório.");
 
@@ -909,6 +911,7 @@ export const atdAssumirAtendimento = functions
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
   const atd = snap.data()!;
 
@@ -952,6 +955,7 @@ export const atdDevolverParaValeria = functions
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
   const atd = snap.data()!;
 
@@ -986,6 +990,7 @@ export const atdResolverAtendimento = functions.https.onCall(async (data, contex
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
 
   const now = Date.now();

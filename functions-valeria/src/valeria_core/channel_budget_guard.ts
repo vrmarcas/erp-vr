@@ -25,6 +25,16 @@ export interface ChannelBudgetConfig {
   channelId: string;
   maxCostUsdPerDay: number;
   perCallReserveUsd: number;
+  /**
+   * Opcional: período FIXO no lugar do dia (ex.: "homolog-2026-12-08"). Com
+   * ele o teto vale para o período inteiro, nunca reinicia à meia-noite — usado
+   * para o orçamento total de uma rodada de homologação.
+   */
+  periodKey?: string | null;
+}
+
+function periodOf(config: ChannelBudgetConfig, now: number): string {
+  return config.periodKey ? String(config.periodKey).replace(/[^A-Za-z0-9_\-.]/g, "_").slice(0, 60) : budgetDayKey(now);
 }
 
 export type ChannelBudgetReserveResult =
@@ -48,7 +58,7 @@ function reservationId(channelId: string, key: string): string {
 
 export async function reserveChannelBudget(config: ChannelBudgetConfig, reservationKey: string, now = Date.now()): Promise<ChannelBudgetReserveResult> {
   const db = admin.firestore();
-  const dayKey = budgetDayKey(now);
+  const dayKey = periodOf(config, now);
   const aggRef = db.collection(CHANNEL_BUDGET_COL).doc(aggregateId(config.channelId, dayKey));
   const resRef = db.collection(CHANNEL_BUDGET_RESERVATIONS_COL).doc(reservationId(config.channelId, reservationKey));
 
@@ -111,7 +121,7 @@ export async function reconcileChannelBudget(
 }
 
 export async function getChannelBudgetStatus(config: ChannelBudgetConfig, now = Date.now()) {
-  const dayKey = budgetDayKey(now);
+  const dayKey = periodOf(config, now);
   const snap = await admin.firestore().collection(CHANNEL_BUDGET_COL).doc(aggregateId(config.channelId, dayKey)).get();
   const d = (snap.data() ?? {}) as { costUsdReserved?: number; costUsdActual?: number; calls?: number; blockedCalls?: number };
   return {

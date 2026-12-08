@@ -20,7 +20,7 @@ import { runConversationTurn, type CoreLimits } from "../valeria_core/conversati
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
 import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
 import { guardCommercialOutput } from "../valeria_core/commercial_output_guard";
-import { dailyBudgetUsd, type WebChannelConfig } from "./web_config";
+import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, getAtendimentoState, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
@@ -49,6 +49,12 @@ export const MSG_FALLBACK =
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
 export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
 
+/** Fora do horário: nunca promete resposta imediata. */
+export function msgHandoff(cfg: WebChannelConfig, now = Date.now()): string {
+  if (isTeamAvailable(cfg.teamHours, now)) return MSG_HANDOFF_DONE;
+  return `Registrei seu pedido para a equipe da Vitre Decor. Nosso atendimento humano funciona ${cfg.teamHours.label}, então a resposta pode não ser imediata. Se quiser retorno por e-mail ou WhatsApp, toque em "Falar com a equipe" e deixe seu contato.`;
+}
+
 export interface WebTurnDeps {
   makeLlmClient: (cfg: WebChannelConfig) => LlmToolCallingClient | null;
   catalogSource: (cfg: WebChannelConfig) => CatalogSource;
@@ -61,7 +67,7 @@ export type WebTurnOutcome =
   | { kind: "DONE"; aiReplied: boolean; reason: string };
 
 function budgetCfg(cfg: WebChannelConfig): ChannelBudgetConfig {
-  return { channelId: WEB_CHANNEL_ID, maxCostUsdPerDay: dailyBudgetUsd(cfg), perCallReserveUsd: cfg.perTurnReserveUsd };
+  return { channelId: WEB_CHANNEL_ID, maxCostUsdPerDay: dailyBudgetUsd(cfg), perCallReserveUsd: cfg.perTurnReserveUsd, periodKey: cfg.budgetPeriodKey };
 }
 
 export async function handleVisitorMessage(params: {
@@ -162,7 +168,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       client,
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
-      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale }),
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours.label }),
       history,
       currentUserMessage: { role: "user", text: p.text },
       tools: VITRE_TOOL_SCHEMAS,
@@ -214,7 +220,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       replyText = cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
     }
   } else {
-    replyText = ctx.handoff ? MSG_HANDOFF_DONE : MSG_FALLBACK;
+    replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;
     cards = ctx.handoff ? [] : cards;
   }
 

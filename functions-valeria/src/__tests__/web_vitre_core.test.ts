@@ -11,7 +11,8 @@ import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../val
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { normalizeShopifyProduct, searchProducts, findProduct, complementaryProducts, htmlToText, tokenize, type CatalogProduct } from "../web_channel/shopify_catalog";
 import { executeVitreTool, VITRE_TOOL_SCHEMAS, VITRE_TOOL_EFFECTS, formatBrl, type VitreToolContext } from "../web_channel/vitre_web_tools";
-import { parseWebConfig, dailyBudgetUsd, DEFAULT_WEB_CONFIG } from "../web_channel/web_config";
+import { parseWebConfig, dailyBudgetUsd, DEFAULT_WEB_CONFIG, isTeamAvailable, DEFAULT_TEAM_HOURS } from "../web_channel/web_config";
+import { msgHandoff, MSG_HANDOFF_DONE } from "../web_channel/web_turn";
 import { buildVitreSystemPrompt, VITRE_DISCLOSURE_MESSAGE } from "../web_channel/vitre_brand_profile";
 import { decidirReaberturaAtendimento, toPublicMessage } from "../web_channel/web_atendimento_store";
 import { isWellFormedToken, newSessionToken, hashToken } from "../web_channel/web_session";
@@ -319,5 +320,26 @@ describe("configuração, sessão, prompt e privacidade", () => {
   test("dia contábil do orçamento em horário de Brasília", () => {
     expect(budgetDayKey(Date.UTC(2026, 11, 9, 2, 0))).toBe("2026-12-08");
     expect(budgetDayKey(Date.UTC(2026, 11, 9, 4, 0))).toBe("2026-12-09");
+  });
+});
+
+describe("horário da equipe humana", () => {
+  // 2026-12-08 é terça-feira. Horário de Brasília = UTC-3.
+  test("dentro e fora do horário comercial", () => {
+    expect(isTeamAvailable(DEFAULT_TEAM_HOURS, Date.UTC(2026, 11, 8, 13, 0))).toBe(true);   // 10h BRT terça
+    expect(isTeamAvailable(DEFAULT_TEAM_HOURS, Date.UTC(2026, 11, 8, 22, 0))).toBe(false);  // 19h BRT
+    expect(isTeamAvailable(DEFAULT_TEAM_HOURS, Date.UTC(2026, 11, 13, 13, 0))).toBe(false); // domingo
+  });
+  test("fora do horário, o encaminhamento nunca promete resposta imediata", () => {
+    const cfg = parseWebConfig({ enabled: true });
+    expect(msgHandoff(cfg, Date.UTC(2026, 11, 8, 13, 0))).toBe(MSG_HANDOFF_DONE);
+    const fora = msgHandoff(cfg, Date.UTC(2026, 11, 8, 23, 0));
+    expect(fora).toMatch(/não ser imediata/);
+    expect(fora).toMatch(/segunda a sexta/);
+  });
+  test("config inválida de horário cai no padrão; período de orçamento validado", () => {
+    expect(parseWebConfig({ teamHours: { start: "25:00", days: [9] } }).teamHours).toEqual({ ...DEFAULT_TEAM_HOURS });
+    expect(parseWebConfig({ budgetPeriodKey: "homolog-2026-12-08" }).budgetPeriodKey).toBe("homolog-2026-12-08");
+    expect(parseWebConfig({ budgetPeriodKey: "../x" }).budgetPeriodKey).toBeNull();
   });
 });

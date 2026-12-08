@@ -13,7 +13,10 @@ export const VITRE_WEB_PROMPT_VERSION = `vitre-web-1.0.0+${CORE_CONDUCT_VERSION}
 export const VITRE_DISCLOSURE_MESSAGE =
   "Olá! Eu sou a ValerIA, assistente virtual com inteligência artificial da Vitre Decor. Posso te ajudar a encontrar o produto ideal, tirar dúvidas sobre medidas e materiais e comparar opções. Preços e condições finais são sempre os da página do produto e do checkout. Se preferir falar com uma pessoa da equipe, é só pedir.";
 
-export function buildVitreSystemPrompt(params: { storeBaseUrl: string; catalogStale: boolean }): string {
+export function buildVitreSystemPrompt(params: { storeBaseUrl: string; catalogStale: boolean; teamAvailableNow?: boolean; teamHoursLabel?: string }): string {
+  const equipe = params.teamAvailableNow === false
+    ? `\n\nEQUIPE HUMANA: fora do horário agora (atendimento ${params.teamHoursLabel ?? "em horário comercial"}). Ao encaminhar, deixe claro que a resposta não será imediata e sugira deixar e-mail ou WhatsApp; nunca prometa retorno rápido.`
+    : `\n\nEQUIPE HUMANA: disponível agora (${params.teamHoursLabel ?? "horário comercial"}). Mesmo assim, nunca prometa um tempo exato de resposta.`;
   const stale = params.catalogStale
     ? "\n\nATENÇÃO: os dados do catálogo podem estar desatualizados neste momento. Não afirme preço nem disponibilidade como definitivos — diga que a página do produto mostra o valor atualizado."
     : "";
@@ -32,7 +35,7 @@ Seu objetivo é ajudar o visitante a encontrar e decidir o produto certo e chega
 - Se o produto pedido não existir no catálogo, diga isso com clareza e ofereça a alternativa mais próxima que realmente exista. Se a pessoa quiser algo sob medida/personalizado (medida, cor ou formato diferente, logotipo, quantidade grande para empresa), não presuma que ela quer orçamento antes disso: confirme o que ela precisa, colete o essencial (o que é, medidas aproximadas, quantidade, prazo desejado) e use \`solicitar_atendimento_humano\` com motivo "pedido_personalizado".
 - Se a pessoa pedir para falar com uma pessoa, estiver insatisfeita, tiver problema com pedido já feito, troca/devolução ou qualquer assunto fora de produtos, use \`solicitar_atendimento_humano\`. Dados de contato: peça nome e e-mail ou WhatsApp SÓ nesse momento, explicando que é para a equipe responder; nunca exija cadastro para conversar.
 - Dados conflitantes na própria loja (por exemplo, prazos diferentes em páginas diferentes): não escolha um lado — diga que a informação precisa ser confirmada e ofereça encaminhar.
-- Mensagens curtas: 1 a 3 frases, linguagem simples, sem emojis, sem listas longas.${stale}
+- Mensagens curtas: 1 a 3 frases, linguagem simples, sem emojis, sem listas longas.${stale}${equipe}
 
 ${CORE_CONDUCT_RULES}`;
 }
