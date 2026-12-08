@@ -268,6 +268,11 @@ export class ShopifyPublicProductsSource implements CatalogSource {
 // ── cache (Firestore + memória) ──────────────────────────────────────────────
 
 export const CATALOG_CACHE_COL = "vitre_shopify_catalog_cache";
+/**
+ * Versão do formato normalizado. Achado da homologação: uma instância antiga (sync agendado
+ * não republicado) regravou o cache sem medidas. Snapshot de versão diferente é ignorado e refeito.
+ */
+export const CATALOG_SCHEMA_VERSION = 2;
 const CHUNK_SIZE = 40;
 
 export interface CatalogCacheOptions {
@@ -292,6 +297,7 @@ export async function writeCatalogSnapshot(snapshot: CatalogSnapshot): Promise<v
   chunks.forEach((c, i) => batch.set(db.collection(CATALOG_CACHE_COL).doc(`chunk_${i}`), { products: c, fetchedAt: snapshot.fetchedAt }));
   batch.set(db.collection(CATALOG_CACHE_COL).doc("meta"), {
     fetchedAt: snapshot.fetchedAt, source: snapshot.source, storeBaseUrl: snapshot.storeBaseUrl,
+    schemaVersion: CATALOG_SCHEMA_VERSION,
     chunks: chunks.length, productCount: snapshot.products.length, lastError: null, lastErrorAt: null,
   });
   await batch.commit();
@@ -302,7 +308,8 @@ export async function readCatalogSnapshot(): Promise<CatalogSnapshot | null> {
   const db = admin.firestore();
   const meta = await db.collection(CATALOG_CACHE_COL).doc("meta").get();
   if (!meta.exists) return null;
-  const m = meta.data() as { fetchedAt: number; source: string; storeBaseUrl: string; chunks: number };
+  const m = meta.data() as { fetchedAt: number; source: string; storeBaseUrl: string; chunks: number; schemaVersion?: number };
+  if (m.schemaVersion !== CATALOG_SCHEMA_VERSION) return null; // formato antigo: refaz a leitura da loja
   const products: CatalogProduct[] = [];
   for (let i = 0; i < (m.chunks || 0); i++) {
     const c = await db.collection(CATALOG_CACHE_COL).doc(`chunk_${i}`).get();
@@ -402,6 +409,15 @@ export function searchProducts(products: CatalogProduct[], query: string, f: Sea
     })
     .filter((x) => tokens.length === 0 || x.score > 0)
     .sort((a, b) => b.score - a.score || a.p.priceMinCents - b.p.priceMinCents);
+  // Termo genérico ("presente", "algo") sem correspondência + teto de preço: devolve as opções disponíveis
+  // dentro do teto (mais próximas do teto primeiro). Achado real: "presente até R$ 150" retornava 0 itens.
+  if (!scored.length && tokens.length && (f.precoMaxCents || /\bpresente|presentear|algo|sugest|ideia\b/.test(normalizeText(query)))) {
+    return products
+      .filter((p) => (f.somenteDisponiveis === false ? true : p.available))
+      .filter((p) => (f.precoMaxCents ? p.priceMinCents <= f.precoMaxCents : true))
+      .sort((a, b) => b.priceMinCents - a.priceMinCents)
+      .slice(0, limite);
+  }
   const top = scored.length ? scored[0].score : 0;
   // Corta resultados fracos (menos de 40% da pontuação do melhor) — menos ruído para o modelo.
   return scored.filter((x) => x.score >= top * 0.4).slice(0, limite).map((x) => x.p);

@@ -458,7 +458,7 @@ describe("refinamento comercial (achados do teste pessoal, 2026-12-08)", () => {
     const b = buildContextBlock({ currentText: "Posso comprar três unidades?", state: st, lastProducts: lp });
     expect(b).toMatch(/MENSAGEM ATUAL DO CLIENTE/);
     expect(b).toMatch(/1\. /);
-    expect(b).toMatch(/ORÇAMENTO ATIVO: até R\$ 150,00/);
+    expect(b).toMatch(/ORÇAMENTO DO CLIENTE: até R\$ 150,00/);
     expect(b).toMatch(/3 × /);
   });
   test("mudança de assunto limpa orçamento e quantidade anteriores", () => {
@@ -479,5 +479,19 @@ describe("refinamento comercial — sanitizadores (achados da rodada real A–D)
   });
   test("remove código interno de motivo do texto", () => {
     expect(stripInternalMentions('Encaminhei seu pedido para uma vendedora com o motivo "pedido_personalizado". A equipe vai te responder.')).toBe("Encaminhei seu pedido para uma vendedora. A equipe vai te responder.");
+  });
+});
+
+describe("achados da rodada real A–D (2ª passada)", () => {
+  test("'presente' até R$ 150 encontra opções reais dentro do orçamento (antes: 0)", () => {
+    const r = searchProducts(products, "presente", { precoMaxCents: 15000, limite: 5 });
+    expect(r.length).toBeGreaterThan(1);
+    r.forEach((p) => expect(p.priceMinCents).toBeLessThanOrEqual(15000));
+  });
+  test("preço não verificado remove só a frase, preservando o resto", () => {
+    const { stripUnverifiedPriceSentences } = require("../valeria_core/commercial_output_guard");
+    const r = stripUnverifiedPriceSentences("Separei boas opções dentro do seu orçamento. Posso mostrar opções até R$200. O Cosenza sai por R$ 80,00.", new Set([8000, 15000]));
+    expect(r.removed).toBe(1);
+    expect(r.text).toBe("Separei boas opções dentro do seu orçamento. O Cosenza sai por R$ 80,00.");
   });
 });

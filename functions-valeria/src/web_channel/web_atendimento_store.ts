@@ -236,9 +236,10 @@ export async function loadHistoryForLlm(atendimentoId: string, limit: number, ex
     if (m.actorType === "customer") out.push({ role: "user", text });
     else if (m.actorType === "valeria") {
       const cards = Array.isArray(m.cards) ? (m.cards as ProductCard[]) : [];
-      // Sem ids no histórico: a lista numerada e verificada dos ÚLTIMOS cartões vem no bloco de contexto.
-      const cardsNote = cards.length ? `\n[produtos mostrados em cartões: ${cards.map((c) => c.title).join("; ")}]` : "";
-      out.push({ role: "assistant", text: text + cardsNote });
+      // Sem anotação no histórico (achado real: o modelo copiava a anotação na resposta). A lista
+      // verificada dos ÚLTIMOS cartões vem numerada no bloco de contexto do sistema.
+      void cards;
+      out.push({ role: "assistant", text });
     } else if (m.actorType === "human") out.push({ role: "assistant", text: `[atendente humano] ${text}` });
   }
   return out;

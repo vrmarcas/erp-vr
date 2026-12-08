@@ -92,7 +92,7 @@ export function buildContextBlock(params: {
     linhas.push("  Se a mensagem atual for um assunto novo, NÃO retome esses produtos.");
   }
   if (state.orcamentoMaxCents) {
-    linhas.push(`ORÇAMENTO ATIVO: até ${formatBrl(state.orcamentoMaxCents)} por unidade (o backend já filtra buscas e cartões por esse valor; não ofereça nada acima sem o cliente pedir).`);
+    linhas.push(`ORÇAMENTO DO CLIENTE: até ${formatBrl(state.orcamentoMaxCents)} por unidade. As buscas e os cartões já vêm dentro desse valor; não ofereça nada acima sem o cliente pedir e não mencione este mecanismo — fale só "dentro do seu orçamento".`);
   }
   if (state.quantidade && state.quantidade > 1) {
     linhas.push(`QUANTIDADE MENCIONADA: ${state.quantidade} unidades. Total = preço unitário × ${state.quantidade}:`);

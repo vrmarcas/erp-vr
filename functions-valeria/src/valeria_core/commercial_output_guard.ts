@@ -94,3 +94,17 @@ export function stripUnverifiedMeasures(text: string, verified: Set<string>): { 
   });
   return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };
 }
+
+/** Remove só as frases com valor em R$ não verificado (mantém o resto da resposta útil). */
+export function stripUnverifiedPriceSentences(text: string, prices: Set<number>): { text: string; removed: number } {
+  const parts = text.split(/(?<=[.!?])\s+|\n/);
+  let removed = 0;
+  const kept = parts.filter((sentence) => {
+    for (const m of sentence.matchAll(PRICE_RE)) {
+      const c = parseBrlToCents(m[1]);
+      if (c === null || !prices.has(c)) { removed++; return false; }
+    }
+    return true;
+  });
+  return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };
+}

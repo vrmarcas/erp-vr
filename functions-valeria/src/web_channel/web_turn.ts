@@ -19,7 +19,7 @@ import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
 import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
-import { extractMentionedAmountsCents, guardCommercialOutput, numbersIn, stripUnverifiedMeasures } from "../valeria_core/commercial_output_guard";
+import { extractMentionedAmountsCents, guardCommercialOutput, numbersIn, stripUnverifiedMeasures, stripUnverifiedPriceSentences } from "../valeria_core/commercial_output_guard";
 import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConversationState } from "./conversation_context";
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
@@ -293,6 +293,12 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     } else {
       guardResult = verdict.reason;
       replyText = verdict.reason === "UNVERIFIED_DISCOUNT" ? MSG_DISCOUNT_SAFE : cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK;
+      if (verdict.reason === "UNVERIFIED_PRICE") {
+        // Remove só a(s) frase(s) com valor não verificado; se sobrar uma resposta útil e segura, usa-a.
+        const partial = stripUnverifiedPriceSentences(finalText, ctx.verifiedPricesCents);
+        const again = partial.text.length >= 40 ? guardCommercialOutput(partial.text, { pricesCents: ctx.verifiedPricesCents, urls: ctx.verifiedUrls, allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`] }) : null;
+        if (again && again.ok) { replyText = trimAtSentence(again.text); guardResult = `PRICE_SENTENCE_STRIPPED_${partial.removed}`; }
+      }
     }
   } else {
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;

@@ -427,7 +427,7 @@ async function atdIdDe(token) {
     eq(d.resumoComercial.orcamentoMaxCents, 20000);
     // o contexto enviado ao modelo destaca a mensagem atual e o orçamento
     const req = oai.stats.requests[oai.stats.requests.length - 2];
-    assert(/MENSAGEM ATUAL DO CLIENTE/.test(req.system) && /ORÇAMENTO ATIVO: até R\$ 200,00/.test(req.system), 'contexto sem destaque/orçamento');
+    assert(/MENSAGEM ATUAL DO CLIENTE/.test(req.system) && /ORÇAMENTO DO CLIENTE: até R\$ 200,00/.test(req.system), 'contexto sem destaque/orçamento');
   });
 
   await test('32. medida inventada pelo modelo nunca chega ao visitante (caso real "34cm x 11cm x 11cm")', async () => {
