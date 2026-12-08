@@ -634,6 +634,12 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 .atd-composer textarea:focus{outline:none;border-color:var(--brand-mid)}
 .atd-composer button{background:var(--brand-mid);color:#fff;border:none;border-radius:9px;padding:9px 16px;font-weight:700;font-size:12px;cursor:pointer;flex-shrink:0}
 .atd-composer button:disabled{opacity:.5;cursor:not-allowed}
+.atd-abas{display:flex;gap:6px;padding:10px 12px 4px;border-bottom:1px solid var(--border)}
+.atd-aba{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:10px 10px 0 0;border:1.5px solid var(--border);border-bottom:none;background:var(--surface);color:var(--muted);font-size:12.5px;font-weight:800;cursor:pointer}
+.atd-aba.on.atd-aba-wa{background:#E8F8EE;color:#128C4B;border-color:#25D366}
+.atd-aba.on.atd-aba-site{background:#E3F0F1;color:#134F57;border-color:#1E7A86}
+.atd-aba.on.atd-aba-outros{background:var(--bg);color:var(--text)}
+.atd-aba-n{min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;background:#DC2626;color:#fff;display:none}
 #atdBtnAnexar{background:var(--surface);color:var(--text);border:1px solid var(--border);padding:8px 11px;font-size:15px}
 .atd-badge-modo{font-size:9.5px;font-weight:800;padding:3px 8px;border-radius:20px}
 .atd-badge-valeria{background:#EDE9FE;color:#5B21B6}
@@ -5391,6 +5397,13 @@ function _authFirebaseError(code){
       <div class="atd-wrap" id="atdWrap">
         <!-- Coluna 1: lista -->
         <div class="atd-col atd-col-list">
+          <!-- 2026-12-08 — abas fixas por canal (organização operacional; NÃO é autorização: a
+               lista já vem limitada pelas Rules/restrições da conta). Fonte: campo channel real. -->
+          <div class="atd-abas" id="atdAbas" role="tablist">
+            <button type="button" role="tab" class="atd-aba atd-aba-wa" data-aba="whatsapp" onclick="atdSetAba('whatsapp')">💬 WhatsApp <span class="atd-aba-n" id="atdAbaN_whatsapp"></span></button>
+            <button type="button" role="tab" class="atd-aba atd-aba-site" data-aba="site" onclick="atdSetAba('site')">🛒 E-commerce <span class="atd-aba-n" id="atdAbaN_site"></span></button>
+            <button type="button" role="tab" class="atd-aba atd-aba-outros" data-aba="outros" onclick="atdSetAba('outros')" style="display:none">🗂 Outros <span class="atd-aba-n" id="atdAbaN_outros"></span></button>
+          </div>
           <div class="atd-list-hdr">
             <input class="kb-search" id="atdSearch" placeholder="🔍 Buscar atendimento..." oninput="atdRenderLista()" style="width:100%">
           </div>
@@ -5401,17 +5414,12 @@ function _authFirebaseError(code){
             <button class="kb-fb" data-f="humano" onclick="atdFiltro('humano',this)">👤 Humano</button>
             <button class="kb-fb" data-f="nao_lidos" onclick="atdFiltro('nao_lidos',this)">🔵 Não lidos</button>
             <button class="kb-fb" data-f="resolvidos" onclick="atdFiltro('resolvidos',this)">✓ Resolvidos</button>
-            <!-- Canal web Vitre (2026-12-08) — filtro por canal/marca, aplicado só no cliente (mesmo padrão dos filtros acima). -->
-            <select id="atdFiltroCanal" onchange="atdRenderLista()" title="Filtrar por canal" style="font-size:11px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">
-              <option value="">Todos os canais</option>
-              <option value="site">🛒 E-commerce (site)</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="erp_web">Web (ERP)</option>
-            </select>
+            <!-- Filtro de marca dentro da aba (VR Marcas / Vitre Decor / sem marca definida). -->
             <select id="atdFiltroMarca" onchange="atdRenderLista()" title="Filtrar por marca" style="font-size:11px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">
               <option value="">Todas as marcas</option>
               <option value="vitre">Vitre Decor</option>
               <option value="vr">VR Marcas</option>
+              <option value="indefinido">Marca não definida</option>
             </select>
           </div>
           <div class="atd-list-scroll" id="atdListaBody"><div class="atd-empty">Carregando…</div></div>
@@ -38866,16 +38874,48 @@ function atdFiltro(key, el){
   atdRenderLista();
 }
 
+// 2026-12-08 — abas por canal. Classificação SÓ pelo campo channel (nunca por nome/conteúdo).
+// "outros" guarda qualquer canal fora dos dois (erp_web de teste, instagram, ausente) — nada some.
+function atdCanalAba(a){
+  var ch = a && a.channel;
+  if(ch==='whatsapp' || ch==='whatsapp_meta') return 'whatsapp';
+  if(ch==='site') return 'site';
+  return 'outros';
+}
+var ATD_ABA = (function(){ try{ var v = localStorage.getItem('erp_atd_aba'); return (v==='site'||v==='outros'||v==='whatsapp') ? v : 'whatsapp'; }catch(e){ return 'whatsapp'; } })();
+function atdSetAba(aba){
+  ATD_ABA = (aba==='site'||aba==='outros') ? aba : 'whatsapp';
+  try{ localStorage.setItem('erp_atd_aba', ATD_ABA); }catch(e){}
+  atdRenderLista();
+}
+/** Contadores por aba = atendimentos com mensagens não lidas, só do que a conta já enxerga (ATD_CACHE). */
+function atdRenderAbas(){
+  var cont = {whatsapp:0, site:0, outros:0}, total = {whatsapp:0, site:0, outros:0};
+  ATD_CACHE.forEach(function(a){ var k = atdCanalAba(a); total[k]++; if(a.naoLidas>0) cont[k]++; });
+  if(ATD_ABA==='outros' && !total.outros) ATD_ABA = 'whatsapp';
+  ['whatsapp','site','outros'].forEach(function(k){
+    var n = document.getElementById('atdAbaN_'+k);
+    if(n){ n.textContent = cont[k] ? String(cont[k]) : ''; n.style.display = cont[k] ? 'inline-block' : 'none'; }
+  });
+  document.querySelectorAll('#atdAbas .atd-aba').forEach(function(b){
+    var k = b.getAttribute('data-aba');
+    b.classList.toggle('on', k===ATD_ABA);
+    b.setAttribute('aria-selected', k===ATD_ABA ? 'true' : 'false');
+    if(k==='outros') b.style.display = total.outros ? '' : 'none';
+  });
+}
+
 function atdRenderLista(){
   var wrap = document.getElementById('atdListaBody'); if(!wrap) return;
+  // Funções/estado das abas podem não existir quando esta função é extraída isoladamente (testes).
+  if(typeof atdRenderAbas==='function') atdRenderAbas();
+  var abaAtual = (typeof ATD_ABA!=='undefined') ? ATD_ABA : null;
   var q = (document.getElementById('atdSearch')||{}).value || '';
   q = q.toLowerCase().trim();
-  var fCanal = (document.getElementById('atdFiltroCanal')||{}).value || '';
   var fMarca = (document.getElementById('atdFiltroMarca')||{}).value || '';
   var lista = ATD_CACHE.filter(function(a){
-    if(fCanal==='whatsapp' && !(a.channel==='whatsapp' || a.channel==='whatsapp_meta')) return false;
-    if(fCanal && fCanal!=='whatsapp' && a.channel!==fCanal) return false;
-    if(fMarca && a.marca!==fMarca) return false;
+    if(abaAtual && typeof atdCanalAba==='function' && atdCanalAba(a)!==abaAtual) return false;
+    if(fMarca && (a.marca||'indefinido')!==fMarca) return false;
     if(ATD_FILTRO==='valeria' && !(a.modoAtendimento==='valeria' && a.status!=='resolvido')) return false;
     if(ATD_FILTRO==='aguardando_humano' && a.status!=='aguardando_humano') return false;
     if(ATD_FILTRO==='humano' && a.modoAtendimento!=='humano') return false;
@@ -38917,7 +38957,7 @@ function atdRenderLista(){
     return '<div class="atd-card'+(a.id===ATD_SELECTED_ID?' on':'')+(precisaHumano?' atd-card-handoff':'')+'" onclick="atdSelecionar(\''+a.id+'\')">'
       + '<div class="atd-card-av">'+atdIniciais(a.nome)+'</div>'
       + '<div class="atd-card-body">'
-      + '<div class="atd-card-top"><span class="atd-card-nome">'+cfgEsc(a.nome||'Sem nome')+'</span><span class="atd-card-hora">'+atdFmtHora(a.ultimaInteracaoEm)+'</span></div>'
+      + '<div class="atd-card-top"><span class="atd-card-nome">'+cfgEsc(a.nome||'Sem nome')+((a.channel==='site' && a.visitanteNumero && !/^Visitante #/.test(a.nome||'')) ? ' <span style="color:var(--muted);font-weight:600">· #'+cfgEsc(String(a.visitanteNumero))+'</span>' : '')+'</span><span class="atd-card-hora">'+atdFmtHora(a.ultimaInteracaoEm)+'</span></div>'
       + '<div class="atd-card-prev">'+cfgEsc(a.ultimaMensagem||'Sem mensagens ainda')+'</div>'
       + '<div class="atd-card-tags"><span class="badge '+modo.cls+'">'+modo.txt+'</span>'+testeTag+handoffTag+prioTag+'</div>'
       + '</div>'
@@ -39076,7 +39116,7 @@ function atdAbrirEnvioOrcamentoValeria(){
 
 function atdRenderThreadHeader(atd){
   document.getElementById('atdThreadNome').textContent = atd.nome || 'Sem nome';
-  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : (atd.channel==='site' ? 'E-commerce (site) · Vitre Decor' : atd.channel);
+  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : (atd.channel==='site' ? 'E-commerce (site) · Vitre Decor'+(atd.visitanteNumero ? ' · Visitante #'+atd.visitanteNumero : '') : atd.channel);
   document.getElementById('atdThreadSub').textContent = origemLbl + (atd.telefoneE164 ? ' · '+atd.telefoneE164 : '') + (atd.channel==='site' && atd.email ? ' · '+atd.email : '');
   var modo = atdModoLabel(atd);
   document.getElementById('atdThreadModoBadge').innerHTML = '<span class="badge '+modo.cls+'">'+modo.txt+'</span>';
