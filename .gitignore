@@ -80,3 +80,11 @@ scripts/_snapshot_*.json
 # de rollback). Dump integral de dados reais de clientes (nome/tel/email) e
 # financeiros — mesma política acima, nunca versionar.
 scripts/_migracao_orcamentos_snapshots/
+
+# ── Emulator: secrets/env locais gerados pelo E2E do chat web Vitre (nunca versionar) ──
+.secret.local
+**/.secret.local
+
+# Pacote/hosting GERADOS para homologação isolada do canal web (scripts/vitre_web_chat/prepare_homolog_package.js)
+functions_vitre_web_homolog/
+.vitre_web_homolog_public/

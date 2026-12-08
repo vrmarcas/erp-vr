@@ -1,0 +1,319 @@
+/**
+ * web_channel/web_atendimento_store.ts — persistência do canal web na
+ * MESMA caixa de entrada do ERP (`atendimentos/{id}` + `/mensagens`).
+ *
+ * Fonte de verdade única por conversa: o doc de atendimento. O widget só
+ * enxerga a conversa através do backend (poll autenticado pela sessão) —
+ * nenhuma coleção do Firestore é exposta ao navegador público.
+ *
+ * Identificação no ERP: `channel:"site"` (valor já previsto no enum de
+ * functions/src/atendimentos.ts), `marca:"vitre"`, `canalLabel:"E-commerce"`.
+ */
+import * as admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
+import type { LlmMessage } from "../valeria_core/llm_tool_calling_client";
+
+export const ATENDIMENTOS_COL = "atendimentos";
+export const MENSAGENS_SUBCOL = "mensagens";
+
+export type WebActor = "customer" | "valeria" | "human" | "system";
+
+export interface ProductCard {
+  productId: string;
+  variantId: string | null;
+  title: string;
+  url: string;
+  image: string | null;
+  priceCents: number;
+  compareAtCents: number | null;
+  priceMaxCents: number;
+  available: boolean;
+}
+
+export interface PublicMessage {
+  id: string;
+  from: "visitor" | "valeria" | "human" | "system";
+  text: string;
+  cards: ProductCard[];
+  authorName: string | null;
+  createdAt: number;
+}
+
+function db() {
+  return admin.firestore();
+}
+
+/**
+ * Twin de `decidirReaberturaAtendimento` (functions/src/atendimentos.ts e
+ * functions-valeria/src/webhook.ts) — mesma regra, mesmo nome de campo
+ * (`travaHumanaPermanente`), sem cross-import entre codebases (mesma
+ * disciplina já adotada no projeto). Nova mensagem do visitante num
+ * atendimento RESOLVIDO reabre; se estava com humano sem trava permanente,
+ * volta para a ValerIA.
+ */
+export function decidirReaberturaAtendimento(
+  atd: { status?: string | null; modoAtendimento?: string | null; travaHumanaPermanente?: boolean | null },
+  isInboundCustomerMessage: boolean
+): { reabrir: boolean; patch: Record<string, unknown> } {
+  if (!isInboundCustomerMessage || atd.status !== "resolvido") return { reabrir: false, patch: {} };
+  const patch: Record<string, unknown> = { status: "aberto", requiresHuman: false, humanReason: null };
+  if (atd.modoAtendimento === "humano" && atd.travaHumanaPermanente !== true) {
+    patch.modoAtendimento = "valeria";
+    patch.responsavelUid = null;
+    patch.responsavelNome = null;
+  }
+  return { reabrir: true, patch };
+}
+
+export interface WebAtendimentoState {
+  exists: boolean;
+  modoAtendimento: "valeria" | "humano";
+  status: string;
+  requiresHuman: boolean;
+}
+
+export async function getAtendimentoState(atendimentoId: string): Promise<WebAtendimentoState> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  if (!snap.exists) return { exists: false, modoAtendimento: "valeria", status: "aberto", requiresHuman: false };
+  const d = snap.data() as Record<string, unknown>;
+  return {
+    exists: true,
+    modoAtendimento: d.modoAtendimento === "humano" ? "humano" : "valeria",
+    status: String(d.status || "aberto"),
+    requiresHuman: d.requiresHuman === true,
+  };
+}
+
+/**
+ * Registra a mensagem do visitante (criando o atendimento na 1ª mensagem)
+ * e aplica a reabertura legítima — tudo numa transação. Idempotente por
+ * `clientMessageId` (retry do widget nunca duplica mensagem).
+ */
+export async function recordVisitorMessage(params: {
+  atendimentoId: string;
+  sessionHash: string;
+  clientMessageId: string;
+  text: string;
+  isTeste: boolean;
+  pagePath: string | null;
+  now?: number;
+}): Promise<{ duplicate: boolean; state: WebAtendimentoState; messageId: string }> {
+  const now = params.now ?? Date.now();
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(params.atendimentoId);
+  const msgId = `v_${params.clientMessageId}`;
+  const msgRef = atdRef.collection(MENSAGENS_SUBCOL).doc(msgId);
+  const counterRef = db().collection("valeria_web_counters").doc("visitantes");
+  return db().runTransaction(async (tx) => {
+    // Todas as leituras antes das escritas (regra de transação do Firestore).
+    const [atdSnap, msgSnap, counterSnap] = await Promise.all([tx.get(atdRef), tx.get(msgRef), tx.get(counterRef)]);
+    const preview = params.text.slice(0, 200);
+    let state: WebAtendimentoState;
+    if (!atdSnap.exists) {
+      // Identificação amigável e estável ("Visitante #1001"): número sequencial alocado na MESMA
+      // transação que cria o atendimento — único, nunca derivado do token de sessão.
+      const numero = ((counterSnap.data() as { next?: number } | undefined)?.next ?? 1001);
+      tx.set(counterRef, { next: numero + 1, updatedAt: params.now ?? Date.now() }, { merge: true });
+      tx.set(atdRef, {
+        visitanteNumero: numero,
+        id: params.atendimentoId,
+        channel: "site",
+        canalLabel: "E-commerce",
+        marca: "vitre",
+        marcaLabel: "Vitre Decor",
+        externalConversationId: null,
+        providerConversationId: null,
+        contactId: null, leadId: null, clienteId: null,
+        telefoneE164: null, email: null,
+        nome: `Visitante #${numero}`,
+        empresa: null,
+        modoAtendimento: "valeria",
+        responsavelUid: null, responsavelNome: null,
+        status: "aberto",
+        classificacao: "nao_classificado",
+        resumo: null, briefingRef: null, oportunidadeId: null, orcamentoId: null,
+        naoLidas: 1,
+        ultimaMensagem: preview,
+        ultimaInteracaoEm: now,
+        createdAt: now, updatedAt: now,
+        isTeste: params.isTeste,
+        requiresHuman: false, humanReason: null,
+        priority: "NORMAL",
+        webSessionHash: params.sessionHash,
+        origemPagina: params.pagePath,
+      });
+      state = { exists: true, modoAtendimento: "valeria", status: "aberto", requiresHuman: false };
+    } else {
+      const d = atdSnap.data() as Record<string, unknown>;
+      if (d.webSessionHash !== params.sessionHash || d.channel !== "site") {
+        // Nunca deveria acontecer (atendimentoId vem da sessão) — defesa em profundidade.
+        throw new Error("SESSION_ATENDIMENTO_MISMATCH");
+      }
+      const reab = msgSnap.exists ? { reabrir: false, patch: {} } : decidirReaberturaAtendimento(d as never, true);
+      const merged = { ...d, ...reab.patch } as Record<string, unknown>;
+      state = {
+        exists: true,
+        modoAtendimento: merged.modoAtendimento === "humano" ? "humano" : "valeria",
+        status: String(merged.status || "aberto"),
+        requiresHuman: merged.requiresHuman === true,
+      };
+      if (!msgSnap.exists) {
+        tx.set(atdRef, {
+          ...reab.patch,
+          ultimaMensagem: preview,
+          ultimaInteracaoEm: now,
+          updatedAt: now,
+          naoLidas: FieldValue.increment(1),
+          ...(reab.reabrir ? { reabertoEm: now } : {}),
+        }, { merge: true });
+      }
+    }
+    if (msgSnap.exists) return { duplicate: true, state, messageId: msgId };
+    tx.set(msgRef, {
+      id: msgId,
+      atendimentoId: params.atendimentoId,
+      providerMessageId: null,
+      idempotencyKey: params.clientMessageId,
+      actorType: "customer",
+      actorId: null,
+      actorName: "Visitante",
+      text: params.text,
+      attachments: [],
+      deliveryStatus: "received",
+      provider: "web",
+      visibleToVisitor: true,
+      createdAt: now,
+    });
+    return { duplicate: false, state, messageId: msgId };
+  });
+}
+
+export async function appendMessage(atendimentoId: string, msg: {
+  actorType: WebActor;
+  text: string;
+  cards?: ProductCard[];
+  actorName: string;
+  idempotencyKey: string;
+  meta?: Record<string, unknown>;
+  visibleToVisitor?: boolean;
+  /** Mensagem de sistema que o visitante deve ver (avisos de indisponibilidade/encaminhamento). */
+  publicSystem?: boolean;
+  now?: number;
+}): Promise<string> {
+  const now = msg.now ?? Date.now();
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const ref = atdRef.collection(MENSAGENS_SUBCOL).doc();
+  await ref.set({
+    id: ref.id,
+    atendimentoId,
+    providerMessageId: null,
+    idempotencyKey: msg.idempotencyKey,
+    actorType: msg.actorType,
+    actorId: msg.actorType === "valeria" ? "valeria_web" : null,
+    actorName: msg.actorName,
+    text: msg.text,
+    cards: msg.cards ?? [],
+    attachments: [],
+    deliveryStatus: "sent",
+    provider: "web",
+    visibleToVisitor: msg.visibleToVisitor !== false,
+    publicSystem: msg.publicSystem === true,
+    ...(msg.meta ? { meta: msg.meta } : {}),
+    createdAt: now,
+  });
+  await atdRef.set({ ultimaMensagem: msg.text.slice(0, 200), ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
+  return ref.id;
+}
+
+/** Histórico para o modelo: só mensagens visíveis da conversa, mais recentes, em ordem. */
+export async function loadHistoryForLlm(atendimentoId: string, limit: number, excludeMessageId: string): Promise<LlmMessage[]> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL)
+    .orderBy("createdAt", "desc").limit(limit + 1).get();
+  const docs = snap.docs.map((d) => d.data() as Record<string, unknown>).filter((m) => m.id !== excludeMessageId).slice(0, limit).reverse();
+  const out: LlmMessage[] = [];
+  for (const m of docs) {
+    const text = String(m.text || "");
+    if (!text) continue;
+    if (m.actorType === "customer") out.push({ role: "user", text });
+    else if (m.actorType === "valeria") {
+      const cards = Array.isArray(m.cards) ? (m.cards as ProductCard[]) : [];
+      // Sem anotação no histórico (achado real: o modelo copiava a anotação na resposta). A lista
+      // verificada dos ÚLTIMOS cartões vem numerada no bloco de contexto do sistema.
+      void cards;
+      out.push({ role: "assistant", text });
+    } else if (m.actorType === "human") out.push({ role: "assistant", text: `[atendente humano] ${text}` });
+  }
+  return out;
+}
+
+export function toPublicMessage(m: Record<string, unknown>): PublicMessage | null {
+  if (m.visibleToVisitor === false) return null;
+  const actor = m.actorType;
+  const from = actor === "customer" ? "visitor" : actor === "valeria" ? "valeria" : actor === "human" ? "human" : actor === "system" ? "system" : null;
+  if (!from) return null;
+  // Mensagens de sistema do ERP ("Fulano assumiu o atendimento.") viram um aviso neutro — nunca expõem nome interno de staff além do primeiro nome.
+  let text = String(m.text || "");
+  let authorName: string | null = null;
+  if (from === "human") authorName = String(m.actorName || "Equipe Vitre").split(" ")[0];
+  if (from === "system") {
+    if (/assumiu o atendimento/i.test(text)) text = "Uma pessoa da equipe Vitre Decor entrou na conversa.";
+    else if (/devolveu o atendimento/i.test(text)) text = "A ValerIA voltou a acompanhar a conversa.";
+    else if (m.publicSystem !== true) return null;
+  }
+  return {
+    id: String(m.id),
+    from,
+    text,
+    cards: Array.isArray(m.cards) ? (m.cards as ProductCard[]) : [],
+    authorName,
+    createdAt: Number(m.createdAt) || 0,
+  };
+}
+
+export async function listPublicMessages(atendimentoId: string, afterTs: number, limit = 50): Promise<PublicMessage[]> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).collection(MENSAGENS_SUBCOL)
+    .where("createdAt", ">", afterTs).orderBy("createdAt", "asc").limit(limit).get();
+  return snap.docs.map((d) => toPublicMessage(d.data() as Record<string, unknown>)).filter((x): x is PublicMessage => !!x);
+}
+
+/** Pedido de atendimento humano (visitante ou ferramenta). Idempotente. */
+export async function requestHumanHandoff(atendimentoId: string, params: { motivo: string; resumo: string | null; nome?: string | null; email?: string | null; telefoneE164?: string | null; now?: number }): Promise<void> {
+  const now = params.now ?? Date.now();
+  const patch: Record<string, unknown> = {
+    requiresHuman: true,
+    humanReason: params.motivo.slice(0, 80),
+    status: "aguardando_humano",
+    priority: "HIGH",
+    handoffRequestedAt: now,
+    updatedAt: now,
+  };
+  if (params.resumo) patch.resumo = params.resumo.slice(0, 600);
+  if (params.nome) patch.nome = params.nome.slice(0, 80);
+  if (params.email) patch.email = params.email.slice(0, 120);
+  if (params.telefoneE164) patch.telefoneE164 = params.telefoneE164;
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
+}
+
+// ── estado comercial da conversa (backend) e resumo para o ERP ───────────────
+
+export async function getWebContext(atendimentoId: string): Promise<{ state: Record<string, unknown> | null; resumoComercial: Record<string, unknown> | null }> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  const d = (snap.data() ?? {}) as Record<string, unknown>;
+  return { state: (d.webContext as Record<string, unknown>) ?? null, resumoComercial: (d.resumoComercial as Record<string, unknown>) ?? null };
+}
+
+export async function saveWebContext(atendimentoId: string, state: Record<string, unknown>, resumoPatch: Record<string, unknown>): Promise<void> {
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ webContext: state, resumoComercial: resumoPatch }, { merge: true });
+}
+
+/** Contato informado voluntariamente no chat — com registro do consentimento (texto e hora). Nunca cria cliente no CRM. */
+export async function saveVisitorContact(atendimentoId: string, c: { nome: string | null; email: string | null; telefoneE164: string | null }, origem: "chat" | "formulario", now = Date.now()): Promise<void> {
+  const patch: Record<string, unknown> = {
+    contatoInformadoEm: now,
+    consentimentoContato: { aceito: true, origem, em: now, texto: origem === "chat" ? "Contato informado voluntariamente pelo visitante na conversa, para continuidade deste atendimento." : "Autorizo a Vitre Decor a me contatar sobre este atendimento." },
+    updatedAt: now,
+  };
+  if (c.nome) patch.nome = c.nome.slice(0, 80);
+  if (c.email) patch.email = c.email.slice(0, 120);
+  if (c.telefoneE164) patch.telefoneE164 = c.telefoneE164;
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
+}

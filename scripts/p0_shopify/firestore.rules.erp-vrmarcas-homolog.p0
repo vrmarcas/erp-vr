@@ -1,0 +1,662 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Funções auxiliares ──────────────────────────────────────────────────
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return request.auth.token.role;
+    }
+
+    function isCompany(companyId) {
+      return isAuthenticated() && request.auth.token.companyId == companyId;
+    }
+
+    // master: acesso total, inclui gerenciamento de usuários e config
+    function isMaster() {
+      return isAuthenticated() && userRole() == 'master';
+    }
+
+    // master: gerencia o ERP (config, financeiro, permissões, usuários)
+    // NOTA: 'admin' mantido temporariamente para tokens legados enquanto a migração
+    // (scripts/migrate_admin_to_master.js --apply) não for executada e verificada.
+    // Remover 'admin' destas regras somente após confirmar zero registros remanescentes.
+    function isAdmin() {
+      return isAuthenticated() && (
+        userRole() == 'master' || userRole() == 'admin'
+      );
+    }
+
+    // comercial: pode ler/escrever orçamentos, CRM, clientes — não toca em config
+    // Meta App Review (2026-12-06): a conta de revisão da Meta usa role
+    // "comercial" (exigido pelas Cloud Functions de vendedor — ver
+    // isMetaAppReviewer() abaixo), mas é explicitamente excluída aqui para
+    // nunca herdar o acesso amplo de um comercial real — sua única via de
+    // leitura é a restrição dedicada no match de /atendimentos abaixo.
+    function isComercial() {
+      return isAuthenticated() && (
+        userRole() == 'comercial' || userRole() == 'master' || userRole() == 'admin'
+      ) && !isMetaAppReviewer();
+    }
+
+    // Meta App Review (2026-12-06) — conta exclusiva de revisão externa da Meta,
+    // restrita por UID a UM único atendimento sintético de demonstração. Nunca
+    // vê nenhum atendimento real. Remover esta função e a restrição abaixo
+    // quando a revisão da Meta for concluída e a conta não for mais necessária.
+    function isMetaAppReviewer() {
+      return isAuthenticated() && request.auth.uid == 'nHVUeCIpuqQ3ulkRTwThs4Tm4O83';
+    }
+
+    // produção: acesso operacional (Kanban/OS, estoque)
+    function isProducao() {
+      return isAuthenticated() && (
+        userRole() == 'producao' || userRole() == 'master' || userRole() == 'admin'
+      );
+    }
+
+    // financeiro: módulos financeiros/fiscais + leitura de orçamentos p/ conciliação
+    // (achado real da homologação anterior: esta função não existia — o perfil
+    // financeiro, apesar de válido em toda a Cloud Function e no client-side,
+    // não conseguia nem logar contra as Rules antigas)
+    function isFinanceiro() {
+      return isAuthenticated() && (
+        userRole() == 'financeiro' || userRole() == 'master' || userRole() == 'admin'
+      );
+    }
+
+    // qualquer perfil autorizado (inclui financeiro agora)
+    // Meta App Review (2026-12-06): mesma exclusão explícita de isComercial()
+    // acima — a conta de revisão nunca deve herdar acesso de "qualquer staff".
+    function isAnyStaff() {
+      return isAuthenticated() && userRole() in ['master', 'admin', 'comercial', 'producao', 'financeiro'] && !isMetaAppReviewer();
+    }
+
+    // ── marketing_connections ───────────────────────────────────────────────
+    match /marketing_connections/{docId} {
+      allow read:  if isAuthenticated() && isCompany(resource.data.companyId);
+      allow write: if false; // somente backend
+    }
+
+    // ── marketing_daily_metrics ─────────────────────────────────────────────
+    match /marketing_daily_metrics/{docId} {
+      allow read:  if isAuthenticated() && isCompany(resource.data.companyId);
+      allow write: if false;
+    }
+
+    // ── marketing_sync_logs ─────────────────────────────────────────────────
+    match /marketing_sync_logs/{docId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
+    // ── erp_backups: snapshot diário gerado por Cloud Function agendada ────
+    // (Rodada curta pós-9, Objetivo 2). Causa raiz do "[Backup] Falhou":
+    // esta coleção nunca teve Rule própria — caía no catch-all
+    // `allow read, write: if false` do fim deste arquivo, negando até o
+    // master. Corrigida com Rule mínima e por role, mesmo padrão de
+    // marketing_sync_logs acima: só master lê (contém um snapshot completo
+    // de dados sensíveis — estoque, clientes, financeiro), escrita sempre
+    // negada ao client — só erpBackupDiario (Admin SDK, functions/src/
+    // backup.ts) grava, agendada, nunca no navegador do usuário.
+    match /erp_backups/{docId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
+    // ── erp_vr: coleção principal do ERP ───────────────────────────────────
+    // Modelo de dados: cada "tabela" lógica é UM ÚNICO documento contendo um
+    // array inteiro serializado em JSON (campo "data", string). Isso significa
+    // que Rules por documento conseguem controlar QUEM mexe em cada tabela,
+    // mas NÃO conseguem diferenciar operações dentro do mesmo documento (ex.:
+    // "criar uma solicitação de compra" vs. "aprovar/precificar uma compra
+    // existente" são ambas, do ponto de vista do Firestore, a mesma operação
+    // — sobrescrever o campo "data" inteiro de erp_vr/compras). Onde isso
+    // importa (perfil Produção não pode aprovar/precificar/pagar a própria
+    // solicitação de compra), a separação real está registrada como
+    // bloqueador arquitetural no relatório de homologação, não fingida aqui.
+    match /erp_vr/{docId} {
+
+      // Array legado de usuários — NÃO é mais a fonte do login (o frontend
+      // atual lê exclusivamente erp_vr_usuarios/{uid}). Leitura restrita a
+      // Master, só para auditoria/histórico do período de transição; nunca
+      // mais uma dependência de acesso para Comercial/Produção/Financeiro.
+      allow read: if isMaster() && docId == 'erp_usuarios';
+      allow write: if isMaster() && docId == 'erp_usuarios';
+
+      // Segredos administrativos — só Master pode ler E escrever.
+      allow read, write: if isMaster() && docId in [
+        'erp_master_pwd', 'erp_bank_config',
+        'erp_mach_presets', 'erp_inact_mins', 'erp_mat_prices',
+        'valeria_authorized_agents'
+      ];
+
+      // erp_permissoes: matriz de visibilidade de página por perfil
+      // (booleanos, sem segredo nenhum) — consumida no cliente por
+      // usrLoadPerms()/secApplyPerms() para decidir o que cada perfil vê na
+      // sidebar. Achado real desta rodada: estava só-Master (mesmo grupo
+      // acima), o que tornava a personalização de permissões (tela
+      // Config>Usuários) 100% inerte para qualquer perfil não-master — o
+      // cliente nunca conseguia LER o próprio documento de permissões
+      // customizadas, então usrLoadPerms() sempre caía no PERM_DEFAULT
+      // hardcoded (que nem inclui 'compras'/'fornecedores' para produção),
+      // escondendo a página de Compras da sidebar de Produção mesmo com a
+      // Cloud Function comprasCriarSolicitacao exigindo exatamente esse
+      // perfil. Escrita continua exclusiva de Master — não eleva privilégio.
+      allow read: if isAnyStaff() && docId == 'erp_permissoes';
+      allow write: if isMaster() && docId == 'erp_permissoes';
+
+      // erp_config: todo o staff precisa LER (cálculo de preço no orçamento,
+      // taxa de imposto no DRE), mas só Master decide os percentuais.
+      allow read: if isAnyStaff() && docId == 'erp_config';
+      allow write: if isMaster() && docId == 'erp_config';
+
+      // Auditoria: qualquer perfil grava (append de ações auditadas por
+      // secAuditLog em todas as telas); só Master lê o log completo.
+      allow write: if isAnyStaff() && docId == 'erp_audit_log';
+      allow read: if isMaster() && docId == 'erp_audit_log';
+
+      // Estado de UI (sidebar aberta/fechada) — sem dado sensível.
+      allow read, write: if isAnyStaff() && docId == 'erp_sb_state';
+
+      // Financeiro: Contas a Pagar/Receber e transações de caixa — é aqui
+      // (não em "compras") que aprovação de preço/pagamento/quitação
+      // realmente acontece, então a restrição de perfil aqui É efetiva.
+      //
+      // HARDENING DE CONFIDENCIALIDADE FINANCEIRA (2026-08-26) — o
+      // alargamento aditivo 'isComercial() && docId==\"fin_cr\"' (achado
+      // 2026-08-07, comentário histórico abaixo) dava a QUALQUER conta
+      // Comercial leitura E escrita do documento COMPLETO de Contas a
+      // Receber de toda a empresa — cliente, valor, telefone (indireto via
+      // clienteId), vencimento, status de TODOS os clientes, não só os
+      // próprios. Provado ao vivo via Emulator (GET/PATCH retornavam 200
+      // para Comercial) — ver scripts/test_hardening_fin_cr_seguranca_por_role_2026-08-26.js.
+      // Removido. As 5 operações que antes exigiam esse alargamento
+      // (confirmar pagamento, gerar OS, receber saldo, registrar
+      // recebimento parcial, auto-criar CR ao aprovar orçamento) agora
+      // passam por Cloud Functions dedicadas (Admin SDK, mesmo padrão já
+      // em produção em Compras v2 — functions/src/compras.ts): o client
+      // nunca mais lê nem escreve fin_cr diretamente para completar essas
+      // ações. A única leitura legítima que Comercial tinha (histórico de
+      // recebimentos de UM orçamento específico, em orcFinanceiroReal())
+      // também virou uma Cloud Function read-only, que filtra no servidor
+      // e nunca devolve o array inteiro. Ver functions/src/finCr.ts.
+      //
+      // Comentário histórico (motivo do alargamento original, mantido
+      // como contexto): 'fin_cr' aceitava isComercial() porque gerar OS a
+      // partir de um orçamento aprovado (orcEnvGerarOS()) gravava a
+      // entrada/saldo em fin_cr na MESMA transação client-side que
+      // atualizava o próprio orçamento — sem isso, a transação inteira
+      // falhava com permissão negada. Essa necessidade continua existindo,
+      // só que a transação agora roda inteira no servidor (Admin SDK
+      // ignora Rules por natureza), então a Rule do client não precisa
+      // mais acomodá-la.
+      allow read, write: if isFinanceiro() && docId in
+        ['fin_tx', 'fin_cp', 'fin_cr', 'erp_caixa_ant',
+         // Rodada 4 — despesas recorrentes, cartões/faturas: mesmo grupo
+         // de acesso do restante do Financeiro. Produção nunca acessa.
+         'fin_cp_recorrencias', 'fin_cartoes', 'fin_cartao_compras', 'fin_faturas',
+         // Rodada 4, seção 5 — ajustes extraordinários do Caixa Diário
+         // (lançamento auditado, nunca sobrescreve Caixa Anterior). Mesmo
+         // grupo de acesso do restante do Financeiro.
+         'fin_caixa_ajustes'];
+
+      // Orçamentos: Comercial cria/edita; Financeiro só lê (conciliação de
+      // receita no DRE, contas a receber geradas a partir de orçamento
+      // aprovado). Nenhum campo de custo/markup interno é gravado no
+      // orçamento (corrigido nesta rodada — ver cfgHashNaoReversivel).
+      allow read: if (isComercial() || isFinanceiro()) && docId == 'orcamentos';
+      allow write: if isComercial() && docId == 'orcamentos';
+
+      // CRM, clientes e operação comercial
+      allow read, write: if isComercial() && (
+        docId in ['crm_leads', 'crm_prospects', 'crm_reativacao', 'crm_site_leads',
+                  'crm_base_idx_meta', 'clientes', 'clientes_lixeira',
+                  'erp_client_history', 'erp_vendedores', 'erp_metas_vendedor',
+                  'erp_posvendas', 'erp_orc_produtos', 'chatvolt_agent_id',
+                  'chatvolt_fase', 'chatvolt_marca']
+        // P0 2026-12-08 — 'shopify_cfg' removido: poderia guardar um token
+        // Admin da Shopify legível pelo navegador. Cai no deny padrão.
+        || docId.matches('crm_base_idx_[0-9]+')
+      );
+
+      // Produção: OS, estoque, planificação. Compras: Produção cria/recebe;
+      // Comercial só lê (visibilidade de status para o cliente). Ver nota
+      // acima sobre o limite de Rules para "criar vs. aprovar" dentro do
+      // mesmo documento — aprovar/precificar fica de fato bloqueado só
+      // porque a etapa de pagamento (fin_cp) exige Financeiro.
+      allow read, write: if isProducao() && (
+        docId in ['kb_os', 'erp_os_counter', 'compras',
+                  'erp_compras_counter', 'erp_fornecedores']
+        || docId.matches('erp_plan_.*')
+      );
+      // 'kb_os'/'erp_os_counter' também aceitam isComercial() (achado
+      // 2026-08-07, mesma causa do alargamento de fin_cr acima):
+      // orcEnvGerarOS() grava a nova OS + incrementa o contador dentro da
+      // mesma transação atômica que aprova o orçamento — sem isto, a
+      // transação inteira falhava com permissão negada para o perfil
+      // Comercial (o único que legitimamente gera OS a partir de um
+      // orçamento aprovado). Alargamento aditivo — Produção mantém acesso
+      // total e continua sendo o único a mexer nas demais chaves deste
+      // bloco (compras/erp_plan_*).
+      allow read, write: if isComercial() && docId in ['kb_os', 'erp_os_counter'];
+
+      // HOTFIX P0-E (Rodada de Hardening, 2026-08-26) — achado real: UI e
+      // Rule discordavam. PERM_DEFAULT (index.html) já dá acesso padrão à
+      // tela "Todas as OS" para o perfil Financeiro, e o próprio
+      // 'kb_os_fin' logo abaixo já concede leitura financeira da OS a
+      // Financeiro — mas 'kb_os' (o documento BASE — cliente, status,
+      // datas, itens operacionais) nunca teve Rule para esse papel. Sem
+      // ele, 'kb_os_fin' não tem nada para "colar" (ver _kbMergeFinCache,
+      // index.html) e "Todas as OS" ficava estruturalmente inutilizável
+      // para Financeiro ("Nenhuma OS encontrada" sempre, mesmo com
+      // centenas de OS reais) — exatamente o cenário que o desenho
+      // original de kb_os_fin (comentário abaixo) presumia estar
+      // disponível. Só leitura — Financeiro não opera o Kanban
+      // (arrastar/mudar status/gerar produção), nunca precisa escrever
+      // aqui.
+      allow read: if isFinanceiro() && docId == 'kb_os';
+
+      // Rodada 2 (2026-08-07), item P0.6 — privacidade financeira real da
+      // Produção. Achado: 'kb_os' guardava valor/totalGeral/parcelas/
+      // formaPgto/pagtoTipo/valorEntrada/restante (e itens[].unit/total)
+      // DENTRO do mesmo documento que a Produção precisa ler/escrever para
+      // trabalhar no Kanban — Rules só decidem por documento inteiro,
+      // nunca por campo, então qualquer papel com leitura em 'kb_os'
+      // sempre recebia os valores financeiros de TODAS as OS, mesmo que a
+      // interface só os escondesse via CSS/JS. Campos financeiros agora
+      // vivem num documento SEPARADO ('kb_os_fin', gravado pelo cliente
+      // dentro da MESMA transação que grava 'kb_os' — nunca fica um sem o
+      // outro). Deliberadamente SEM isProducao() aqui — é a única forma
+      // real (não apenas visual) de impedir esse papel de ler dado
+      // financeiro de uma OS.
+      allow read, write: if (isMaster() || isFinanceiro() || isComercial()) && docId == 'kb_os_fin';
+
+      // ── Estoque/retalhos: leitura por role, escrita SÓ por Cloud Function
+      // (auditoria Fase F, FASE 2-8, 2026-08-05; publicadas na Rodada 9,
+      // Fechamento, 2026-08-23) ───────────────────────────────────────────
+      // Achado original: 'stock'/'erp_stock_log'/'retalhos' são documentos
+      // agregados (blob JSON em `data`) — Rules não conseguem validar campo
+      // a campo (não dá para permitir escrever `qty` mas negar zerar o
+      // documento inteiro). A única forma de fechar o bypass de verdade é
+      // mover TODA escrita para Cloud Functions (ver functions/src/
+      // estoque.ts e producao.ts, todas usando Admin SDK, que sempre ignora
+      // Rules) e negar escrita client-side aqui — feito e já em produção.
+      //
+      // O bloqueador de deploy que existia (fluxo legado de recebimento de
+      // Compras v1, comprasReceberModal() ramo `else`, escrevendo 'stock'
+      // direto do cliente) deixou de existir antes mesmo desta Rule ser
+      // publicada: `_COMPRAS_V2_OFICIAL = true` incondicional (index.html)
+      // já tornava esse ramo código morto, inalcançável em qualquer
+      // ambiente. O único outro write client-side remanescente para
+      // 'stock' (_stockApplyTomb()/stockSaveData(), limpeza automática de
+      // itens tombados) foi removido na Rodada curta pós-9, Objetivo 3 —
+      // era um mecanismo obsoleto (o problema que ele corrigia, um client
+      // antigo sobrescrevendo 'stock' inteiro, já está estruturalmente
+      // prevenido por esta mesma Rule) e sempre falhava silenciosamente
+      // contra ela.
+      // Escrita client-side ausente de propósito para estes 5 docIds — nenhum
+      // 'allow write' os cobre, então o deny-by-default do Firestore se
+      // aplica (mesma convenção do restante deste arquivo — ver nota no fim
+      // do bloco: "Nega tudo o mais por padrão"). Só Admin SDK (Cloud
+      // Functions) escreve, via estoque.ts/producao.ts.
+      allow read: if isProducao() && docId in
+        ['stock', 'stock_deleted', 'erp_stock_log', 'retalhos', 'retalhos_seq'];
+      allow read: if isComercial() && docId in ['compras', 'erp_fornecedores', 'erp_plan_produtos'];
+
+      // Planejamento de produtos/planificação (catálogo usado tanto no
+      // orçamento quanto na produção) — leitura para qualquer staff,
+      // escrita para quem planeja produto (Produção) ou Master.
+      allow read: if isAnyStaff() && docId == 'erp_plan_produtos';
+      allow write: if isProducao() && docId == 'erp_plan_produtos';
+
+      // Rodada 3 (2026-08-08) — camada histórica financeira (2018-2026),
+      // importada de PDFs de fechamento antigos via
+      // scripts/import_historico_financeiro.js. Mesmo grupo de acesso que
+      // fin_cr/fin_cp/fin_tx (Master+Financeiro) — é dado financeiro
+      // gerencial (vendas/entradas/despesas/lucro por competência), nunca
+      // exposto à Produção. Comercial não recebe por padrão nesta rodada
+      // (decisão a rever se um relatório comercial histórico for pedido
+      // depois — não presumido aqui). Nenhuma escrita client-side direta:
+      // todo o hist_* é gravado só pelo importador (Admin SDK) ou por
+      // Master/Financeiro corrigindo staging manualmente.
+      allow read, write: if (isMaster() || isFinanceiro()) && docId in
+        ['hist_mensal', 'hist_nf', 'hist_caixa_diario', 'hist_movimentacoes',
+         'hist_despesas', 'hist_import_runs'];
+
+      // Nega tudo o mais por padrão — nenhum catch-all amplo.
+    }
+
+    // ── erp_vr/erp_orc_counter: contador atômico do número oficial de
+    // orçamento (Rodada E.2) — caminho exato, FORA do match genérico
+    // erp_vr/{docId} acima, para que nenhuma regra ampla de outro documento
+    // (ex.: o precedente já existente 'allow read, write: if isProducao()'
+    // usado por erp_compras_counter) se aplique aqui por acidente. Ao
+    // contrário desse precedente — que autoriza escrita irrestrita de
+    // qualquer forma no documento —, este bloco valida o CONTEÚDO da
+    // escrita, não só o papel de quem escreve:
+    //  - create: só aceita o valor inicial canônico (n=1), só o campo 'n';
+    //  - update: só aceita incremento atômico de exatamente +1 sobre o
+    //    valor já gravado (resource.data.n, lido pela própria regra — não
+    //    pelo cliente), nunca reduz/reseta/pula, nunca outro campo;
+    //  - delete: sempre negado (excluir e recriar seria um reset disfarçado).
+    // A atomicidade entre reservas concorrentes continua garantida pela
+    // transação do Firestore (mesma técnica já usada e testada em
+    // comprasProximoNumeroAtomico) — esta regra só impede que uma escrita
+    // (transacional ou não) grave um valor fora do incremento válido.
+    match /erp_vr/erp_orc_counter {
+      allow read: if isComercial();
+
+      allow create: if isComercial()
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n == 1;
+
+      allow update: if isComercial()
+        && resource != null
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n == resource.data.n + 1;
+
+      allow delete: if false;
+    }
+
+    // ── erp_vr_usuarios: documento por UID (normalizado, substitui o array
+    // erp_vr/erp_usuarios para fins de login/identificação de perfil) ───────
+    // Cada usuário lê SÓ o próprio documento; só Master lista todos. Nenhum
+    // perfil escreve aqui — toda alteração passa por adminCreateUser/
+    // adminUpdateUserRole/adminToggleStatus (Cloud Functions, Admin SDK),
+    // que verificam master no servidor antes de gravar. Isso, sozinho, já
+    // impede autoelevação: nenhum client-side write é aceito.
+    match /erp_vr_usuarios/{uid} {
+      allow read:  if isAuthenticated() && (request.auth.uid == uid || isMaster());
+      allow write: if false;
+    }
+
+    // ── erp_vr_rascunho_orc: rascunho do Novo Orçamento em andamento (Fase F,
+    // Seção 5) — sobrevive ao bloqueio automático + refresh da página
+    // bloqueada, mas só é legível/gravável pelo PRÓPRIO uid que o criou.
+    // Nunca contém senha/token/sessão — só os campos comerciais do wizard
+    // (nome/doc/email/tel/cidade/vendedor/itens/marca) que já trafegam em
+    // claro no client de qualquer forma. Isolamento total: nem Master lê o
+    // rascunho de outra conta (diferente de erp_vr_usuarios acima) — é um
+    // rascunho pessoal em edição, não um registro administrativo.
+    match /erp_vr_rascunho_orc/{uid} {
+      allow read, write: if isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // ── Compras — documento-por-registro. Toda escrita passa por Cloud
+    // Function (comprasCriarSolicitacao/Aprovar/RegistrarRecebimento/
+    // AdicionarDocumento/RegistrarPagamento/Cancelar em functions/src/
+    // compras.ts), que verifica o perfil do chamador no servidor, valida a
+    // transição de status e é transacional/idempotente. O client NUNCA
+    // escreve direto nessas coleções — só lê. Isso resolve o achado da
+    // rodada anterior: Rules por documento não conseguem diferenciar
+    // "Produção cria uma solicitação" de "Produção aprova uma compra
+    // existente" quando ambas seriam a mesma operação (sobrescrever o
+    // documento); aqui não existe operação de escrita direta alguma —
+    // só a Cloud Function certa para cada transição.
+    match /erp_vr_compras/{compraId} {
+      allow read:  if isAnyStaff();
+      allow write: if false;
+    }
+    match /erp_vr_compras_counter/{docId} {
+      allow read:  if isAnyStaff();
+      allow write: if false; // incrementado só dentro da transação da Cloud Function
+    }
+    match /erp_vr_compras_recebimentos/{recId} {
+      allow read:  if isAnyStaff();
+      allow write: if false;
+    }
+    match /erp_vr_compras_documentos/{docId} {
+      allow read:  if isFinanceiro() || isProducao(); // produção vê que o documento chegou; valores ficam em fin_cp
+      allow write: if false;
+    }
+    match /erp_vr_compras_parcelas/{parcelaId} {
+      allow read:  if isFinanceiro();
+      allow write: if false;
+    }
+    match /erp_vr_fin_cp/{cpId} {
+      allow read:  if isFinanceiro();
+      allow write: if false;
+    }
+    match /erp_vr_fin_pagamentos/{pagId} {
+      allow read:  if isFinanceiro();
+      allow write: if false;
+    }
+    match /erp_vr_stock_movimentos/{movId} {
+      allow read:  if isProducao();
+      allow write: if false;
+    }
+    match /compras_idem_keys/{key} {
+      allow read, write: if false; // uso interno exclusivo das Cloud Functions
+    }
+    match /compras_audit_log/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
+    // ── crm_base: perfil completo de contato (CRM/Reativação, doc-por-
+    // registro) ──────────────────────────────────────────────────────────
+    // HOTFIX P0-A (Rodada de Hardening, 2026-08-26) — achado real: esta
+    // coleção nunca teve match próprio, caindo no catch-all
+    // "allow read, write: if false" do fim deste arquivo. O módulo inteiro
+    // de CRM/Reativação (notas, agendamento, edição de contato, importação
+    // em massa) aparentava funcionar (a UI sempre otimista) mas toda
+    // leitura/escrita real era negada em silêncio — inclusive para Master.
+    // Confirmado em produção: 1.976 documentos REAIS já existiam aqui
+    // (histórico de compras importado por script Admin SDK), totalmente
+    // inacessíveis a qualquer usuário pelo app — só esta Rule faltava para
+    // reabrir o que já existe, nenhuma migração de dado foi necessária.
+    // Mesmo modelo de permissão já usado para o dado irmão do mesmo módulo
+    // (crm_leads/crm_site_leads, ambos isComercial() acima, e clientes/
+    // clientes_lixeira) — nunca um papel novo inventado: Comercial é quem
+    // já opera CRM/Reativação em toda a aplicação (MODULOS/PERM_DEFAULT no
+    // frontend só libera a página 'crm' para master/comercial). Escrita
+    // direta do client (não Cloud Function) pelo mesmo motivo de
+    // clientes/crm_leads — não é dado financeiro nem exige validação de
+    // regra de negócio complexa no servidor.
+    match /crm_base/{contatoId} {
+      allow read, write: if isComercial();
+    }
+
+    // ── Catálogo Vitre + Orçamento de Catálogo (Fase G, 2026-08-06) ─────────
+    // Mesma arquitetura documento-por-registro + Cloud Function do bloco
+    // Compras acima — nenhuma escrita client-side em nenhuma destas
+    // coleções (vitreImportarProdutos/CriarOuEditarProduto/
+    // AtivarDesativarProduto/DuplicarProduto/CriarOrcamento/
+    // AtualizarOrcamento em functions/src/vitre.ts fazem toda a validação
+    // de perfil/campo comercial/nível mínimo no servidor).
+    match /vitre_produtos/{sku} {
+      allow read:  if isAnyStaff(); // Comercial consulta p/ orçamento; Produção consulta ficha técnica
+      allow write: if false;
+    }
+    match /vitre_produto_historico/{id} {
+      allow read:  if isAnyStaff();
+      allow write: if false;
+    }
+    match /vitre_importacoes/{id} {
+      allow read:  if isMaster(); // só quem importa (master-only) vê o histórico de importação
+      allow write: if false;
+    }
+    match /vitre_orcamentos/{orcId} {
+      allow read:  if isComercial() || isFinanceiro();
+      allow write: if false;
+    }
+    // vitre_os (Parte 9 da homologação, 2026-08-06) — resultado da
+    // conversão de orçamento em Ordem de Serviço. Produção só vê ISTO,
+    // nunca o orçamento comercial de origem (vitre_orcamentos acima
+    // continua Produção-negado, decisão já testada/homologada).
+    // RODADA 6, seção 10 — vitreClassificarItensPedidoUnificado também
+    // grava aqui (itens Vitre de um "pedido único" VR+Vitre, marcados
+    // origemPedidoUnificado:true, grupoPedidoId apontando para a kb_os do
+    // pedido) — mesma leitura permitida, nenhuma regra nova necessária.
+    match /vitre_os/{osId} {
+      allow read:  if isComercial() || isProducao() || isFinanceiro();
+      allow write: if false; // só vitreConverterOrcamentoParaOS / vitreClassificarItensPedidoUnificado gravam
+    }
+    match /vitre_idem_keys/{key} {
+      allow read, write: if false; // uso interno exclusivo das Cloud Functions
+    }
+    match /vitre_audit_log/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
+    // ── Valéria × Catálogo Vitre (Fase G, Parte C, 2026-08-06) — PREPARAÇÃO.
+    // Estas Functions são onRequest (Bearer token da Valéria, não Firebase
+    // Auth de staff) — o cliente do ERP nunca chama nem lê estas coleções
+    // diretamente; só o Admin SDK (que ignora Rules) escreve. Master pode
+    // ler para auditoria/depuração do que a Valéria fez.
+    match /valeria_vitre_idem_keys/{key} {
+      allow read, write: if false; // uso interno exclusivo das Functions
+    }
+    match /valeria_vitre_audit_log/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+    match /valeria_handoffs/{id} {
+      allow read:  if isComercial() || isMaster(); // Comercial precisa ver o que a Valéria encaminhou
+      allow write: if false;
+    }
+
+    // ── valeria_pre_orcamentos_revisao: lock de revisão humana (Etapa 9I) ──
+    // Aditivo, rodada "ajustes finais" (2026-10-28) — preparado, NUNCA
+    // deployado ainda. Só leitura: a interface (preOrcValeriaRender) lê
+    // esta coleção direto do Firestore para mostrar o status da fila; a
+    // escrita continua exclusiva das Cloud Functions reais
+    // (vendedorAssumirRevisaoPreOrcamento/vendedorConcluirRevisaoPreOrcamento,
+    // via Admin SDK, que ignora Rules) — nunca um cliente escrevendo direto.
+    match /valeria_pre_orcamentos_revisao/{id} {
+      allow read:  if isComercial() || isMaster();
+      allow write: if false;
+    }
+
+    // ── erp_vr_orcamentos: núcleo comercial do orçamento (sem custo/markup) ──
+    // Ver subcoleção /interno abaixo para os dados sensíveis.
+    match /erp_vr_orcamentos/{orcId} {
+      allow read:  if isComercial() || isFinanceiro();
+      allow write: if isComercial();
+
+      // Dados internos (custo, margem, markup, overhead, imposto) — nunca
+      // lidos pelo Comercial. Só Master/Financeiro (conciliação de DRE).
+      match /interno/{doc} {
+        allow read:  if isFinanceiro();
+        allow write: if isMaster();
+      }
+    }
+
+    // ── valeria_simulations: somente Cloud Functions (service account) ──────
+    match /valeria_simulations/{docId} {
+      allow read:  if isAdmin(); // admin pode auditar
+      allow write: if false;     // somente Cloud Functions
+    }
+
+    // ── valeria_idem_keys: idempotência — somente Cloud Functions ────────────
+    match /valeria_idem_keys/{docId} {
+      allow read:  if isAdmin();
+      allow write: if false;
+    }
+
+    // ── valeria_rate_limits: rate limiting — somente Cloud Functions ─────────
+    match /valeria_rate_limits/{docId} {
+      allow read:  if isAdmin();
+      allow write: if false;
+    }
+
+    // ── valeria_conversations: histórico de conversas ────────────────────────
+    match /valeria_conversations/{docId} {
+      allow read:  if isComercial();
+      allow write: if false; // somente Cloud Functions
+    }
+
+    // ── valeria_msgs: mensagens individuais ──────────────────────────────────
+    match /valeria_msgs/{docId} {
+      allow read:  if isComercial();
+      allow write: if false; // somente Cloud Functions
+    }
+
+    // ── valeria_alertas: leitura admin/master ────────────────────────────────
+    match /valeria_alertas/{docId} {
+      allow read:  if isAdmin();
+      allow write: if false; // somente Cloud Functions
+    }
+
+    // ── interacoes_valeria: histórico de mensagens ───────────────────────────
+    match /interacoes_valeria/{docId} {
+      allow read:  if isComercial();
+      allow write: if false; // somente Cloud Functions
+    }
+
+    // RODADA 9 (2026-08-22, Bloco H) — valeria_briefings: dados estruturados
+    // que a ValerIA extrai da conversa (produto/medidas/material/prazo etc.,
+    // ver functions-valeria/src/briefing.ts), chave = atendimentoId (mesmo
+    // id do documento em /atendimentos — protocolo [ID_ATENDIMENTO:] em
+    // chatvolt_provider.ts). Antes desta regra a coleção não tinha NENHUMA
+    // regra própria (Firestore nega por padrão sem regra) — o painel de
+    // Atendimentos não conseguia ler o briefing já extraído. Mesma
+    // fronteira das demais coleções valeria_*: leitura só Comercial/Master,
+    // escrita só Cloud Function (valeriaAtualizarBriefing, Admin SDK).
+    match /valeria_briefings/{docId} {
+      allow read:  if isComercial();
+      allow write: if false; // somente Cloud Functions (valeriaAtualizarBriefing)
+    }
+
+    // ── Atendimentos (sprint 2026-08-21) — Inbox ERP × Valéria/Chatvolt ──────
+    // Fonte da verdade do módulo. Só Master/Comercial acessam (Produção e
+    // Financeiro fora por padrão — MODULOS/PERM_DEFAULT no frontend espelha
+    // esta mesma decisão). Toda escrita passa por Cloud Function
+    // (atendimentos.ts, Admin SDK) — nunca escrita direta do client, mesma
+    // fronteira usada por vitre_orcamentos/erp_vr_compras.
+    match /atendimentos/{atendimentoId} {
+      allow read:  if isMetaAppReviewer()
+                     ? atendimentoId == 'demo_meta_app_review'
+                     : isComercial();
+      allow write: if false; // somente Cloud Functions (atendimentos.ts)
+
+      match /mensagens/{mensagemId} {
+        allow read:  if isMetaAppReviewer()
+                       ? atendimentoId == 'demo_meta_app_review'
+                       : isComercial();
+        allow write: if false; // somente Cloud Functions (atendimentos.ts)
+      }
+    }
+
+    // ── atendimentos_idem: chaves de idempotência — uso interno exclusivo ────
+    match /atendimentos_idem/{key} {
+      allow read, write: if false;
+    }
+
+    // ── atendimentos_audit_log: auditoria — leitura só Master ────────────────
+    match /atendimentos_audit_log/{entryId} {
+      allow read:  if isMaster();
+      allow write: if false;
+    }
+
+    // ── Nega por padrão qualquer coleção não listada explicitamente acima ────
+    // ACHADO CRÍTICO desta rodada (autodescoberto e autocorrigido): a versão
+    // anterior deste catch-all fazia `allow read,write: if isAuthenticated()
+    // && !(col in [lista fixa])` — como a lista fixa nunca foi atualizada ao
+    // criar as novas coleções (erp_vr_compras, erp_vr_fin_cp, erp_vr_usuarios
+    // etc.), QUALQUER usuário autenticado conseguia ler/escrever direto
+    // nelas, ignorando por completo as regras específicas escritas acima e
+    // as Cloud Functions que deveriam ser o único caminho de escrita. Prova
+    // real: PATCH direto em erp_vr_compras (que tem `allow write: if false`
+    // no match block específico) retornava HTTP 200 antes desta correção —
+    // porque o catch-all, avaliado em paralelo, também "match"ava o mesmo
+    // caminho e concedia com uma condição mais permissiva (Firestore Rules
+    // combina múltiplos match blocks que casam o mesmo caminho com OR: se
+    // QUALQUER um permite, a operação é permitida). Corrigido trocando a
+    // lista de exclusão por negação total — nenhuma coleção legítima do
+    // app depende deste catch-all (todo acesso do cliente já passa pelos
+    // match blocks explícitos acima); um catch-all "permissivo com lista de
+    // exclusão" é exatamente o anti-padrão que a homologação pediu para
+    // evitar, e a lista de exclusão comprovadamente fica desatualizada.
+    match /{col}/{docId=**} {
+      allow read, write: if false;
+    }
+
+  }
+}

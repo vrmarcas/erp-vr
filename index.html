@@ -634,6 +634,12 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 .atd-composer textarea:focus{outline:none;border-color:var(--brand-mid)}
 .atd-composer button{background:var(--brand-mid);color:#fff;border:none;border-radius:9px;padding:9px 16px;font-weight:700;font-size:12px;cursor:pointer;flex-shrink:0}
 .atd-composer button:disabled{opacity:.5;cursor:not-allowed}
+.atd-abas{display:flex;gap:6px;padding:10px 12px 4px;border-bottom:1px solid var(--border)}
+.atd-aba{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:10px 10px 0 0;border:1.5px solid var(--border);border-bottom:none;background:var(--surface);color:var(--muted);font-size:12.5px;font-weight:800;cursor:pointer}
+.atd-aba.on.atd-aba-wa{background:#E8F8EE;color:#128C4B;border-color:#25D366}
+.atd-aba.on.atd-aba-site{background:#E3F0F1;color:#134F57;border-color:#1E7A86}
+.atd-aba.on.atd-aba-outros{background:var(--bg);color:var(--text)}
+.atd-aba-n{min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;background:#DC2626;color:#fff;display:none}
 #atdBtnAnexar{background:var(--surface);color:var(--text);border:1px solid var(--border);padding:8px 11px;font-size:15px}
 .atd-badge-modo{font-size:9.5px;font-weight:800;padding:3px 8px;border-radius:20px}
 .atd-badge-valeria{background:#EDE9FE;color:#5B21B6}
@@ -1350,7 +1356,10 @@ function _homologFatal(reason) {
 // 100% intocada — este branch nunca é alcançado fora desses 2 hostnames.
 var _HOMOLOG_HOSTING_DOMAINS = ['erp-vrmarcas-homolog.web.app', 'erp-vrmarcas-homolog.firebaseapp.com'];
 function _homologHostingComputeMode(hostname) {
-  return _HOMOLOG_HOSTING_DOMAINS.indexOf(hostname) !== -1;
+  // 2026-12-08 — canais de PREVIEW do Hosting de homologação
+  // (erp-vrmarcas-homolog--<canal>-<hash>.web.app) também são homologação:
+  // sem isto, um preview cairia na configuração de PRODUÇÃO.
+  return _HOMOLOG_HOSTING_DOMAINS.indexOf(hostname) !== -1 || /^erp-vrmarcas-homolog--[a-z0-9-]+\.web\.app$/.test(hostname);
 }
 function _homologHostingValidateConfig(hostingMode, projectId) {
   if (!hostingMode) return { ok: true };
@@ -2440,7 +2449,8 @@ function _cloudLoadAll() {
   _cloudLoad("chatvolt_agent_id", function(d){ if(d) _chatvoltAgentId=d; done(); });
   _cloudLoad("chatvolt_marca", function(d){ if(d) _chatvoltMarca=d; done(); });
   _cloudLoad("chatvolt_fase", function(d){ if(d) _chatvoltFase=d; done(); });
-  _cloudLoad("shopify_cfg", function(d){ if(d&&typeof d==='object') _SHOPIFY_CFG=d; done(); });
+  // P0 2026-12-08 — só a URL pública é mantida em memória; um token legado nesse doc nunca é carregado (e as Rules passam a negar leitura de cliente).
+  _cloudLoad("shopify_cfg", function(d){ if(d&&typeof d==='object') _SHOPIFY_CFG={url:String(d.url||'')}; done(); });
   _cloudLoad("crm_site_leads", function(d){ if(d&&Array.isArray(d)) SITE_LEADS=d; done(); });
   _cloudLoad("erp_usuarios", function(d){
     if(d&&d.length){ _USR_DATA=d; var sw=document.getElementById('authSyncWarn'); if(sw) sw.style.display='none'; try{ usrRender(); }catch(e){} }
@@ -5128,25 +5138,14 @@ function _authFirebaseError(code){
             </div>
             <button onclick="document.getElementById('siteShopifyPanelDiv').style.display='none'" style="margin-left:auto;background:none;border:none;cursor:pointer;font-size:18px;color:var(--muted)">✕</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-            <div>
-              <label style="font-size:10px;color:var(--muted);display:block;margin-bottom:4px">URL da loja (.myshopify.com)</label>
-              <input id="shopifyStoreUrl" type="text" placeholder="vitredecor.myshopify.com"
-                style="width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;font-family:monospace;box-sizing:border-box">
-            </div>
-            <div>
-              <label style="font-size:10px;color:var(--muted);display:block;margin-bottom:4px">Admin API Access Token</label>
-              <input id="shopifyToken" type="password" placeholder="shpat_xxxxxxxxxxxx"
-                style="width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;font-family:monospace;box-sizing:border-box">
-            </div>
-          </div>
-          <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:11px;color:#92400E;line-height:1.5">
-            <strong>Como obter o token:</strong> No painel Shopify → Configurações → Aplicativos → Desenvolver aplicativos → Criar aplicativo → 
-            em "Permissões da API Admin" ative <em>read_customers</em> e <em>read_orders</em> → Instalar → copiar o "Token de acesso da API Admin".
+          <!-- P0 2026-12-08 — o token Admin da Shopify NUNCA mais passa pelo navegador:
+               a sincronização roda no servidor (callable shopifySincronizarClientes),
+               com o token no Secret Manager (escopo mínimo read_customers). -->
+          <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:11px;color:#065F46;line-height:1.5">
+            🔒 A conexão com a Shopify é feita pelo servidor do ERP. Nenhum token é digitado ou guardado no navegador.
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button onclick="siteShopifySync()" style="padding:9px 20px;background:#059669;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer;font-size:12px">🔄 Sincronizar Agora</button>
-            <button onclick="siteSalvarConfig()" style="padding:9px 14px;background:var(--surface);border:1.5px solid var(--border);border-radius:8px;font-weight:700;cursor:pointer;font-size:11px;color:var(--text)">💾 Salvar Config</button>
             <span id="shopifySyncStatus" style="font-size:11px;color:var(--muted)"></span>
           </div>
           <!-- CSV import -->
@@ -5398,6 +5397,13 @@ function _authFirebaseError(code){
       <div class="atd-wrap" id="atdWrap">
         <!-- Coluna 1: lista -->
         <div class="atd-col atd-col-list">
+          <!-- 2026-12-08 — abas fixas por canal (organização operacional; NÃO é autorização: a
+               lista já vem limitada pelas Rules/restrições da conta). Fonte: campo channel real. -->
+          <div class="atd-abas" id="atdAbas" role="tablist">
+            <button type="button" role="tab" class="atd-aba atd-aba-wa" data-aba="whatsapp" onclick="atdSetAba('whatsapp')">💬 WhatsApp <span class="atd-aba-n" id="atdAbaN_whatsapp"></span></button>
+            <button type="button" role="tab" class="atd-aba atd-aba-site" data-aba="site" onclick="atdSetAba('site')">🛒 E-commerce <span class="atd-aba-n" id="atdAbaN_site"></span></button>
+            <button type="button" role="tab" class="atd-aba atd-aba-outros" data-aba="outros" onclick="atdSetAba('outros')" style="display:none">🗂 Outros <span class="atd-aba-n" id="atdAbaN_outros"></span></button>
+          </div>
           <div class="atd-list-hdr">
             <input class="kb-search" id="atdSearch" placeholder="🔍 Buscar atendimento..." oninput="atdRenderLista()" style="width:100%">
           </div>
@@ -5408,6 +5414,13 @@ function _authFirebaseError(code){
             <button class="kb-fb" data-f="humano" onclick="atdFiltro('humano',this)">👤 Humano</button>
             <button class="kb-fb" data-f="nao_lidos" onclick="atdFiltro('nao_lidos',this)">🔵 Não lidos</button>
             <button class="kb-fb" data-f="resolvidos" onclick="atdFiltro('resolvidos',this)">✓ Resolvidos</button>
+            <!-- Filtro de marca dentro da aba (VR Marcas / Vitre Decor / sem marca definida). -->
+            <select id="atdFiltroMarca" onchange="atdRenderLista()" title="Filtrar por marca" style="font-size:11px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">
+              <option value="">Todas as marcas</option>
+              <option value="vitre">Vitre Decor</option>
+              <option value="vr">VR Marcas</option>
+              <option value="indefinido">Marca não definida</option>
+            </select>
           </div>
           <div class="atd-list-scroll" id="atdListaBody"><div class="atd-empty">Carregando…</div></div>
         </div>
@@ -38887,11 +38900,48 @@ function atdFiltro(key, el){
   atdRenderLista();
 }
 
+// 2026-12-08 — abas por canal. Classificação SÓ pelo campo channel (nunca por nome/conteúdo).
+// "outros" guarda qualquer canal fora dos dois (erp_web de teste, instagram, ausente) — nada some.
+function atdCanalAba(a){
+  var ch = a && a.channel;
+  if(ch==='whatsapp' || ch==='whatsapp_meta') return 'whatsapp';
+  if(ch==='site') return 'site';
+  return 'outros';
+}
+var ATD_ABA = (function(){ try{ var v = localStorage.getItem('erp_atd_aba'); return (v==='site'||v==='outros'||v==='whatsapp') ? v : 'whatsapp'; }catch(e){ return 'whatsapp'; } })();
+function atdSetAba(aba){
+  ATD_ABA = (aba==='site'||aba==='outros') ? aba : 'whatsapp';
+  try{ localStorage.setItem('erp_atd_aba', ATD_ABA); }catch(e){}
+  atdRenderLista();
+}
+/** Contadores por aba = atendimentos com mensagens não lidas, só do que a conta já enxerga (ATD_CACHE). */
+function atdRenderAbas(){
+  var cont = {whatsapp:0, site:0, outros:0}, total = {whatsapp:0, site:0, outros:0};
+  ATD_CACHE.forEach(function(a){ var k = atdCanalAba(a); total[k]++; if(a.naoLidas>0) cont[k]++; });
+  if(ATD_ABA==='outros' && !total.outros) ATD_ABA = 'whatsapp';
+  ['whatsapp','site','outros'].forEach(function(k){
+    var n = document.getElementById('atdAbaN_'+k);
+    if(n){ n.textContent = cont[k] ? String(cont[k]) : ''; n.style.display = cont[k] ? 'inline-block' : 'none'; }
+  });
+  document.querySelectorAll('#atdAbas .atd-aba').forEach(function(b){
+    var k = b.getAttribute('data-aba');
+    b.classList.toggle('on', k===ATD_ABA);
+    b.setAttribute('aria-selected', k===ATD_ABA ? 'true' : 'false');
+    if(k==='outros') b.style.display = total.outros ? '' : 'none';
+  });
+}
+
 function atdRenderLista(){
   var wrap = document.getElementById('atdListaBody'); if(!wrap) return;
+  // Funções/estado das abas podem não existir quando esta função é extraída isoladamente (testes).
+  if(typeof atdRenderAbas==='function') atdRenderAbas();
+  var abaAtual = (typeof ATD_ABA!=='undefined') ? ATD_ABA : null;
   var q = (document.getElementById('atdSearch')||{}).value || '';
   q = q.toLowerCase().trim();
+  var fMarca = (document.getElementById('atdFiltroMarca')||{}).value || '';
   var lista = ATD_CACHE.filter(function(a){
+    if(abaAtual && typeof atdCanalAba==='function' && atdCanalAba(a)!==abaAtual) return false;
+    if(fMarca && (a.marca||'indefinido')!==fMarca) return false;
     if(ATD_FILTRO==='valeria' && !(a.modoAtendimento==='valeria' && a.status!=='resolvido')) return false;
     if(ATD_FILTRO==='aguardando_humano' && a.status!=='aguardando_humano') return false;
     if(ATD_FILTRO==='humano' && a.modoAtendimento!=='humano') return false;
@@ -38923,6 +38973,7 @@ function atdRenderLista(){
   wrap.innerHTML = lista.map(function(a){
     var modo = atdModoLabel(a);
     var testeTag = a.isTeste ? '<span class="badge" style="background:#FEF3C7;color:#92400E">🧪 teste</span>' : '';
+    if(a.channel==='site') testeTag = '<span class="badge" style="background:#ECFDF5;color:#065F46;font-weight:700">🛒 E-commerce · Vitre Decor</span>' + testeTag;
     var precisaHumano = a.requiresHuman===true && a.status!=='resolvido';
     var handoffTag = precisaHumano
       ? '<span class="badge" style="background:#FEE2E2;color:#991B1B;font-weight:800">⚠️ Precisa de humano · '+cfgEsc(atdHumanReasonLabel(a.humanReason))+'</span>'
@@ -38932,7 +38983,7 @@ function atdRenderLista(){
     return '<div class="atd-card'+(a.id===ATD_SELECTED_ID?' on':'')+(precisaHumano?' atd-card-handoff':'')+'" onclick="atdSelecionar(\''+a.id+'\')">'
       + '<div class="atd-card-av">'+atdIniciais(a.nome)+'</div>'
       + '<div class="atd-card-body">'
-      + '<div class="atd-card-top"><span class="atd-card-nome">'+cfgEsc(a.nome||'Sem nome')+'</span><span class="atd-card-hora">'+atdFmtHora(a.ultimaInteracaoEm)+'</span></div>'
+      + '<div class="atd-card-top"><span class="atd-card-nome">'+cfgEsc(a.nome||'Sem nome')+((a.channel==='site' && a.visitanteNumero && !/^Visitante #/.test(a.nome||'')) ? ' <span style="color:var(--muted);font-weight:600">· #'+cfgEsc(String(a.visitanteNumero))+'</span>' : '')+'</span><span class="atd-card-hora">'+atdFmtHora(a.ultimaInteracaoEm)+'</span></div>'
       + '<div class="atd-card-prev">'+cfgEsc(a.ultimaMensagem||'Sem mensagens ainda')+'</div>'
       + '<div class="atd-card-tags"><span class="badge '+modo.cls+'">'+modo.txt+'</span>'+testeTag+handoffTag+prioTag+'</div>'
       + '</div>'
@@ -38945,6 +38996,12 @@ function atdRenderLista(){
 function atdHumanReasonLabel(reason){
   var map = {
     CUSTOMER_REQUEST: 'cliente pediu humano',
+    // Canal web Vitre (2026-12-08) — motivos do handoff do chat do site.
+    pedido_do_cliente: 'cliente pediu humano',
+    pedido_personalizado: 'pedido personalizado',
+    pos_venda: 'pós-venda',
+    duvida_sem_dado: 'dúvida sem dado na loja',
+    insatisfacao: 'insatisfação',
     CUSTOM_COMPLEX: 'projeto complexo',
     PRICING_UNSUPPORTED: 'item sem preço automático',
     NEGOTIATION: 'negociação',
@@ -39085,8 +39142,8 @@ function atdAbrirEnvioOrcamentoValeria(){
 
 function atdRenderThreadHeader(atd){
   document.getElementById('atdThreadNome').textContent = atd.nome || 'Sem nome';
-  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : atd.channel;
-  document.getElementById('atdThreadSub').textContent = origemLbl + (atd.telefoneE164 ? ' · '+atd.telefoneE164 : '');
+  var origemLbl = atd.channel==='erp_web' ? 'Web (ERP)' : (atd.channel==='site' ? 'E-commerce (site) · Vitre Decor'+(atd.visitanteNumero ? ' · Visitante #'+atd.visitanteNumero : '') : atd.channel);
+  document.getElementById('atdThreadSub').textContent = origemLbl + (atd.telefoneE164 ? ' · '+atd.telefoneE164 : '') + (atd.channel==='site' && atd.email ? ' · '+atd.email : '');
   var modo = atdModoLabel(atd);
   document.getElementById('atdThreadModoBadge').innerHTML = '<span class="badge '+modo.cls+'">'+modo.txt+'</span>';
   document.getElementById('atdTesteBanner').style.display = atd.isTeste ? '' : 'none';
@@ -39143,6 +39200,12 @@ function atdRenderThreadHeader(atd){
     if(atd.modoAtendimento==='humano'){
       input.placeholder = 'Responder como '+((typeof _currentSession!=='undefined'&&_currentSession&&_currentSession.user)||'atendente')+'…';
       input.disabled = !podeAgir;
+    } else if(atd.channel==='site'){
+      // Canal web Vitre (2026-12-08): o canal está conectado — a mensagem reflete o estado real.
+      input.placeholder = atd.status==='aguardando_humano'
+        ? 'Cliente aguardando — assuma este atendimento para responder…'
+        : 'Atendimento conduzido pela ValerIA (assistente virtual) — assuma para responder…';
+      input.disabled = true;
     } else if(ehCanalMeta){
       // Canal Meta real: nunca "não conectado" — só ainda não assumido.
       input.placeholder = 'Assuma o atendimento para responder ao cliente…';
@@ -39262,8 +39325,15 @@ function atdRenderMsgs(lista){
     var cls = 'atd-msg-'+(m.actorType||'system');
     var falhou = m.deliveryStatus==='failed';
     var retryBtn = falhou ? '<button type="button" class="atd-retry-btn" onclick="atdRetentar(\''+cfgEsc(m.id)+'\', this)">🔄 Tentar novamente</button>' : '';
+    // Canal web Vitre — cartões de produto que a ValerIA exibiu ao visitante (dados verificados pelo backend).
+    var cardsHtml = (Array.isArray(m.cards) && m.cards.length) ? '<div style="margin-top:6px;display:flex;flex-direction:column;gap:3px">' + m.cards.map(function(c){
+      var preco = (typeof c.priceCents==='number') ? 'R$ '+(c.priceCents/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '';
+      var url = /^https:\/\//.test(String(c.url||'')) ? String(c.url) : '';
+      return '<div style="font-size:11px">🛍️ '+(url?'<a href="'+cfgEsc(url)+'" target="_blank" rel="noopener noreferrer">'+cfgEsc(c.title||'')+'</a>':cfgEsc(c.title||''))+(preco?' · '+cfgEsc(preco):'')+'</div>';
+    }).join('') + '</div>' : '';
     return '<div class="atd-msg '+cls+(falhou?' atd-msg-failed':'')+'">'
       + cfgEsc(atdTextoExibicaoMsg(m))
+      + cardsHtml
       + atdAnexoHtml(m)
       + '<div class="atd-msg-meta">'+cfgEsc(m.actorName||'')+' · '+atdFmtHora(m.createdAt)+'</div>'
       + retryBtn
@@ -39354,6 +39424,14 @@ function atdEnviar(){
   if(!texto && !anexo) return;
   var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
   if(!atd) return;
+
+  // Canal web Vitre (2026-12-08) — conversa do site só recebe resposta HUMANA
+  // (o "simular mensagem do cliente" é exclusivo de conversas de teste do
+  // ChatVolt) e não aceita anexo pelo ERP neste MVP.
+  if(atd.channel==='site'){
+    if(anexo){ showToast('Envio de arquivo para o chat do site ainda não está disponível.', 'warn'); return; }
+    if(atd.modoAtendimento!=='humano'){ showToast('Assuma o atendimento para responder ao visitante do site.', 'warn'); return; }
+  }
 
   if(anexo){
     // Envio de anexo manual só existe no modo humano (envio real outbound
@@ -39747,6 +39825,7 @@ function atdRenderPainel(atd){
   html += '<div class="atd-painel-sec"><h4>Contato</h4>';
   html += '<div class="atd-painel-row"><span>Nome</span><span>'+cfgEsc(atd.nome||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Telefone</span><span>'+cfgEsc(atd.telefoneE164||'—')+'</span></div>';
+  if(atd.channel==='site') html += '<div class="atd-painel-row"><span>E-mail</span><span>'+cfgEsc(atd.email||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Empresa</span><span>'+cfgEsc(atd.empresa||'—')+'</span></div>';
   html += '<div class="atd-painel-row"><span>Responsável</span><span>'+cfgEsc(atd.responsavelNome||'Valéria')+'</span></div>';
   html += '</div>';
@@ -39756,6 +39835,26 @@ function atdRenderPainel(atd){
   html += '</div>';
   if(atd.resumo){
     html += '<div class="atd-painel-sec"><h4>Necessidade</h4><div style="font-size:12px;color:var(--text);line-height:1.5">'+cfgEsc(atd.resumo)+'</div></div>';
+  }
+  // Canal web Vitre (2026-12-08) — resumo comercial mantido pelo backend a cada turno. Só mostra o que
+  // foi identificado (nunca preenche campo vazio) e separa: recomendado × interesse × pedido confirmado.
+  if(atd.channel==='site' && atd.resumoComercial && typeof atd.resumoComercial==='object'){
+    var rc = atd.resumoComercial, brl = function(c){ return 'R$ '+(Number(c)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+    var row = function(k,v){ return v ? '<div class="atd-painel-row"><span>'+k+'</span><span>'+v+'</span></div>' : ''; };
+    var lista = function(arr){ return (Array.isArray(arr)&&arr.length) ? arr.map(function(x){ return cfgEsc(x.titulo||'')+(x.precoCents?' · '+brl(x.precoCents):''); }).join('<br>') : ''; };
+    var motivo = rc.motivoEncaminhamento ? cfgEsc(atdHumanReasonLabel(rc.motivoEncaminhamento)) : '';
+    var corpo = row('Finalidade', cfgEsc(rc.finalidade||''))
+      + row('Orçamento', rc.orcamentoMaxCents ? 'até '+brl(rc.orcamentoMaxCents) : '')
+      + row('Quantidade', rc.quantidade ? cfgEsc(String(rc.quantidade))+' un.' : '')
+      + row('Preferências', cfgEsc(rc.preferencias||''))
+      + row('Interesse (IA)', lista(rc.produtosDeInteresse))
+      + row('Recomendados', lista(rc.produtosRecomendados))
+      + row('Dúvidas', cfgEsc(rc.duvidasPendentes||''))
+      + row('Encaminhamento', motivo)
+      + row('Contato', rc.contatoInformado ? '✅ informado pelo visitante' : '');
+    html += '<div class="atd-painel-sec"><h4>Resumo comercial (site)</h4>'
+      + (corpo || '<div style="font-size:11px;color:var(--muted)">Ainda sem dados comerciais identificados.</div>')
+      + '<div style="font-size:10.5px;color:var(--muted);margin-top:4px">Pedido confirmado: nenhum — a confirmação é sempre do vendedor.</div></div>';
   }
   // RODADA 9, Bloco H — painel estruturado: dados que a ValerIA já extrai
   // da conversa em tempo real (valeria_briefings/{atendimentoId}), com
@@ -44287,53 +44386,33 @@ function siteShopifyPanel() {
   var p = document.getElementById('siteShopifyPanelDiv');
   if(!p) return;
   p.style.display = p.style.display==='none' ? '' : 'none';
-  // Load saved config
-  if(_SHOPIFY_CFG.url) document.getElementById('shopifyStoreUrl').value = _SHOPIFY_CFG.url;
-  if(_SHOPIFY_CFG.token) document.getElementById('shopifyToken').value = _SHOPIFY_CFG.token;
 }
 
+// P0 2026-12-08 — mantida só por compatibilidade (botão removido): nunca mais grava token no Firestore.
 function siteSalvarConfig() {
-  var url = (document.getElementById('shopifyStoreUrl').value||'').trim();
-  var token = (document.getElementById('shopifyToken').value||'').trim();
-  _SHOPIFY_CFG={url:url,token:token}; if(typeof _cloudSave==='function'&&_cloudReady) _cloudSave('shopify_cfg',_SHOPIFY_CFG);
-  showToast('Configuração salva!','ok');
+  showToast('A configuração da Shopify agora fica no servidor do ERP.','ok');
 }
 
 function siteShopifySync() {
-  var url = (document.getElementById('shopifyStoreUrl').value||'').trim();
-  var token = (document.getElementById('shopifyToken').value||'').trim();
-  if(!url || !token){ showToast('Preencha URL e Token antes de sincronizar.','warn'); return; }
-  // Save config
-  _SHOPIFY_CFG={url:url,token:token}; if(typeof _cloudSave==='function'&&_cloudReady) _cloudSave('shopify_cfg',_SHOPIFY_CFG);
   var stEl = document.getElementById('shopifySyncStatus');
   if(stEl) stEl.textContent = '⏳ Sincronizando...';
-
-  // Shopify Admin API - customers endpoint
-  var shopUrl = url.replace(/\/$/, '');
-  if(!shopUrl.includes('.myshopify.com')) shopUrl = shopUrl+'.myshopify.com';
-  var apiUrl = 'https://'+shopUrl+'/admin/api/2024-01/customers.json?limit=250';
-
-  fetch(apiUrl, {
-    headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' }
-  }).then(function(r){
-    if(!r.ok) throw new Error('HTTP '+r.status+' - verifique o token e a URL da loja.');
-    return r.json();
-  }).then(function(data){
-    var customers = data.customers || [];
+  if(!(window.firebase && firebase.functions)){ if(stEl) stEl.textContent='❌ Sem conexão com o servidor.'; return; }
+  firebase.functions().httpsCallable('shopifySincronizarClientes')({}).then(function(r){
+    var customers = (r && r.data && Array.isArray(r.data.leads)) ? r.data.leads : [];
     var added = 0, updated = 0;
     customers.forEach(function(c){
-      var existIdx = SITE_LEADS.findIndex(function(l){ return l.shopifyId===String(c.id); });
+      var existIdx = SITE_LEADS.findIndex(function(l){ return l.shopifyId===String(c.shopifyId); });
       var lead = {
-        id: existIdx>=0 ? SITE_LEADS[existIdx].id : 'sl'+c.id,
-        shopifyId: String(c.id),
-        nome: (c.first_name||'') + ' ' + (c.last_name||''),
+        id: existIdx>=0 ? SITE_LEADS[existIdx].id : 'sl'+c.shopifyId,
+        shopifyId: String(c.shopifyId),
+        nome: c.nome||'',
         email: c.email||'',
-        tel: c.phone||'',
-        cidade: (c.default_address&&c.default_address.city)||'',
-        dataCad: c.created_at||new Date().toISOString(),
-        origem: c.orders_count > 0 ? 'compra' : 'cadastro',
-        qtdPedidos: c.orders_count||0,
-        totalPedidos: parseFloat(c.total_spent||'0'),
+        tel: c.tel||'',
+        cidade: c.cidade||'',
+        dataCad: c.dataCad||new Date().toISOString(),
+        origem: c.origem==='compra' ? 'compra' : 'cadastro',
+        qtdPedidos: c.qtdPedidos||0,
+        totalPedidos: Number(c.totalPedidos)||0,
         status: existIdx>=0 ? SITE_LEADS[existIdx].status : 'novo',
         notas: existIdx>=0 ? SITE_LEADS[existIdx].notas : ''
       };
@@ -44344,14 +44423,9 @@ function siteShopifySync() {
     if(stEl) stEl.textContent = '✅ '+added+' novos · '+updated+' atualizados ('+customers.length+' total)';
     showToast(customers.length+' clientes sincronizados!','ok');
   }).catch(function(err){
-    if(stEl) stEl.textContent = '❌ Erro: '+err.message;
-    var msg = err.message||'';
-    if(msg.toLowerCase().includes('failed to fetch')||msg.toLowerCase().includes('cors')){
-      showToast('CORS bloqueado - use o Shopify Proxy App ou importe via CSV','warn');
-      if(stEl) stEl.innerHTML = '❌ CORS bloqueado pelo Shopify.<br><small>Solução: No Shopify Admin → Aplicativos → Criar app → ative CORS para o seu domínio, ou importe o CSV de clientes abaixo.</small>';
-    } else {
-      showToast('Erro ao sincronizar: '+err.message,'err');
-    }
+    var msg = (err && err.message) || 'falha desconhecida';
+    if(stEl) stEl.textContent = '❌ '+msg;
+    showToast('Não foi possível sincronizar com a Shopify: '+msg+' — você ainda pode importar o CSV de clientes.','err');
   });
 }
 

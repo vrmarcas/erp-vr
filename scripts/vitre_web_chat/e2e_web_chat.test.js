@@ -1,0 +1,490 @@
+/**
+ * e2e_web_chat.test.js — E2E do chat web Vitre contra o Firebase Emulator.
+ *
+ * O que é REAL aqui: a Cloud Function `valeriaWebChat` rodando no
+ * Functions Emulator (HTTP de verdade, CORS, roteamento, secrets do
+ * emulador), o Firestore Emulator com as Rules do repo, as Functions do ERP
+ * (`atdAssumirAtendimento`, `atdEnviarMensagemHumano`, `atdResolverAtendimento`,
+ * `atdDevolverParaValeria`, `atdSimularMensagemCliente`) executadas pelo
+ * código compilado real contra o mesmo Firestore, o cliente OpenAI real
+ * (`OpenAiToolCallingClient`) fazendo HTTP de verdade e o catálogo
+ * público real da Vitre (snapshot).
+ *
+ * O que é SIMULADO (declarado): o modelo de linguagem (servidor
+ * OpenAI-compatível local roteirizado — nenhuma chamada paga) e o host da
+ * loja (servindo o snapshot real). Validação com gpt-5-mini real e com a
+ * loja ao vivo fica pendente de autorização.
+ *
+ * Rodar via: node scripts/vitre_web_chat/run_e2e.js
+ */
+'use strict';
+const path = require('path');
+const crypto = require('crypto');
+const ROOT = path.join(__dirname, '..', '..');
+const PROJECT = 'demo-erp-homolog';
+if (!/^demo-/.test(PROJECT)) throw new Error('recusado: projeto não-demo');
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+process.env.CHATVOLT_API_KEY = 'e2e-fake-chatvolt-key'; // se algum ramo tentasse ChatVolt para o canal site, o contador de axios acusaria
+
+// ── interceptação de axios (usado pelo ERP para ChatVolt) — prova de não interferência ──
+const axios = require(path.join(ROOT, 'functions', 'node_modules', 'axios'));
+const axiosCalls = [];
+for (const m of ['get', 'post', 'patch', 'put', 'delete', 'request']) {
+  const orig = axios[m].bind(axios);
+  axios[m] = function (...a) { axiosCalls.push({ m, url: String(a[0] && a[0].url || a[0]) }); return Promise.reject(new Error('E2E: chamada externa bloqueada')); };
+  void orig;
+}
+const adminErp = require(path.join(ROOT, 'functions', 'node_modules', 'firebase-admin'));
+if (!adminErp.apps.length) adminErp.initializeApp({ projectId: PROJECT });
+const db = adminErp.firestore();
+const atd = require(path.join(ROOT, 'functions', 'lib', 'atendimentos.js'));
+const adminVal = require(path.join(ROOT, 'functions-valeria', 'node_modules', 'firebase-admin'));
+if (!adminVal.apps.length) adminVal.initializeApp({ projectId: PROJECT });
+const budget = require(path.join(ROOT, 'functions-valeria', 'lib', 'valeria_core', 'channel_budget_guard.js'));
+const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
+
+const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1/valeriaWebChat`;
+const ORIGIN = 'http://localhost:5055';
+const STORE = 'https://vitredecor.com';
+const COMERCIAL = { uid: 'e2e_web_vitre_comercial', nome: 'Bruna Vendas' };
+const ctxCom = { auth: { uid: COMERCIAL.uid, token: { role: 'comercial' } } };
+
+let passed = 0, failed = 0;
+const evidencias = [];
+async function test(desc, fn) {
+  try { await fn(); console.log('  ✅ ' + desc); passed++; evidencias.push({ desc, ok: true }); }
+  catch (e) { console.log('  ❌ ' + desc + '\n     ' + (e && e.stack || e)); failed++; evidencias.push({ desc, ok: false, erro: String(e && e.message || e) }); }
+}
+function assert(c, msg) { if (!c) throw new Error(msg || 'assert falhou'); }
+function eq(a, b, msg) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg || 'diferente'} — esperado ${JSON.stringify(b)}, obtido ${JSON.stringify(a)}`); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const cid = () => crypto.randomBytes(8).toString('hex');
+
+async function call(route, { method = 'GET', token, body, origin = ORIGIN } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (origin) headers.Origin = origin;
+  if (token) headers['X-Valeria-Session'] = token;
+  const r = await fetch(FN + route, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const raw = await r.text();
+  let json = null; try { json = JSON.parse(raw); } catch (e) {}
+  return { status: r.status, json, raw, acao: r.headers.get('access-control-allow-origin') };
+}
+async function setCfg(patch) {
+  await db.collection('erp_vr').doc('valeria_web_config').set(patch, { merge: true });
+}
+async function novaSessao() {
+  const r = await call('/session', { method: 'POST', body: {} });
+  assert(r.status === 201, 'sessão não criada: ' + r.status + ' ' + r.raw);
+  return r.json.token;
+}
+async function enviar(token, text, extra = {}) {
+  await sleep(650); // respeita o intervalo mínimo configurado
+  return call('/message', { method: 'POST', token, body: { text, clientMessageId: cid(), pagePath: '/products/teste', ...extra } });
+}
+async function atdIdDe(token) {
+  const h = crypto.createHash('sha256').update(token).digest('hex');
+  return (await db.collection('valeria_web_sessions').doc(h).get()).data().atendimentoId;
+}
+
+(async function main() {
+  const oai = await startFakeOpenAI(18089);
+  const shop = await startFakeShopify(18090);
+  const productsById = new Map(shop.products.map((p) => [String(p.id), p]));
+  console.log('\n=== E2E chat web Vitre (Functions + Firestore Emulator) ===\n');
+
+  // seed: usuário Comercial do ERP + doc de catálogo interno com CUSTO (para provar que nunca vaza)
+  await db.collection('erp_vr_usuarios').doc(COMERCIAL.uid).set({ nome: COMERCIAL.nome, funcao: 'comercial', ativo: 1 });
+  await db.collection('erp_vr_usuarios').doc('e2e_web_vitre_master').set({ nome: 'Master E2E', funcao: 'master', ativo: 1 });
+  const skuComCusto = shop.products.find((p) => p.variants[0].sku).variants[0].sku;
+  await db.collection('vitre_produtos').doc(skuComCusto).set({ sku: skuComCusto, nome: 'interno', custo: 77.77, margem: 0.61, fornecedor: 'Fornecedor Secreto LTDA' });
+
+  await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, markConversationsAsTest: true, dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
+
+  let A, B, atdA;
+
+  await test('1. /status responde canal ligado; CORS ecoa só a origem permitida', async () => {
+    const r = await call('/status');
+    eq(r.status, 200); eq(r.json.enabled, true); eq(r.acao, ORIGIN);
+  });
+
+  await test('2. origem não permitida → 403 (CORS como complemento, não autenticação)', async () => {
+    const r = await call('/session', { method: 'POST', body: {}, origin: 'https://evil.example' });
+    eq(r.status, 403); eq(r.json.code, 'ORIGIN_NOT_ALLOWED');
+  });
+
+  await test('3. sessão criada sem cadastro; token forte; só o hash fica no Firestore', async () => {
+    A = await novaSessao(); B = await novaSessao();
+    assert(/^vws_[A-Za-z0-9_-]{43}$/.test(A), 'formato do token');
+    const snap = await db.collection('valeria_web_sessions').get();
+    const raw = JSON.stringify(snap.docs.map((d) => d.data()));
+    assert(!raw.includes(A) && !raw.includes(B), 'token em claro no Firestore');
+  });
+
+  await test('4. consulta e recomendação com produtos REAIS: cartões com foto, preço vigente e URL corretos', async () => {
+    const r = await enviar(A, 'Procuro um organizador de maquiagem');
+    eq(r.status, 200, 'status'); eq(r.json.aiReplied, true);
+    const v = r.json.messages.find((m) => m.from === 'valeria');
+    assert(v, 'sem resposta da ValerIA');
+    assert(v.cards.length >= 1, 'sem cartões');
+    for (const c of v.cards) {
+      const p = productsById.get(c.productId);
+      assert(p, 'cartão de produto inexistente ' + c.productId);
+      eq(c.url, `${STORE}/products/${p.handle}`, 'URL');
+      const min = Math.min(...p.variants.map((x) => Math.round(Number(x.price) * 100)));
+      eq(c.priceCents, min, 'preço do cartão = preço vigente da loja');
+      assert(!c.image || c.image.startsWith('https://cdn.shopify.com/'), 'imagem fora da CDN');
+    }
+    const p0 = productsById.get(v.cards[0].productId);
+    assert(/maquiagem|make/i.test(p0.title), 'recomendação irrelevante: ' + p0.title);
+    const precoTexto = (v.text.match(/R\$\s?[\d.,]+/) || [])[0];
+    assert(precoTexto, 'texto sem preço');
+    evidencias.push({ amostra: { pergunta: 'Procuro um organizador de maquiagem', resposta: v.text, cartoes: v.cards.map((c) => ({ title: c.title, url: c.url, preco: c.priceCents })) } });
+    atdA = await atdIdDe(A);
+  });
+
+  await test('5. atendimento no ERP: canal site, marca Vitre, teste, mensagens + rastro + custo registrado', async () => {
+    const d = (await db.collection('atendimentos').doc(atdA).get()).data();
+    eq(d.channel, 'site'); eq(d.marca, 'vitre'); eq(d.canalLabel, 'E-commerce'); eq(d.isTeste, true); eq(d.modoAtendimento, 'valeria');
+    const msgs = (await db.collection('atendimentos').doc(atdA).collection('mensagens').orderBy('createdAt').get()).docs.map((x) => x.data());
+    eq(msgs.map((m) => m.actorType), ['customer', 'valeria']);
+    assert(msgs[1].meta && msgs[1].meta.costUsd > 0, 'custo não registrado');
+    const tr = await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atdA).get();
+    eq(tr.size, 1); eq(tr.docs[0].data().stopReason, 'FINAL_TEXT');
+    const st = await budget.getChannelBudgetStatus({ channelId: 'web_vitre', maxCostUsdPerDay: 0.769, perCallReserveUsd: 0.02 });
+    assert(st.costUsdActual > 0 && st.costUsdReserved < 0.02, 'reserva não reconciliada: ' + JSON.stringify(st));
+  });
+
+  await test('6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor', async () => {
+    const req = oai.stats.requests[0];
+    assert(/Vitre Decor/.test(req.system) && !/VR Marcas/.test(req.system), 'prompt errado');
+    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
+    eq(req.auth, 'Bearer e2e-fake-openai-key-not-real');
+    eq(req.model, 'gpt-5-mini');
+  });
+
+  await test('7. nenhuma exposição de dado interno (custo/margem/fornecedor/meta/ids internos) nas respostas públicas', async () => {
+    const r1 = await call('/poll?after=0', { token: A });
+    const r2 = await call('/session', { method: 'POST', token: A, body: {} });
+    for (const raw of [r1.raw, r2.raw]) {
+      for (const proibido of ['custo', 'margem', 'Fornecedor Secreto', '77.77', 'costUsd', 'promptVersion', 'sessionHash', 'webSessionHash', 'atendimentoId', 'e2e-fake-openai', 'OPENAI']) {
+        assert(!raw.includes(proibido), 'vazou: ' + proibido);
+      }
+    }
+    eq(r2.json.resumed, true);
+  });
+
+  await test('8. preço inventado pelo modelo é bloqueado (resposta segura, sem o valor)', async () => {
+    const r = await enviar(A, 'INVENTA_PRECO qual o valor?');
+    const v = r.json.messages.filter((m) => m.from === 'valeria').pop();
+    assert(!/12,34/.test(v.text), 'preço inventado chegou ao visitante');
+    const tr = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atdA).get()).docs.map((d) => d.data());
+    assert(tr.some((t) => t.guardResult === 'UNVERIFIED_PRICE'), 'guarda não registrou');
+  });
+
+  await test('9. link externo e desconto inventados são bloqueados', async () => {
+    const r = await enviar(A, 'LINK_FALSO tem promoção?');
+    assert(!JSON.stringify(r.json).includes('evil.example'), 'link externo chegou');
+    const r2 = await enviar(A, 'DESCONTO_FALSO tem desconto?');
+    assert(!/15%/.test(JSON.stringify(r2.json.messages)), 'desconto inventado chegou');
+  });
+
+  await test('10. isolamento: visitante B não vê nada de A, nem passando o atendimentoId de A', async () => {
+    const p = await call('/poll?after=0', { token: B });
+    eq(p.status, 200); eq(p.json.messages.length, 0);
+    const antes = (await db.collection('atendimentos').doc(atdA).collection('mensagens').get()).size;
+    const r = await enviar(B, 'oi', { atendimentoId: atdA });
+    eq(r.status, 200);
+    const depois = (await db.collection('atendimentos').doc(atdA).collection('mensagens').get()).size;
+    eq(depois, antes, 'mensagem de B caiu no atendimento de A');
+    const atdB = await atdIdDe(B);
+    assert(atdB !== atdA, 'mesmo atendimento');
+  });
+
+  await test('11. sessão alheia/forjada/ausente → 401 em poll e message', async () => {
+    const forjado = 'vws_' + crypto.randomBytes(32).toString('base64url');
+    eq((await call('/poll?after=0', { token: forjado })).status, 401);
+    eq((await call('/poll?after=0', { token: 'web_vitre_' + atdA })).status, 401);
+    eq((await call('/poll?after=0')).status, 401);
+    eq((await call('/message', { method: 'POST', token: forjado, body: { text: 'x', clientMessageId: cid() } })).status, 401);
+  });
+
+  await test('12. abuso: mensagem longa (413), rajada (429 TOO_FAST), teto diário da sessão (429)', async () => {
+    const C = await novaSessao();
+    eq((await enviar(C, 'x'.repeat(601))).status, 413);
+    // O Functions Emulator serializa requisições numa instância; por isso a rajada é provada com
+    // intervalo mínimo de 10 s (2ª mensagem chega bem antes disso). Em produção o gate é a mesma transação.
+    await setCfg({ minIntervalMsPerSession: 10000 });
+    const r1 = await call('/message', { method: 'POST', token: C, body: { text: 'oi', clientMessageId: cid() } });
+    const r2 = await call('/message', { method: 'POST', token: C, body: { text: 'oi de novo', clientMessageId: cid() } });
+    eq([r1.status, r2.status], [200, 429], 'rajada'); eq(r2.json.code, 'TOO_FAST');
+    await setCfg({ minIntervalMsPerSession: 500 });
+    await setCfg({ maxMessagesPerSessionPerDay: 2 });
+    const r3 = await enviar(C, 'oi');
+    eq(r3.status, 200);
+    const r4 = await enviar(C, 'oi');
+    eq(r4.status, 429); eq(r4.json.code, 'SESSION_DAILY_LIMIT');
+    await setCfg({ maxMessagesPerSessionPerDay: 40 });
+  });
+
+  await test('13. retry idempotente: mesmo clientMessageId não duplica mensagem nem chama a IA de novo', async () => {
+    const D = await novaSessao();
+    const id = cid();
+    await sleep(650);
+    await call('/message', { method: 'POST', token: D, body: { text: 'oi', clientMessageId: id } });
+    const n = oai.stats.calls;
+    await sleep(650);
+    const r = await call('/message', { method: 'POST', token: D, body: { text: 'oi', clientMessageId: id } });
+    eq(r.status, 200); eq(oai.stats.calls, n, 'IA chamada de novo');
+    const msgs = await db.collection('atendimentos').doc(await atdIdDe(D)).collection('mensagens').where('actorType', '==', 'customer').get();
+    eq(msgs.size, 1);
+  });
+
+  await test('14. kill switch do canal: enabled=false → widget some (/status) e nenhuma chamada de IA', async () => {
+    await setCfg({ enabled: false });
+    const n = oai.stats.calls;
+    eq((await call('/status')).json.enabled, false);
+    const r = await enviar(A, 'Procuro bandeja');
+    eq(r.status, 503); eq(r.json.code, 'CHANNEL_DISABLED');
+    eq(oai.stats.calls, n);
+    await setCfg({ enabled: true });
+  });
+
+  await test('15. kill switch da IA: aiEnabled=false → mensagem registrada, aviso honesto, zero IA', async () => {
+    await setCfg({ aiEnabled: false });
+    const n = oai.stats.calls;
+    const r = await enviar(A, 'Procuro bandeja');
+    eq(r.status, 200); eq(r.json.aiReplied, false); eq(r.json.reason, 'AI_UNAVAILABLE');
+    assert(r.json.messages.some((m) => m.from === 'system' && /pausada/.test(m.text)), 'sem aviso');
+    eq(oai.stats.calls, n);
+    await setCfg({ aiEnabled: true });
+  });
+
+  await test('16. teto diário esgotado → nenhuma chamada de IA e oferta de continuidade humana', async () => {
+    await setCfg({ dailyBudgetBrl: 0.01 });
+    const n = oai.stats.calls;
+    const r = await enviar(A, 'Procuro porta vinho');
+    eq(r.json.aiReplied, false); eq(r.json.reason, 'AI_UNAVAILABLE');
+    assert(r.json.messages.some((m) => m.from === 'system' && /Falar com a equipe/.test(m.text)), 'sem oferta humana');
+    eq(oai.stats.calls, n, 'IA chamada sem orçamento');
+    await setCfg({ dailyBudgetBrl: 5 });
+  });
+
+  await test('17. reserva atômica de orçamento sob 20 chamadas concorrentes: nunca passa do teto', async () => {
+    const cfg = { channelId: 'e2e_concorrencia', maxCostUsdPerDay: 0.1, perCallReserveUsd: 0.02 };
+    // Sob contenção extrema o Firestore pode abortar transações (ABORTED): isso é fail-closed
+    // (nenhuma chamada de IA sem reserva). A propriedade provada é: nunca passa do teto.
+    const rs = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => budget.reserveChannelBudget(cfg, 'k' + i)));
+    const ok = rs.filter((r) => r.status === 'fulfilled' && r.value.allowed).length;
+    assert(ok >= 1 && ok <= 5, 'reservas permitidas fora do esperado: ' + ok);
+    const st = await budget.getChannelBudgetStatus(cfg);
+    assert(st.costUsdReserved <= 0.1 + 1e-9, 'estourou o teto: ' + st.costUsdReserved);
+  });
+
+  await test('18. handoff pedido ao modelo → aguardando humano; IA bloqueada nas mensagens seguintes', async () => {
+    const r = await enviar(A, 'Quero falar com uma pessoa, por favor');
+    eq(r.json.aiReplied, true);
+    eq(r.json.state.aguardandoHumano, true);
+    const d = (await db.collection('atendimentos').doc(atdA).get()).data();
+    eq(d.status, 'aguardando_humano'); eq(d.requiresHuman, true);
+    const n = oai.stats.calls;
+    const r2 = await enviar(A, 'Alguém aí?');
+    eq(r2.json.aiReplied, false); eq(r2.json.reason, 'HUMAN'); eq(oai.stats.calls, n);
+  });
+
+  await test('19. vendedor ASSUME pelo ERP (sem ChatVolt/WhatsApp) e o visitante é avisado', async () => {
+    const ax = axiosCalls.length;
+    await atd.atdAssumirAtendimento.run({ atendimentoId: atdA }, ctxCom);
+    eq(axiosCalls.length, ax, 'ERP chamou serviço externo para canal site');
+    eq((await db.collection('atendimentos').doc(atdA).get()).data().modoAtendimento, 'humano');
+    eq((await db.collection('atendimentos').doc(atdA).get()).data().naoLidas, 0, 'assumir não zerou não lidas do site');
+    const p = await call('/poll?after=0', { token: A });
+    assert(p.json.messages.some((m) => m.from === 'system' && /equipe Vitre Decor entrou/.test(m.text)), 'aviso de entrada');
+    assert(!p.raw.includes('Bruna Vendas assumiu'), 'nome completo interno vazou');
+  });
+
+  await test('20. vendedor RESPONDE pelo ERP e a resposta chega ao widget pelo adaptador web', async () => {
+    const ax = axiosCalls.length;
+    const res = await atd.atdEnviarMensagemHumano.run({ atendimentoId: atdA, texto: 'Oi! Aqui é a Bruna, da Vitre. Posso te ajudar?', requestId: 'e2e_' + cid() }, ctxCom);
+    eq(res.enviadoAoCanal, true); eq(axiosCalls.length, ax, 'tentou ChatVolt');
+    const msg = (await db.collection('atendimentos').doc(atdA).collection('mensagens').where('actorType', '==', 'human').get()).docs[0].data();
+    eq(msg.deliveryStatus, 'sent'); eq(msg.provider, 'web');
+    const p = await call('/poll?after=0', { token: A });
+    const h = p.json.messages.find((m) => m.from === 'human');
+    assert(h && /Bruna/.test(h.text), 'resposta humana não chegou'); eq(h.authorName, 'Bruna');
+    eq(p.json.state.modo, 'humano');
+  });
+
+  await test('21. IA bloqueada durante atendimento humano; simulação de cliente recusada para canal site', async () => {
+    const n = oai.stats.calls;
+    const r = await enviar(A, 'Obrigada, Bruna!');
+    eq(r.json.aiReplied, false); eq(oai.stats.calls, n);
+    let erro = null;
+    try { await atd.atdSimularMensagemCliente.run({ atendimentoId: atdA, texto: 'x', requestId: 'e2e_' + cid() }, { auth: { uid: 'e2e_web_vitre_master', token: { role: 'master' } } }); } catch (e) { erro = e; }
+    assert(erro && /chat do site/.test(erro.message), 'simulação deveria ser recusada pelo guard do canal site: ' + (erro && erro.message));
+  });
+
+  await test('22. RESOLVER e REABERTURA legítima: nova mensagem reabre e devolve à ValerIA', async () => {
+    await atd.atdResolverAtendimento.run({ atendimentoId: atdA }, ctxCom);
+    eq((await db.collection('atendimentos').doc(atdA).get()).data().status, 'resolvido');
+    const n = oai.stats.calls;
+    const r = await enviar(A, 'Voltei! Procuro um porta vinho');
+    const d = (await db.collection('atendimentos').doc(atdA).get()).data();
+    eq(d.status, 'aberto'); eq(d.modoAtendimento, 'valeria');
+    eq(r.json.aiReplied, true); assert(oai.stats.calls > n, 'IA não voltou');
+  });
+
+  await test('23. "Falar com a equipe" no widget: contato exige consentimento; DEVOLVER reabre para a IA', async () => {
+    const r0 = await call('/handoff', { method: 'POST', token: B, body: { nome: 'Carla', email: 'carla@exemplo.com' } });
+    eq(r0.status, 400); eq(r0.json.code, 'CONSENT_REQUIRED');
+    const r1 = await call('/handoff', { method: 'POST', token: B, body: { nome: 'Carla', email: 'carla@exemplo.com', consent: true } });
+    eq(r1.status, 200); eq(r1.json.state.aguardandoHumano, true);
+    const atdB = await atdIdDe(B);
+    const d = (await db.collection('atendimentos').doc(atdB).get()).data();
+    eq(d.email, 'carla@exemplo.com'); eq(d.nome, 'Carla'); assert(d.consentimentoContato && d.consentimentoContato.aceito, 'consentimento');
+    const ax = axiosCalls.length;
+    await atd.atdDevolverParaValeria.run({ atendimentoId: atdB }, ctxCom);
+    eq(axiosCalls.length, ax);
+    const d2 = (await db.collection('atendimentos').doc(atdB).get()).data();
+    eq(d2.status, 'aberto'); eq(d2.modoAtendimento, 'valeria');
+    const r2 = await enviar(B, 'Procuro bandeja para servir');
+    eq(r2.json.aiReplied, true);
+  });
+
+  await test('24. vendedor assume NO MEIO de um turno da IA → resposta descartada (gate final)', async () => {
+    const E = await novaSessao();
+    await enviar(E, 'oi');
+    const atdE = await atdIdDe(E);
+    const pending = enviar(E, 'DEMORA procuro bandeja');
+    await sleep(2200);
+    await atd.atdAssumirAtendimento.run({ atendimentoId: atdE }, ctxCom);
+    const r = await pending;
+    eq(r.json.aiReplied, false);
+    const tr = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atdE).get()).docs.map((d) => d.data().stopReason);
+    assert(tr.includes('HUMAN_MODE'), 'rastro sem HUMAN_MODE: ' + tr);
+    const vals = (await db.collection('atendimentos').doc(atdE).collection('mensagens').where('actorType', '==', 'valeria').get()).size;
+    eq(vals, 1, 'só a resposta do "oi" pode existir');
+  });
+
+  await test('25. exclusão pelo visitante: mensagens apagadas, contato anonimizado, sessão revogada', async () => {
+    const atdB = await atdIdDe(B);
+    const r = await call('/forget', { method: 'POST', token: B, body: {} });
+    eq(r.status, 200);
+    eq((await db.collection('atendimentos').doc(atdB).collection('mensagens').get()).size, 0);
+    const d = (await db.collection('atendimentos').doc(atdB).get()).data();
+    eq(d.email, null); assert(d.exclusaoSolicitadaEm, 'sem registro de exclusão');
+    eq((await call('/poll?after=0', { token: B })).status, 401);
+  });
+
+  await test('26. limite de sessões por IP', async () => {
+    await setCfg({ maxSessionsPerIpPerHour: 1 });
+    const r = await call('/session', { method: 'POST', body: {} });
+    eq(r.status, 429); eq(r.json.code, 'IP_SESSION_LIMIT');
+    await setCfg({ maxSessionsPerIpPerHour: 200 });
+  });
+
+  await test('27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno', async () => {
+    assert(shop.stats.calls >= 1 && shop.stats.calls <= 4, 'chamadas à loja: ' + shop.stats.calls);
+    const meta = (await db.collection('vitre_shopify_catalog_cache').doc('meta').get()).data();
+    eq(meta.productCount, shop.products.length);
+  });
+
+  await test('28. Rules: navegador (sem Admin SDK) não lê sessões, configs, cache nem atendimentos', async () => {
+    for (const p of ['valeria_web_sessions/x', 'erp_vr/valeria_web_config', 'vitre_shopify_catalog_cache/meta', `atendimentos/${atdA}`, 'erp_vr/shopify_cfg']) {
+      const r = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents/${p}`);
+      eq(r.status, 403, 'leitura pública permitida em ' + p);
+    }
+  });
+
+  await test('29. conta restrita a 1 atendimento (padrão da revisão Meta) não opera atendimento do site pelos callables', async () => {
+    await db.collection('erp_vr_usuarios').doc('e2e_restrito').set({ nome: 'Revisor Simulado', funcao: 'comercial', ativo: 1, restritoAoAtendimentoId: 'demo_meta_app_review' });
+    const ctxR = { auth: { uid: 'e2e_restrito', token: { role: 'comercial' } } };
+    for (const fn of ['atdAssumirAtendimento', 'atdResolverAtendimento', 'atdDevolverParaValeria']) {
+      let erro = null; try { await atd[fn].run({ atendimentoId: atdA }, ctxR); } catch (e) { erro = e; }
+      assert(erro && /demonstração autorizado/.test(erro.message), fn + ' não bloqueou conta restrita');
+    }
+    let erro = null; try { await atd.atdEnviarMensagemHumano.run({ atendimentoId: atdA, texto: 'x', requestId: 'r_' + cid() }, ctxR); } catch (e) { erro = e; }
+    assert(erro && /demonstração autorizado/.test(erro.message), 'enviar não bloqueou conta restrita');
+  });
+
+  await test('30. teto TOTAL por período (rodada de homologação) não reinicia e bloqueia sem chamar IA', async () => {
+    const cfg = { channelId: 'e2e_periodo', maxCostUsdPerDay: 0.04, perCallReserveUsd: 0.02, periodKey: 'homolog-e2e' };
+    const a = await budget.reserveChannelBudget(cfg, 'p1', Date.UTC(2026, 11, 8, 12));
+    const b = await budget.reserveChannelBudget(cfg, 'p2', Date.UTC(2026, 11, 9, 12)); // outro dia, mesmo período
+    const c = await budget.reserveChannelBudget(cfg, 'p3', Date.UTC(2026, 11, 10, 12));
+    eq([a.allowed, b.allowed, c.allowed], [true, true, false]);
+  });
+
+  await test('31. BUG REAL: mudança de assunto com orçamento — mesmo se o modelo ancorar no assunto antigo e pedir teto R$ 999, os cartões respeitam R$ 200', async () => {
+    await setCfg({ maxSessionsPerIpPerHour: 200, minIntervalMsPerSession: 500 });
+    const F = await novaSessao();
+    await enviar(F, 'Quero um porta vinho');
+    const r = await enviar(F, 'Estou procurando um presente de até R$ 200. O que você me recomenda?');
+    const v = r.json.messages.filter((m) => m.from === 'valeria').pop();
+    assert(v.cards.length >= 1, 'sem cartões');
+    v.cards.forEach((c) => assert(c.priceCents <= 20000, 'cartão acima do orçamento: ' + c.title + ' ' + c.priceCents));
+    const atdF = await atdIdDe(F);
+    const d = (await db.collection('atendimentos').doc(atdF).get()).data();
+    eq(d.webContext.orcamentoMaxCents, 20000);
+    eq(d.resumoComercial.orcamentoMaxCents, 20000);
+    // o contexto enviado ao modelo destaca a mensagem atual e o orçamento
+    const req = oai.stats.requests[oai.stats.requests.length - 2];
+    assert(/MENSAGEM ATUAL DO CLIENTE/.test(req.system) && /ORÇAMENTO DO CLIENTE: até R\$ 200,00/.test(req.system), 'contexto sem destaque/orçamento');
+  });
+
+  await test('32. medida inventada pelo modelo nunca chega ao visitante (caso real "34cm x 11cm x 11cm")', async () => {
+    const G = await novaSessao();
+    await enviar(G, 'Quero um porta vinho');
+    const r = await enviar(G, 'MEDIDA_FALSA quanto mede o Cosenza?');
+    assert(!JSON.stringify(r.json.messages).includes('34cm'), 'medida inventada chegou');
+    const tr = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', await atdIdDe(G)).get()).docs.map((x) => x.data().guardResult);
+    assert(tr.some((g) => /MEASURE_STRIPPED/.test(g)), 'guarda de medida não registrou: ' + tr);
+  });
+
+  await test('33. quantidade: total unitário × 3 calculado pelo backend e aceito pela guarda', async () => {
+    const H2 = await novaSessao();
+    await enviar(H2, 'Quero um porta vinho');
+    const r = await enviar(H2, 'Posso comprar três unidades?');
+    const v = r.json.messages.filter((m) => m.from === 'valeria').pop();
+    assert(/três unidades ficam R\$ [\d.,]+ no total/i.test(v.text), 'total não veio: ' + v.text);
+  });
+
+  await test('34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento', async () => {
+    const J = await novaSessao();
+    const r1 = await enviar(J, 'Quero falar com uma pessoa');
+    eq(r1.json.offerContact, true, 'não ofereceu contato');
+    const r2 = await enviar(J, 'Pode sim: meu nome é Marina Teste e meu WhatsApp é (62) 99999-0000');
+    eq(r2.status, 200);
+    const d = (await db.collection('atendimentos').doc(await atdIdDe(J)).get()).data();
+    eq(d.nome, 'Marina Teste'); eq(d.telefoneE164, '+5562999990000');
+    eq(d.consentimentoContato.origem, 'chat');
+    eq(d.resumoComercial.contatoInformado, true);
+  });
+
+  await test('35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento', async () => {
+    const K = await novaSessao();
+    await enviar(K, 'Quero falar com uma pessoa');
+    const r = await call('/handoff', { method: 'POST', token: K, body: { nome: 'Paula', email: 'paula@exemplo.com', consent: true } });
+    eq(r.status, 200);
+    const msgs = (await call('/poll?after=0', { token: K })).json.messages.map((m) => m.text);
+    assert(msgs.some((t) => /Obrigada, Paula! Seu contato ficou registrado/.test(t)), 'sem agradecimento');
+    eq(msgs.filter((t) => /encaminhei|Registrei seu pedido/i.test(t)).length <= 1, true, 'encaminhamento repetido');
+  });
+
+  await test('36. visitantes anônimos: "Visitante #N" distinto, sequencial e estável; nome informado substitui; número permanece', async () => {
+    const V1 = await novaSessao(), V2 = await novaSessao();
+    await enviar(V1, 'oi'); await enviar(V2, 'oi');
+    const a1 = (await db.collection('atendimentos').doc(await atdIdDe(V1)).get()).data();
+    const a2 = (await db.collection('atendimentos').doc(await atdIdDe(V2)).get()).data();
+    assert(/^Visitante #\d+$/.test(a1.nome) && /^Visitante #\d+$/.test(a2.nome), 'formato: ' + a1.nome + ' / ' + a2.nome);
+    assert(a1.visitanteNumero !== a2.visitanteNumero, 'números iguais');
+    await enviar(V1, 'Quero um porta vinho');
+    eq((await db.collection('atendimentos').doc(await atdIdDe(V1)).get()).data().visitanteNumero, a1.visitanteNumero, 'número mudou');
+    assert(!JSON.stringify(a1).includes(V1), 'token na identificação');
+  });
+
+  console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);
+  console.log(`\n${passed} passaram, ${failed} falharam.`);
+  require('fs').writeFileSync(path.join(__dirname, 'e2e_last_result.json'), JSON.stringify({ when: new Date().toISOString(), passed, failed, openaiFakeCalls: oai.stats.calls, shopifyFakeCalls: shop.stats.calls, erpExternalCalls: axiosCalls.length, evidencias }, null, 2));
+  oai.server.close(); shop.server.close();
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

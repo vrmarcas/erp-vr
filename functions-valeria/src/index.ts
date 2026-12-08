@@ -59,3 +59,9 @@ export { valeriaMudarEtapa, valeriaFechamento } from "./crm_etapas";
 
 // ── Fase E: Tools de catálogo ValerIA 2.0 (gated por feature flag + allowlist) ─
 export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_tools";
+
+// ── ValerIA omnichannel — canal web (chat do e-commerce Vitre Decor), 2026-12-08.
+// Núcleo compartilhado em src/valeria_core/ (extraído do branch Meta, sem
+// transporte); adaptador web em src/web_channel/. Desligado por padrão
+// (erp_vr/valeria_web_config.enabled ausente = canal fechado).
+export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_http";

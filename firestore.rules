@@ -217,7 +217,12 @@ service cloud.firestore {
                   'crm_base_idx_meta', 'clientes', 'clientes_lixeira',
                   'erp_client_history', 'erp_vendedores', 'erp_metas_vendedor',
                   'erp_posvendas', 'erp_orc_produtos', 'chatvolt_agent_id',
-                  'chatvolt_fase', 'chatvolt_marca', 'shopify_cfg']
+                  'chatvolt_fase', 'chatvolt_marca']
+        // P0 2026-12-08 — 'shopify_cfg' REMOVIDO desta lista: o doc pode
+        // conter um token Admin legado da Shopify. Sem nenhuma regra que o
+        // libere, cai no deny padrão (nenhum perfil lê/grava pelo
+        // navegador); a sincronização agora é server-side
+        // (shopifySincronizarClientes, token no Secret Manager).
         || docId.matches('crm_base_idx_[0-9]+')
       );
 

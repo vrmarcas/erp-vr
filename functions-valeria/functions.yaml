@@ -272,7 +272,36 @@
         { "key": "VALERIA_BEARER_SECRET_PREV" }
       ],
       "httpsTrigger": {}
+    },
+    "valeriaWebChat": {
+      "platform": "gcfv1",
+      "entryPoint": "valeriaWebChat",
+      "availableMemoryMb": 512,
+      "timeoutSeconds": 60,
+      "minInstances": null,
+      "maxInstances": 10,
+      "ingressSettings": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "secretEnvironmentVariables": [
+        { "key": "VALERIA_VITRE_OPENAI_API_KEY" }
+      ],
+      "httpsTrigger": {}
+    },
+    "valeriaWebCatalogSync": {
+      "platform": "gcfv1",
+      "entryPoint": "valeriaWebCatalogSync",
+      "availableMemoryMb": 256,
+      "timeoutSeconds": 120,
+      "minInstances": null,
+      "maxInstances": null,
+      "ingressSettings": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "scheduleTrigger": { "schedule": "every 30 minutes", "timeZone": null, "retryConfig": {} }
     }
   },
-  "requiredAPIs": []
+  "requiredAPIs": [
+    { "api": "cloudscheduler.googleapis.com", "reason": "Needed for scheduled functions." }
+  ]
 }

@@ -22,7 +22,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import axios from "axios";
-import { getCallerVerificado, requireRole, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
+import { getCallerVerificado, requireRole, requireAtendimentoAuthorized, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
 import { ChatVoltProvider, VALERIA_AGENT_ID, VALERIA_ORGANIZATION_ID } from "./chatvolt_provider";
 import { AIProvider } from "./ai_provider";
 import { checkAuth } from "./valeria";
@@ -54,6 +54,16 @@ const provider: AIProvider = new ChatVoltProvider();
 // classificacao: 'catalogo' | 'recompra' | 'projeto_sob_medida' | 'nao_classificado'
 // marca: 'vitre' | 'vr' | 'misto' | 'indefinido'
 // actorType (mensagens): 'customer' | 'valeria' | 'human' | 'system'
+
+/**
+ * Canal web Vitre (2026-12-08) — conversas do chat do site (`channel:"site"`)
+ * têm adaptador PRÓPRIO: a resposta humana é só gravada em `/mensagens` e
+ * o widget a recebe pelo endpoint `valeriaWebChat/poll` (functions-valeria).
+ * Nunca tenta ChatVolt nem WhatsApp para elas.
+ */
+function isCanalWebSite(atd: FirebaseFirestore.DocumentData | undefined): boolean {
+  return !!atd && atd.channel === "site";
+}
 
 function db() {
   return admin.firestore();
@@ -420,6 +430,9 @@ export const atdSimularMensagemCliente = functions
     if (!atd.isTeste) {
       throw new functions.https.HttpsError("failed-precondition", "Simular mensagem de cliente só é permitido em conversas de teste.");
     }
+    if (isCanalWebSite(atd)) {
+      throw new functions.https.HttpsError("failed-precondition", "Conversas do chat do site não aceitam mensagem simulada — use o próprio widget para testar.");
+    }
 
     const acquired = await acquireIdem("atendimentos_idem", `atd_sim:${atendimentoId}:${requestId}`);
     if (!acquired) {
@@ -696,6 +709,8 @@ export const atdEnviarMensagemHumano = functions
   const texto = String(data?.texto || "").trim();
   const requestId = String(data?.requestId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  // 2026-12-08 — conta restrita (ex.: revisão Meta) nunca opera outro atendimento por este callable (Admin SDK ignora Rules).
+  requireAtendimentoAuthorized(caller, atendimentoId);
   if (!texto) throw new functions.https.HttpsError("invalid-argument", "texto obrigatório.");
   if (!requestId) throw new functions.https.HttpsError("invalid-argument", "requestId obrigatório.");
 
@@ -737,7 +752,7 @@ export const atdEnviarMensagemHumano = functions
   let providerMessageIdReal: string | null = null;
   const providerConversationId = (atd.providerConversationId as string | null) ?? atendimentoId;
   const apiKey = process.env.CHATVOLT_API_KEY;
-  if (apiKey && atd.channel && atd.channel !== "erp_web") {
+  if (apiKey && atd.channel && atd.channel !== "erp_web" && !isCanalWebSite(atd)) {
     try {
       const convResp = await axios.get(
         `https://app.chatvolt.ai/api/conversations/${providerConversationId}`,
@@ -775,12 +790,14 @@ export const atdEnviarMensagemHumano = functions
     actorName: nome,
     text: texto,
     attachments: [],
-    deliveryStatus: enviadoAoCanal ? "sent" : (atd.channel === "erp_web" ? "sent" : "failed"),
-    provider: enviadoAoCanal ? "chatvolt" : "erp",
+    // Canal site: "sent" = disponível ao widget (entrega pelo poll do adaptador web).
+    deliveryStatus: enviadoAoCanal || atd.channel === "erp_web" || isCanalWebSite(atd) ? "sent" : "failed",
+    provider: enviadoAoCanal ? "chatvolt" : (isCanalWebSite(atd) ? "web" : "erp"),
+    ...(isCanalWebSite(atd) ? { visibleToVisitor: true } : {}),
     createdAt: now,
   });
-  await snap.ref.set({ ultimaMensagem: texto, ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
-  return { ok: true, jaProcessado: false, enviadoAoCanal };
+  await snap.ref.set({ ultimaMensagem: texto, ultimaInteracaoEm: now, updatedAt: now, ...(isCanalWebSite(atd) ? { naoLidas: 0 } : {}) }, { merge: true });
+  return { ok: true, jaProcessado: false, enviadoAoCanal: enviadoAoCanal || isCanalWebSite(atd) };
 });
 
 // ── 3b. Confirmar pagamento (Sprint P1.3 — fluxo Pix Troféu GoJovem) ───────
@@ -894,6 +911,7 @@ export const atdAssumirAtendimento = functions
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
   const atd = snap.data()!;
 
@@ -908,12 +926,17 @@ export const atdAssumirAtendimento = functions
       assumedBy: caller.uid,
       assumedAt: now,
       updatedAt: now,
+      // Canal site (2026-12-08): assumir = conversa lida (contador da aba E-commerce). Outros canais inalterados.
+      ...(isCanalWebSite(atd) ? { naoLidas: 0 } : {}),
     },
     { merge: true }
   );
   // Silencia a IA de verdade no canal (WhatsApp real inclusive) — nunca só
-  // localmente no ERP, ver setChatvoltAiEnabled.
-  await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, false);
+  // localmente no ERP, ver setChatvoltAiEnabled. Canal site: a própria
+  // ValerIA web relê modoAtendimento no início e no fim de cada turno.
+  if (!isCanalWebSite(atd)) {
+    await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, false);
+  }
   const sysRef = snap.ref.collection(SUB_MSG).doc();
   await sysRef.set({
     id: sysRef.id, atendimentoId, providerMessageId: null, idempotencyKey: null,
@@ -934,15 +957,22 @@ export const atdDevolverParaValeria = functions
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
   const atd = snap.data()!;
 
   const now = Date.now();
   await snap.ref.set(
-    { modoAtendimento: "valeria", responsavelUid: null, responsavelNome: null, resumedAt: now, updatedAt: now },
+    {
+      modoAtendimento: "valeria", responsavelUid: null, responsavelNome: null, resumedAt: now, updatedAt: now,
+      // Canal site: a ValerIA web não responde enquanto status=aguardando_humano — devolver reabre de verdade.
+      ...(isCanalWebSite(atd) ? { status: "aberto", requiresHuman: false } : {}),
+    },
     { merge: true }
   );
-  await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, true);
+  if (!isCanalWebSite(atd)) {
+    await setChatvoltAiEnabled((atd.providerConversationId as string | null) ?? atendimentoId, true);
+  }
   const nome = await nomeStaff(caller.uid);
   const sysRef = snap.ref.collection(SUB_MSG).doc();
   await sysRef.set({
@@ -962,11 +992,12 @@ export const atdResolverAtendimento = functions.https.onCall(async (data, contex
 
   const atendimentoId = String(data?.atendimentoId || "").trim();
   if (!atendimentoId) throw new functions.https.HttpsError("invalid-argument", "atendimentoId obrigatório.");
+  requireAtendimentoAuthorized(caller, atendimentoId);
   const snap = await carregarAtendimento(atendimentoId);
 
   const now = Date.now();
   // Sprint P1.0 — resolver limpa a pendência de handoff (nunca apaga histórico).
-  await snap.ref.set({ status: "resolvido", requiresHuman: false, updatedAt: now }, { merge: true });
+  await snap.ref.set({ status: "resolvido", requiresHuman: false, updatedAt: now, ...(isCanalWebSite(snap.data()) ? { naoLidas: 0 } : {}) }, { merge: true });
   await writeAudit("atendimentos_audit_log", "resolver", caller.uid, caller.role, { atendimentoId });
   return { ok: true };
 });

@@ -1,0 +1,172 @@
+{
+  "when": "2026-12-08T23:30:15.728Z",
+  "passed": 36,
+  "failed": 0,
+  "openaiFakeCalls": 45,
+  "shopifyFakeCalls": 1,
+  "erpExternalCalls": 0,
+  "evidencias": [
+    {
+      "desc": "1. /status responde canal ligado; CORS ecoa só a origem permitida",
+      "ok": true
+    },
+    {
+      "desc": "2. origem não permitida → 403 (CORS como complemento, não autenticação)",
+      "ok": true
+    },
+    {
+      "desc": "3. sessão criada sem cadastro; token forte; só o hash fica no Firestore",
+      "ok": true
+    },
+    {
+      "amostra": {
+        "pergunta": "Procuro um organizador de maquiagem",
+        "resposta": "Separei estas opções. A Organizador de Maquiagem em Acrílico Cesena sai por R$ 265,00 e está disponível. Quer que eu compare com outra?",
+        "cartoes": [
+          {
+            "title": "Organizador de Maquiagem em Acrílico Cesena",
+            "url": "https://vitredecor.com/products/acrilicos-organizador-de-maquiagem-cesena-336154875",
+            "preco": 26500
+          },
+          {
+            "title": "Organizador de Maquiagem Ancona em Acrílico",
+            "url": "https://vitredecor.com/products/acrilicos-organizador-de-maquiagem-ancona-336155617",
+            "preco": 42000
+          }
+        ]
+      }
+    },
+    {
+      "desc": "4. consulta e recomendação com produtos REAIS: cartões com foto, preço vigente e URL corretos",
+      "ok": true
+    },
+    {
+      "desc": "5. atendimento no ERP: canal site, marca Vitre, teste, mensagens + rastro + custo registrado",
+      "ok": true
+    },
+    {
+      "desc": "6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor",
+      "ok": true
+    },
+    {
+      "desc": "7. nenhuma exposição de dado interno (custo/margem/fornecedor/meta/ids internos) nas respostas públicas",
+      "ok": true
+    },
+    {
+      "desc": "8. preço inventado pelo modelo é bloqueado (resposta segura, sem o valor)",
+      "ok": true
+    },
+    {
+      "desc": "9. link externo e desconto inventados são bloqueados",
+      "ok": true
+    },
+    {
+      "desc": "10. isolamento: visitante B não vê nada de A, nem passando o atendimentoId de A",
+      "ok": true
+    },
+    {
+      "desc": "11. sessão alheia/forjada/ausente → 401 em poll e message",
+      "ok": true
+    },
+    {
+      "desc": "12. abuso: mensagem longa (413), rajada (429 TOO_FAST), teto diário da sessão (429)",
+      "ok": true
+    },
+    {
+      "desc": "13. retry idempotente: mesmo clientMessageId não duplica mensagem nem chama a IA de novo",
+      "ok": true
+    },
+    {
+      "desc": "14. kill switch do canal: enabled=false → widget some (/status) e nenhuma chamada de IA",
+      "ok": true
+    },
+    {
+      "desc": "15. kill switch da IA: aiEnabled=false → mensagem registrada, aviso honesto, zero IA",
+      "ok": true
+    },
+    {
+      "desc": "16. teto diário esgotado → nenhuma chamada de IA e oferta de continuidade humana",
+      "ok": true
+    },
+    {
+      "desc": "17. reserva atômica de orçamento sob 20 chamadas concorrentes: nunca passa do teto",
+      "ok": true
+    },
+    {
+      "desc": "18. handoff pedido ao modelo → aguardando humano; IA bloqueada nas mensagens seguintes",
+      "ok": true
+    },
+    {
+      "desc": "19. vendedor ASSUME pelo ERP (sem ChatVolt/WhatsApp) e o visitante é avisado",
+      "ok": true
+    },
+    {
+      "desc": "20. vendedor RESPONDE pelo ERP e a resposta chega ao widget pelo adaptador web",
+      "ok": true
+    },
+    {
+      "desc": "21. IA bloqueada durante atendimento humano; simulação de cliente recusada para canal site",
+      "ok": true
+    },
+    {
+      "desc": "22. RESOLVER e REABERTURA legítima: nova mensagem reabre e devolve à ValerIA",
+      "ok": true
+    },
+    {
+      "desc": "23. \"Falar com a equipe\" no widget: contato exige consentimento; DEVOLVER reabre para a IA",
+      "ok": true
+    },
+    {
+      "desc": "24. vendedor assume NO MEIO de um turno da IA → resposta descartada (gate final)",
+      "ok": true
+    },
+    {
+      "desc": "25. exclusão pelo visitante: mensagens apagadas, contato anonimizado, sessão revogada",
+      "ok": true
+    },
+    {
+      "desc": "26. limite de sessões por IP",
+      "ok": true
+    },
+    {
+      "desc": "27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno",
+      "ok": true
+    },
+    {
+      "desc": "28. Rules: navegador (sem Admin SDK) não lê sessões, configs, cache nem atendimentos",
+      "ok": true
+    },
+    {
+      "desc": "29. conta restrita a 1 atendimento (padrão da revisão Meta) não opera atendimento do site pelos callables",
+      "ok": true
+    },
+    {
+      "desc": "30. teto TOTAL por período (rodada de homologação) não reinicia e bloqueia sem chamar IA",
+      "ok": true
+    },
+    {
+      "desc": "31. BUG REAL: mudança de assunto com orçamento — mesmo se o modelo ancorar no assunto antigo e pedir teto R$ 999, os cartões respeitam R$ 200",
+      "ok": true
+    },
+    {
+      "desc": "32. medida inventada pelo modelo nunca chega ao visitante (caso real \"34cm x 11cm x 11cm\")",
+      "ok": true
+    },
+    {
+      "desc": "33. quantidade: total unitário × 3 calculado pelo backend e aceito pela guarda",
+      "ok": true
+    },
+    {
+      "desc": "34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento",
+      "ok": true
+    },
+    {
+      "desc": "35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento",
+      "ok": true
+    },
+    {
+      "desc": "36. visitantes anônimos: \"Visitante #N\" distinto, sequencial e estável; nome informado substitui; número permanece",
+      "ok": true
+    }
+  ]
+}
