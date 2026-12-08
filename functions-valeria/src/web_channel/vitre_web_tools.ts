@@ -349,7 +349,23 @@ const INTERNAL_RE = /\b(buscar_produtos|mostrar_produtos|detalhar_produto|compar
 
 /** Remove linhas que expõem nome de ferramenta/ids internos (o modelo às vezes "escreve" a chamada). */
 export function stripInternalMentions(text: string): string {
-  return text.split("\n").filter((l) => !INTERNAL_RE.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return text
+    // códigos internos de motivo citados no texto ("com o motivo \"pedido_personalizado\"")
+    .replace(/\s*,?\s*(com o |pelo )?motivo\s*["“]?(pedido_personalizado|pedido_do_cliente|pos_venda|duvida_sem_dado|insatisfacao|outro)["”]?/gi, "")
+    .split("\n").filter((l) => !INTERNAL_RE.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// Capacidades que a ValerIA NÃO tem (achado real: "me diz o CEP que eu calculo o frete").
+const FALSE_CAPABILITY_RE = /((que\s+eu|eu|posso|vou|consigo)\s+(te\s+)?calcul\w*|calculo\s+(o|seu|agora|pra|para)\b|(me\s+(diz|diga|passa|passe|informe|manda)|qual\s+(é\s+)?(o\s+)?seu|informe\s+(o\s+)?seu)\s+(o\s+)?cep)/i;
+
+/** Remove frases que prometem calcular frete/prazo ou pedem CEP; acrescenta a orientação correta uma vez. */
+export function stripFalseCapabilities(text: string): { text: string; removed: number } {
+  const parts = text.split(/(?<=[.!?])\s+|\n/);
+  let removed = 0;
+  const kept = parts.filter((p) => { if (FALSE_CAPABILITY_RE.test(p)) { removed++; return false; } return true; });
+  let out = kept.join(" ").replace(/\s{2,}/g, " ").trim();
+  if (removed && !/checkout|carrinho/i.test(out)) out += " Você vê o valor e o prazo do frete informando o CEP no carrinho.";
+  return { text: out, removed };
 }
 
 const TITLE_STOP = new Set(["em", "de", "da", "do", "para", "com", "e", "acrilico", "vitre", "decor", "a", "o"]);

@@ -26,7 +26,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, executeVitreTool, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, executeVitreTool, stripFalseCapabilities, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -259,6 +259,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (finalText) {
     // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
     finalText = stripInternalMentions(finalText);
+    const cap = stripFalseCapabilities(finalText);
+    finalText = cap.text;
     // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
     const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
@@ -268,7 +270,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     for (const mp of mentioned) if (allowed(mp) && cards.length < 3 && !cards.some((c) => c.productId === mp.productId)) cards = [...cards, toCard(mp)];
     // Medidas: só números presentes nas fichas verificadas (ou ditos pelo visitante).
     const measureNums = new Set<string>();
-    for (const rp of ref.values()) for (const t of [...rp.dimensions, ...rp.materials, ...rp.variants.map((v) => v.title)]) numbersIn(t).forEach((n) => measureNums.add(n));
+    // Fonte: dados da ficha (medidas, materiais, variantes e o texto da descrição da loja) — sempre do catálogo.
+    for (const rp of ref.values()) for (const t of [...rp.dimensions, ...rp.materials, ...rp.variants.map((v) => v.title), rp.description]) numbersIn(t).forEach((n) => measureNums.add(n));
     for (const t of visitorTexts) numbersIn(t).forEach((n) => measureNums.add(n));
     const meas = stripUnverifiedMeasures(finalText, measureNums);
     if (meas.removed) finalText = meas.text || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
@@ -278,6 +281,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     // Valores que o PRÓPRIO visitante escreveu (ex.: "até R$ 300") podem ser repetidos — não são preço de produto.
     for (const t of visitorTexts) for (const c of extractMentionedAmountsCents(t)) ctx.verifiedPricesCents.add(c);
     if (meas.removed) guardResult = `MEASURE_STRIPPED_${meas.removed}`;
+    if (cap.removed) guardResult = `${guardResult ? guardResult + "+" : ""}CAPABILITY_STRIPPED_${cap.removed}`;
     const verdict = guardCommercialOutput(finalText, {
       pricesCents: ctx.verifiedPricesCents,
       urls: ctx.verifiedUrls,

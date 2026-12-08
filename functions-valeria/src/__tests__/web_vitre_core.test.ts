@@ -468,3 +468,16 @@ describe("refinamento comercial (achados do teste pessoal, 2026-12-08)", () => {
     expect(st.orcamentoMaxCents).toBeNull();
   });
 });
+
+describe("refinamento comercial — sanitizadores (achados da rodada real A–D)", () => {
+  const { stripFalseCapabilities, stripInternalMentions } = require("../web_channel/vitre_web_tools");
+  test("remove promessa de calcular frete/pedir CEP e orienta para o carrinho", () => {
+    const r = stripFalseCapabilities("O Cesena está disponível por R$ 265,00. Quer que eu calcule agora para você? Se sim, me diz o CEP.");
+    expect(r.text).not.toMatch(/me diz o CEP|calcule/);
+    expect(r.text).toMatch(/carrinho/);
+    expect(stripFalseCapabilities("O frete e o prazo são calculados no carrinho com o CEP.").removed).toBe(0);
+  });
+  test("remove código interno de motivo do texto", () => {
+    expect(stripInternalMentions('Encaminhei seu pedido para uma vendedora com o motivo "pedido_personalizado". A equipe vai te responder.')).toBe("Encaminhei seu pedido para uma vendedora. A equipe vai te responder.");
+  });
+});
