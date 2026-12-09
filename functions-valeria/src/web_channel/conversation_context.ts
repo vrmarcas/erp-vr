@@ -26,6 +26,8 @@ export interface WebConversationState {
   personalizacao?: boolean;
   /** O visitante está comprando um presente (qualificação: destinatário/ocasião/faixa de valor antes de restringir as opções). */
   presente?: boolean;
+  /** Já fizemos o convite extra "como posso te chamar?" depois de uma resposta comercial (no máximo uma vez por sessão). */
+  nomePerguntado?: boolean;
 }
 
 export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [], nomeCliente: null };

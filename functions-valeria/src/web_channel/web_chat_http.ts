@@ -171,6 +171,25 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       return;
     }
 
+    // Diagnóstico de viewport (SÓ homologação: exige viewportDiag=true na config). Guarda apenas números de layout e tags de elementos
+    // (nunca mensagens, nunca dados pessoais); no máximo 40 linhas por chamada e limite por sessão.
+    if (route === "/diag" && req.method === "POST") {
+      if (!cfg.viewportDiag) { res.status(404).json({ ok: false }); return; }
+      if (!(await hitRateLimit(`diag_${session.sessionHash}`, 60_000, 30))) { res.status(429).json({ ok: false }); return; }
+      const NUM = ["t", "ih", "iw", "ch", "vvh", "vvw", "vvt", "vvl", "vvs", "vvp", "sy", "pt", "pb", "ph", "kb", "ae", "safe"];
+      const STR = ["ev", "pos", "ptop", "pbot", "phei", "ppb", "anc", "ver"];
+      const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 40).map((r) => {
+        const o: Record<string, number | string> = {}; const x = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+        for (const k of NUM) { const v = Number(x[k]); if (Number.isFinite(v) && Math.abs(v) < 1e6) o[k] = v; }
+        for (const k of STR) if (typeof x[k] === "string") o[k] = (x[k] as string).replace(/[^A-Za-z0-9_:+,.\- %]/g, "").slice(0, 160);
+        return o;
+      });
+      const ua = String(req.headers["user-agent"] ?? ""); const os = ua.match(/OS (\d+)[_.](\d+)/); const br = /CriOS/.test(ua) ? "chrome-ios" : /FxiOS/.test(ua) ? "firefox-ios" : /Safari/.test(ua) ? "safari" : "outro";
+      await admin.firestore().collection("valeria_web_diag").add({ createdAt: Date.now(), os: os ? `${os[1]}.${os[2]}` : null, browser: br, rows });
+      res.status(200).json({ ok: true, n: rows.length });
+      return;
+    }
+
     if (route === "/poll" && req.method === "GET") {
       if (!(await hitRateLimit(`poll_${session.sessionHash}`, 60_000, 40))) { res.status(429).json({ ok: false, code: "POLL_RATE_LIMIT" }); return; }
       const after = Number(req.query.after || 0) || 0;

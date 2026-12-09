@@ -879,6 +879,24 @@ async function atdIdDe(token) {
     eq(c.status, 'reserved', 'reserva recente (operação em execução) foi liberada');
   });
 
+  await test('IPH-7. nome: "Prazer" na página do produto preserva o produto (sem IA); nova sessão não herda nome e volta a perguntar', async () => {
+    const page = '/products/' + SINGLE.handle; const curto = SINGLE.title.split(' | ')[0].replace(/\s+(?:em|de)\s+Acr[ií]lico\b/i, '').trim(); const n0 = oai.stats.calls;
+    const A = await novaSessao();
+    const r3 = await enviar(A, 'Gabriel', { pagePath: page }); assert(/Prazer, Gabriel/.test(valeriaDe(r3).text) && valeriaDe(r3).text.includes(curto), valeriaDe(r3).text);
+    eq(oai.stats.calls, n0, 'gastou IA'); eq((await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data().nome, 'Gabriel');
+    const B = await novaSessao(); const rb = await enviar(B, 'Oi'); assert(/Como posso te chamar/.test(valeriaDe(rb).text), 'nova sessão não perguntou o nome'); assert((await db.collection('atendimentos').doc(await atdIdDe(B)).get()).data().nome.startsWith('Visitante'), 'herdou nome');
+  });
+
+  await test('IPH-8. diagnóstico de viewport: desligado = 404; ligado só guarda números/tags (sem texto de mensagem)', async () => {
+    const t = await novaSessao(); await enviar(t, 'Oi');
+    const off = await call('/diag', { method: 'POST', token: t, body: { rows: [{ ev: 'focus', vvh: 500 }] } }); eq(off.status, 404);
+    await setCfg({ viewportDiag: true });
+    const on = await call('/diag', { method: 'POST', token: t, body: { rows: [{ ev: 'focus<script>', vvh: 508, pb: 844, msg: 'texto secreto', anc: 'body:transform' }] } }); eq(on.status, 200);
+    const docs = (await db.collection('valeria_web_diag').get()).docs.map((d) => JSON.stringify(d.data()));
+    assert(docs.length >= 1 && !docs.some((x) => /texto secreto|</.test(x)), 'guardou conteúdo indevido'); assert(docs.some((x) => /"vvh":508/.test(x)), 'não guardou números');
+    await setCfg({ viewportDiag: false });
+  });
+
   await test('F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado', async () => {
     const t = await novaSessao();
     const r1 = await enviar(t, 'LOJA troca e devolução');

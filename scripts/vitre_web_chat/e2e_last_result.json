@@ -1,6 +1,6 @@
 {
-  "when": "2026-12-09T20:17:05.043Z",
-  "passed": 61,
+  "when": "2026-12-09T21:05:43.749Z",
+  "passed": 63,
   "failed": 0,
   "openaiFakeCalls": 131,
   "shopifyFakeCalls": 10,
@@ -262,6 +262,14 @@
     },
     {
       "desc": "IPH-4. reservas interrompidas: antigas são reconciliadas (real quando há rastro, estimado sem prova); recente/em execução nunca é liberada",
+      "ok": true
+    },
+    {
+      "desc": "IPH-7. nome: \"Prazer\" na página do produto preserva o produto (sem IA); nova sessão não herda nome e volta a perguntar",
+      "ok": true
+    },
+    {
+      "desc": "IPH-8. diagnóstico de viewport: desligado = 404; ligado só guarda números/tags (sem texto de mensagem)",
       "ok": true
     },
     {

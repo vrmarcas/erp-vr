@@ -77,6 +77,8 @@ export interface WebChannelConfig {
   budgetPeriodKey: string | null;
   /** Só homologação: grava no rastro do turno o contexto enviado ao modelo e os argumentos/resultados das ferramentas. */
   debugTraces: boolean;
+  /** Só homologação: aceita /diag (números de layout do viewport; sem mensagens nem dados pessoais). */
+  viewportDiag: boolean;
   /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). null = NÃO configurado:
    *  nenhum horário é anunciado ao visitante e nenhuma disponibilidade é prometida. */
   teamHours: TeamHours | null;
@@ -126,6 +128,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   sessionTtlHours: 72,
   budgetPeriodKey: null,
   debugTraces: false,
+  viewportDiag: false,
   teamHours: null,
 };
 
@@ -167,6 +170,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     budgetPeriodKey: typeof r.budgetPeriodKey === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.budgetPeriodKey) ? r.budgetPeriodKey : null,
     teamHours: parseTeamHours(r.teamHours),
     debugTraces: r.debugTraces === true,
+    viewportDiag: r.viewportDiag === true,
   };
 }
 

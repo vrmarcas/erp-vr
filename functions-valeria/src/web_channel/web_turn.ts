@@ -267,7 +267,10 @@ export async function handleVisitorMessage(params: {
   if (nomeDetectado) {
     await saveVisitorName(session.atendimentoId, nomeDetectado, now());
     if (normalizeText(text) === normalizeText(nomeDetectado)) {
-      await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Prazer, ${nomeDetectado.split(" ")[0]}! Como posso te ajudar hoje?`, cards: [], actorName: "ValerIA", idempotencyKey: `name_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED", costUsd: 0 }, now: now() });
+      // Na página de um produto, o "Prazer" preserva o contexto dele (nome real validado no catálogo; sem IA).
+      const pgProd = params.pagePath ? productFromPagePath(nameCat.snapshot?.products ?? [], params.pagePath) : null;
+      const curto = pgProd ? pgProd.title.split(" | ")[0].replace(/\s+(?:em|de)\s+Acr[ií]lico\b/i, "").trim() : null;
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: curto ? `Prazer, ${nomeDetectado.split(" ")[0]}! Posso te contar mais sobre ${curto} ou te ajudar a encontrar outras peças para combinar com ela — o que prefere?` : `Prazer, ${nomeDetectado.split(" ")[0]}! Como posso te ajudar hoje?`, cards: [], actorName: "ValerIA", idempotencyKey: `name_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED", costUsd: 0 }, now: now() });
       return { kind: "DONE", aiReplied: true, reason: "NAME_CAPTURED" };
     }
   }
@@ -604,7 +607,13 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (ctx.whatsapp && !/whats/i.test(replyText)) replyText = (replyText + " " + MSG_WHATSAPP_BUTTON).trim();
 
   // Estado comercial persistido (backend) e resumo para o vendedor no ERP — nunca inventa campo vazio.
-  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact };
+  // Convite ÚNICO e discreto para o nome (a pergunta da abertura pode ter sido ignorada): só se o nome ainda não é conhecido, a resposta não tem
+  // outra pergunta (uma pergunta por vez) e não é encaminhamento/carrinho/WhatsApp. Nunca atrasa a compra; nunca se repete.
+  let nomeAsk = false;
+  if (!state.nomeCliente && !state.nomePerguntado && !ctx.handoff && !ctx.whatsapp && !ctx.proposal && !fastReply && !careOnly && !/\?/.test(replyText) && replyText.length < 700) {
+    replyText = `${replyText} E, a propósito, como posso te chamar?`.trim(); nomeAsk = true;
+  }
+  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk };
   const resumoPatch: Record<string, unknown> = {
     orcamentoMaxCents: newState.orcamentoMaxCents,
     quantidade: newState.quantidade,

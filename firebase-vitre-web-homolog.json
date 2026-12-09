@@ -10,6 +10,7 @@
   "hosting": {
     "public": ".vitre_web_homolog_public",
     "predeploy": ["node scripts/vitre_web_chat/guard_vitre_web_homolog_deploy.js"],
+    "headers": [{ "source": "/vitre-chat/**", "headers": [{ "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" }] }],
     "rewrites": [{ "source": "**", "destination": "/index.html" }]
   }
 }

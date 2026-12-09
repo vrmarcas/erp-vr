@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.0-fase2 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.1-fase2 (2026-12-10)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -20,6 +20,9 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
+  var VERSION = "1.5.1-fase2";
+  var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
+  var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
   var OFFSET = Math.max(8, Math.min(200, parseInt(script.getAttribute("data-offset-bottom") || "20", 10) || 20));
   var PRIVACY_URL = script.getAttribute("data-privacy-url") || (location.origin + "/policies/privacy-policy");
@@ -145,6 +148,7 @@
     ".comp textarea:focus{border-color:#1E7A86}",
     ".comp button{border:none;background:#134F57;color:#fff;border-radius:12px;padding:0 14px;font-weight:700;cursor:pointer}",
     ".comp button:disabled{opacity:.5;cursor:default}",
+    ".foot .ver{opacity:.7}",
     ".foot{font-size:10.5px;color:#7A8E90;text-align:center;padding:0 12px 8px;background:#fff}",
     ".foot a{color:#1E7A86}",
     ".form{background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;align-self:stretch}",
@@ -220,8 +224,10 @@
       el("div", { class: "foot" }, [
         document.createTextNode("A ValerIA é uma consultora virtual com inteligência artificial. Confira preços e condições na página do produto. "),
         el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Privacidade" }),
+        IS_HOMOLOG ? el("span", { class: "ver", text: " · v" + VERSION + (DIAG ? " · diag" : "") }) : null,
       ]),
     ]);
+    try { host.setAttribute("data-version", VERSION); } catch (e) {}
     rootEl = root; launcherEl = launcher; root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
     setupMobile();
     msgsEl.appendChild(typingEl);
@@ -237,7 +243,24 @@
     return ["Organização de maquiagem", "Mesa posta e cozinha", "Presentes até R$ 300", "Organização da casa"];
   }
   // Painel inferior: altura ~82% da área visível; com o teclado aberto prioriza o campo de mensagem (visualViewport).
-  function layoutPanel() {
+  // ── diagnóstico de viewport (SÓ homologação, ?vdiag=1): grava números de layout, nunca conteúdo de mensagens nem dados pessoais ──
+  var diagQ = [], diagT = null, diagN = 0;
+  function ancestorFlags() {
+    var out = [], n = host ? host.parentElement : null, i = 0;
+    try { while (n && i++ < 8) { var cs = getComputedStyle(n), f = []; ["transform", "filter", "perspective", "contain", "will-change", "overflow"].forEach(function (k) { var v = cs.getPropertyValue(k); if (v && v !== "none" && v !== "auto" && v !== "visible" && v !== "normal") f.push(k); }); if (cs.position !== "static") f.push("pos:" + cs.position); if (f.length) out.push(n.tagName.toLowerCase() + ":" + f.join("+")); n = n.parentElement; } } catch (e) {}
+    return out.join(",").slice(0, 160);
+  }
+  function safeBottom() { try { var d = document.createElement("div"); d.style.cssText = "position:fixed;left:0;bottom:0;height:env(safe-area-inset-bottom,0px);width:1px;visibility:hidden"; document.body.appendChild(d); var h = d.getBoundingClientRect().height; d.remove(); return Math.round(h); } catch (e) { return -1; } }
+  function diag(ev) {
+    if (!DIAG || !panel) return;
+    var vv = window.visualViewport || {}, pr = panel.getBoundingClientRect(), cs = getComputedStyle(panel), r = Math.round;
+    var typing = false; try { typing = !!shadow && shadow.activeElement === input; } catch (e) {}
+    diagQ.push({ ev: String(ev).slice(0, 14), t: r(performance.now()), ih: window.innerHeight, iw: window.innerWidth, ch: document.documentElement.clientHeight, vvh: r(vv.height || 0), vvw: r(vv.width || 0), vvt: r(vv.offsetTop || 0), vvl: r(vv.offsetLeft || 0), vvs: +(vv.scale || 1).toFixed(2), vvp: r(vv.pageTop || 0), sy: r(window.scrollY), pt: r(pr.top), pb: r(pr.bottom), ph: r(pr.height), kb: panel.classList.contains("kb") ? 1 : 0, ae: typing ? 1 : 0, pos: cs.position, ptop: cs.top, pbot: cs.bottom, phei: cs.height, ppb: cs.paddingBottom, safe: safeBottom(), anc: ancestorFlags(), ver: VERSION });
+    if (diagQ.length > 60) diagQ.shift();
+    if (!diagT) diagT = setTimeout(function () { diagT = null; var b = diagQ.splice(0, 40); if (!b.length) return; diagN += b.length; api("/diag", { method: "POST", body: { rows: b } }).catch(function () {}); }, 1500);
+  }
+  var settleUntil = 0;
+  function layoutPanel(why) {
     if (!panel) return;
     if (!isMobile()) { panel.classList.remove("kb"); panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
     var vv = window.visualViewport;
@@ -246,27 +269,40 @@
     if (vv.scale && vv.scale > 1.02) { panel.classList.remove("kb"); panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
     var typing = false; try { typing = !!shadow && shadow.activeElement === input; } catch (e) {}
     var kb = Math.round(window.innerHeight - vv.height - vv.offsetTop);
-    // Teclado aberto = o viewport VISUAL encolheu (ou o campo está focado e o visual é bem menor que o layout). Nesse modo o painel ocupa EXATAMENTE
-    // a área visual (top = offsetTop, height = vv.height): a base fica rente ao teclado, sem faixa da loja embaixo e sem depender de innerHeight/dvh.
     var kbOpen = kb > 80 || (typing && vv.height < window.innerHeight * 0.85);
     if (kbOpen) {
-      panel.classList.add("kb");
-      panel.style.setProperty("--kb-top", Math.max(0, Math.round(vv.offsetTop)) + "px");
-      panel.style.setProperty("--kb-h", Math.round(vv.height) + "px");
-      panel.style.bottom = "";
+      // Painel = exatamente o viewport VISUAL. Laço FECHADO: mede onde o painel realmente ficou e corrige a diferença (cobre qualquer
+      // deslocamento do iOS entre layout viewport e viewport visual, sem depender de uma suposição sobre a causa).
+      var top = Math.max(0, vv.offsetTop), h = vv.height;
+      panel.classList.add("kb"); panel.style.bottom = "";
+      for (var i = 0; i < 3; i++) {
+        panel.style.setProperty("--kb-top", Math.round(top) + "px"); panel.style.setProperty("--kb-h", Math.round(h) + "px");
+        var pr = panel.getBoundingClientRect();
+        var dTop = (vv.offsetTop) - pr.top, dBot = (vv.offsetTop + vv.height) - pr.bottom;
+        if (Math.abs(dTop) <= 1 && Math.abs(dBot) <= 1) break;
+        top += dTop; h += (dBot - dTop);
+        if (h < 200) break;
+      }
       setTimeout(scroll, 50);
     } else {
       panel.classList.remove("kb");
       panel.style.bottom = "";
       panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? "100%" : Math.round(vv.height * 0.82) + "px");
     }
+    diag(why || "layout");
   }
   // O iOS anima o teclado: reavalia em instantes (os eventos do visualViewport às vezes chegam antes do fim da animação) e restaura a rolagem da loja.
   var scrollBeforeKb = null;
-  function settleLayout() { [0, 120, 320, 650].forEach(function (ms) { setTimeout(layoutPanel, ms); }); }
+  // O iOS anima o teclado e às vezes NÃO dispara o evento final: durante ~1,6 s após focar/desfocar reavalia a cada quadro (barato; só mobile).
+  function settleLayout(tag) {
+    settleUntil = Date.now() + 1600;
+    if (settleLayout.run) return; settleLayout.run = true;
+    var last = 0;
+    (function tick(t) { if (t - last > 60) { last = t; layoutPanel(tag || "settle"); } if (Date.now() < settleUntil) requestAnimationFrame(tick); else settleLayout.run = false; })(0);
+  }
   function wireKeyboard() {
-    input.addEventListener("focus", function () { if (isMobile()) { scrollBeforeKb = window.scrollY; settleLayout(); } });
-    input.addEventListener("blur", function () { settleLayout(); if (scrollBeforeKb !== null) { var y = scrollBeforeKb; scrollBeforeKb = null; setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 350); } });
+    input.addEventListener("focus", function () { if (isMobile()) { scrollBeforeKb = window.scrollY; diag("focus"); settleLayout("settle-f"); } });
+    input.addEventListener("blur", function () { diag("blur"); settleLayout("settle-b"); if (scrollBeforeKb !== null) { var y = scrollBeforeKb; scrollBeforeKb = null; setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 350); } });
   }
   // O botão sobe sozinho quando há barra fixa de compra (ex.: "Adicionar ao carrinho") no rodapé da loja.
   function liftAboveStoreBars() {
@@ -330,8 +366,8 @@
   var launcherEl = null;
   function setupMobile() {
     var t = null; var later = function () { if (t) return; t = setTimeout(function () { t = null; liftAboveStoreBars(); setTimeout(avoidBuyControls, 500); }, 200); };
-    window.addEventListener("scroll", later, { passive: true }); window.addEventListener("resize", function () { later(); layoutPanel(); });
-    if (window.visualViewport) { window.visualViewport.addEventListener("resize", layoutPanel); window.visualViewport.addEventListener("scroll", layoutPanel); }
+    window.addEventListener("scroll", later, { passive: true }); window.addEventListener("resize", function () { later(); layoutPanel("win-resize"); });
+    if (window.visualViewport) { window.visualViewport.addEventListener("resize", function () { layoutPanel("vv-resize"); }); window.visualViewport.addEventListener("scroll", function () { layoutPanel("vv-scroll"); }); }
     setInterval(liftAboveStoreBars, 2500); setTimeout(liftAboveStoreBars, 400);
     // Deslizar para baixo no cabeçalho/alça minimiza (só no mobile; a conversa continua).
     var y0 = null, dy = 0;
