@@ -630,14 +630,27 @@ const TITLE_STOP = new Set(["em", "de", "da", "do", "para", "com", "e", "acrilic
 export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct>, max = 3): CatalogProduct[] {
   const t = normalizeText(text);
   const out: CatalogProduct[] = [];
-  for (const p of seen.values()) {
-    const words = normalizeText(p.title).split(" ").filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
+  const wordsOf = (p: CatalogProduct) => normalizeText(p.title).split(" ").filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
+  const all = [...seen.values()];
+  for (const p of all) {
+    const words = wordsOf(p);
     if (!words.length) continue;
     const hit = words.filter((w) => t.includes(w)).length;
-    if (hit / words.length >= 0.6) out.push(p);
+    if (hit / words.length < 0.6) continue;
+    // Palavra DISTINTIVA (só deste produto entre os vistos no turno): o texto precisa citá-la — "Porta Vinho Cosenza" não pode puxar o cartão do "Porta Vinho Lyon".
+    const rare = words.filter((w) => !all.some((o) => o !== p && wordsOf(o).includes(w)));
+    if (rare.length && !rare.some((w) => t.includes(w))) continue;
+    out.push(p);
     if (out.length >= max) break;
   }
   return out;
+}
+
+/** Remove frases que oferecem anotar/deixar contato logo depois de entregar o botão do WhatsApp (oferta redundante). */
+export function stripContactOffer(text: string): string {
+  const parts = text.split(/(?<=[.!?])\s+/);
+  const kept = parts.filter((s) => !/(posso|quer que eu|se preferir|se quiser).{0,60}(deixar|anotar|registrar|salvar).{0,50}(nome|e-?mail|whats|contato)|deixe (seu|o seu) (nome|contato|e-?mail|whats)|(nome|contato) (ou|e) (e-?mail|whats)/i.test(s));
+  return kept.join(" ").replace(/\s*\((opcional|se quiser)\)\.?/gi, "").trim() || text;
 }
 
 const CART_TOOLS = ["propor_carrinho"];

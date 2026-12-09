@@ -29,7 +29,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
@@ -524,6 +524,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       replyText = replyText.replace(/[^.!?]*(toque\s+(no|em)\s+(o\s+)?bot[aã]o|bot[aã]o\s+(abaixo|do whatsapp|solicitar|enviar))[^.!?]*[.!?]?/gi, "").trim() || MSG_FALLBACK;
     }
   }
+  if (ctx.whatsapp && !fastReply && stopReason !== "WHATSAPP_DETERMINISTIC") replyText = stripContactOffer(replyText);
   // Botão do WhatsApp: montado pelo backend; o texto sempre explica o botão (sem número nem link no texto).
   if (ctx.whatsapp && !/whats/i.test(replyText)) replyText = (replyText + " " + MSG_WHATSAPP_BUTTON).trim();
 

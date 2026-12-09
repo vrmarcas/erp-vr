@@ -107,3 +107,20 @@ describe("orçamento declarado de formas naturais", () => {
   test.each([["tenho R$ 600 no total", 60000], ["só tenho 300 reais", 30000], ["posso gastar uns 400 reais", 40000], ["tenho até R$ 150", 15000], ["até R$ 200", 20000]])("'%s'", (t, c) => { expect(parseBudgetCents(t as string)).toBe(c); });
   test("não confunde quantidade com orçamento", () => { expect(parseBudgetCents("tenho 3 amigas para presentear")).toBeNull(); });
 });
+
+import { autoCardsFromText, stripContactOffer } from "../web_channel/vitre_web_tools";
+describe("cartões por citação e oferta de contato", () => {
+  test("citar o Cosenza não puxa o cartão do Lyon (palavra distintiva)", () => {
+    const seen = new Map([byT(/Cosenza/i), byT(/Lyon/i), byT(/Caixa para Gin/i)].map((p: { productId: string }) => [p.productId, p] as const));
+    const r = autoCardsFromText("Perfeito — mantenho só o Porta Vinho em Acrílico Cosenza para você.", seen as never);
+    expect(r.map((p) => p.title).join()).toMatch(/Cosenza/); expect(r.map((p) => p.title).join()).not.toMatch(/Lyon|Gin/);
+  });
+  test("nome abreviado ainda gera cartão quando a palavra distintiva aparece", () => {
+    const seen = new Map([byT(/Ancona/i), byT(/Maquiagem em Acr[ií]lico Cesena/i)].map((p: { productId: string }) => [p.productId, p] as const));
+    expect(autoCardsFromText("O Organizador Ancona é maior e mais espaçoso.", seen as never).map((p) => p.title).join()).toMatch(/Ancona/);
+  });
+  test("depois do botão do WhatsApp não oferece deixar contato", () => {
+    expect(stripContactOffer("Pronto, o botão apareceu. Posso deixar também seu nome ou e-mail para a equipe aqui no chat? (opcional)")).toBe("Pronto, o botão apareceu.");
+    expect(stripContactOffer("Toque no botão para continuar.")).toBe("Toque no botão para continuar.");
+  });
+});
