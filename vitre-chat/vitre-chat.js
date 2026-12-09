@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.3.0-fase2 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.3.1-fase2 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -463,6 +463,10 @@
       if (row.childNodes.length) msgsEl.insertBefore(row, typingEl);
     }
     if (from === "valeria" && m.cartProposal) { var pb = renderProposal(m.cartProposal); if (pb) msgsEl.insertBefore(pb, typingEl); }
+    // Coerência texto×tela: se a ValerIA manda "tocar em Finalizar minha compra no cartão do carrinho" ou descreve o carrinho,
+    // o cartão do carrinho (leitura do carrinho oficial da loja) aparece junto — só em mensagens novas, nunca no replay do histórico.
+    if (from === "valeria" && !m.cartProposal && F().cartView && typeof m.createdAt === "number" && Date.now() - m.createdAt < 90000 &&
+        /finalizar minha compra|cart[aã]o do carrinho|no seu carrinho/i.test(String(m.text || ""))) showCart();
     var wa = from === "valeria" && m.action ? safeWhatsappUrl(m.action) : null;
     if (wa) {
       // Só abre com o toque do visitante (nova aba); o widget nunca redireciona sozinho.

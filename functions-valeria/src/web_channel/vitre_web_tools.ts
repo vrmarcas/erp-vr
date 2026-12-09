@@ -484,7 +484,16 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const exclude = new Set([...noCarrinho, ...(ctx.recusados ?? [])]);
       const bases = [base, ...(ctx.cart ?? []).map((l) => findProduct(products, l.productId)).filter((x): x is CatalogProduct => !!x)];
       const lista = (ctx.features?.complements ? crossSellCandidates(products, bases, exclude, ctx.budgetCents ?? null) : complementaryProducts(products, base).filter((p) => withinBudget(p, ctx) && !exclude.has(p.productId)));
+      if (lista.length && ctx.features?.complements) {
+        // Coerência texto×cartão: a sugestão (no máximo UMA por vez) já é exibida pelo backend.
+        const pick = lista[0];
+        ctx.complementShown = true; (ctx.roles ??= new Map()).set(pick.productId, "complement");
+        register(ctx, pick);
+        if (!ctx.cards.some((c) => c.productId === pick.productId) && ctx.cards.length < 4) { const card = toCard(pick); card.role = "complement"; ctx.cards.push(card); }
+        return { ok: true, data: { complementares: [summary(pick, ctx)], observacao: "este produto JÁ está sendo exibido ao visitante em um cartão; descreva só ele e por que combina (uma frase). Não chame mostrar_produtos para ele.", ...staleNote }, errorCode: null, errorMessage: null };
+      }
       if (lista.length) { ctx.complementShown = true; for (const x of lista) (ctx.roles ??= new Map()).set(x.productId, "complement"); }
+      if (!lista.length) return { ok: true, data: { complementares: [], observacao: "não há complemento real para sugerir agora — não prometa nem cite nenhum; siga ajudando com a compra" }, errorCode: null, errorMessage: null };
       return { ok: true, data: { complementares: lista.map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
     }
     if (name === "propor_carrinho" || name === "montar_combinacao") {
@@ -530,7 +539,13 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       if (!ups.length) return { ok: true, data: { opcoesSuperiores: [], observacao: "não há opção superior real dentro do teto do cliente — não force" }, errorCode: null, errorMessage: null };
       ctx.upsellShown = true;
       for (const x of ups) (ctx.roles ??= new Map()).set(x.productId, "upsell");
-      return { ok: true, data: { opcoesSuperiores: ups.map((u) => ({ ...summary(u, ctx), diferencas: { ...upgradeFacts(base, u), diferencaPreco: formatBrl(u.priceMinCents - base.priceMinCents) } })), observacao: "explique só diferenças verificáveis acima; use mostrar_produtos para exibir" }, errorCode: null, errorMessage: null };
+      if (ctx.features?.upsell) {
+        const pick = ups[0];
+        register(ctx, pick);
+        if (!ctx.cards.some((c) => c.productId === pick.productId) && ctx.cards.length < 4) { const card = toCard(pick); card.role = "upsell"; ctx.cards.push(card); }
+        ups.splice(1);
+      }
+      return { ok: true, data: { opcoesSuperiores: ups.map((u) => ({ ...summary(u, ctx), diferencas: { ...upgradeFacts(base, u), diferencaPreco: formatBrl(u.priceMinCents - base.priceMinCents) } })), observacao: "explique só diferenças verificáveis acima; a opção JÁ é exibida ao visitante em um cartão (não chame mostrar_produtos para ela)" }, errorCode: null, errorMessage: null };
     }
     if (name === "mostrar_produtos") {
       const o = obj(rawArgs, ["produtoIds"]);
