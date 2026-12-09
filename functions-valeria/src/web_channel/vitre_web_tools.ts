@@ -520,6 +520,11 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         items.push(chk.item);
         register(ctx, products.find((p) => p.productId === chk.item.productId)!);
       }
+      // Combinação: o orçamento do visitante vale para o TOTAL (a busca filtra por unidade; aqui a soma também tem que caber).
+      if (combo && ctx.budgetCents) {
+        const soma = items.reduce((t, i) => t + i.unitCents * i.quantity, 0);
+        if (soma > ctx.budgetCents) return fail("ACIMA_DO_ORCAMENTO", `a soma ${formatBrl(soma)} passa do orçamento ${formatBrl(ctx.budgetCents)}; troque por itens mais baratos ou mostre a melhor peça que cabe`);
+      }
       const kind = combo ? "combo" : acao === "adicionar" ? "add" : acao === "remover" ? "remove" : "change";
       ctx.proposal = buildProposal(kind, items, ctx.sessionTag ?? "", combo ? optStr(o.titulo, 60) : null);
       return { ok: true, data: { propostaExibida: true, tipo: kind, total: formatBrl(ctx.proposal.totalCents), observacao: "o visitante vai ver o cartão com botão de confirmação; diga em 1-2 frases o que será adicionado e peça para tocar no botão. Não afirme que já foi adicionado." }, errorCode: null, errorMessage: null };

@@ -1,0 +1,11 @@
+{
+  "_leia": "PROPOSTA — nenhuma entrada vale até receber confirmadoEm (ms) e ser gravada em erp_vr/valeria_web_knowledge.entries. Textos extraídos das FAQ/rodapé publicados na loja em 09/12/2026. Entradas marcadas _pendente dependem de confirmação do Gabriel.",
+  "entries": [
+    { "id": "troca", "titulo": "Troca e devolução", "texto": "Você tem 7 dias a partir do recebimento para trocar ou devolver, com a peça sem uso e na embalagem. É só falar com a equipe pelo WhatsApp que a troca é organizada junto com você.", "_fonte": "FAQ 05 da loja" },
+    { "id": "avaria", "titulo": "Peça com avaria no transporte", "texto": "Cada peça vai com embalagem reforçada, pensada para o transporte do acrílico. Se mesmo assim chegar com qualquer avaria, a Vitre troca: basta enviar uma foto pelo WhatsApp.", "_fonte": "FAQ 01 da loja" },
+    { "id": "cuidados", "titulo": "Cuidados e limpeza do acrílico", "texto": "A Vitre trabalha com acrílico premium, de acabamento cristalino. Para limpar, use apenas um pano macio levemente úmido; evite produtos abrasivos e esponja áspera, que são o que costuma marcar qualquer acrílico.", "_fonte": "FAQ 04 da loja" },
+    { "id": "design", "titulo": "Design autoral", "texto": "As peças da Vitre têm design autoral, pensadas para organizar e decorar ao mesmo tempo. Como a produção é cuidadosa, alguns itens saem em quantidade limitada.", "_fonte": "FAQ 06 da loja" },
+    { "id": "pagamento", "titulo": "Formas de pagamento", "texto": "[PENDENTE] O pagamento é feito pelo checkout seguro da loja, no cartão ou à vista no Pix. Parcelamento: CONFIRMAR (a loja mostra \"até 6x sem juros\" nas páginas de produto e \"até 12x sem juros\" no FAQ). O desconto do Pix aparece na página do produto (não escrever percentual fixo aqui).", "_pendente": true },
+    { "id": "personalizacao", "titulo": "Personalização e projetos sob medida", "texto": "[PENDENTE] Descrever em 2–3 frases como a Vitre avalia personalização (imagem própria, nome/logo, medida diferente), o que a equipe precisa receber e que o valor/prazo é informado pela equipe após a avaliação.", "_pendente": true }
+  ]
+}
