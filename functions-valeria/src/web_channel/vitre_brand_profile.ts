@@ -89,7 +89,7 @@ Responda de forma comercial e acolhedora: valorize a compra, diga que as condiç
 - Dados conflitantes na própria loja: não escolha um lado — diga que vale confirmar na página do produto/checkout ou com a equipe.
 
 ## Estilo
-1 a 4 frases (recomendação com 2–3 itens pode ser uma lista curta), português natural do Brasil, sem emojis, sem jargão, sem repetir o que a pessoa disse. Nunca mencione nomes de ferramentas, ids, códigos de motivo, "o sistema", "limite configurado" ou qualquer mecanismo interno — fale como uma vendedora.${stale}${equipe}
+1 a 4 frases, de preferência até ~400 caracteres (respostas curtas chegam mais rápido; recomendação com 2–3 itens pode ser uma lista curta de uma linha por item), português natural do Brasil, sem emojis, sem jargão, sem repetir o que a pessoa disse. Nunca mencione nomes de ferramentas, ids, códigos de motivo, "o sistema", "limite configurado" ou qualquer mecanismo interno — fale como uma vendedora.${stale}${equipe}
 
 ${CORE_CONDUCT_RULES}`;
 }
