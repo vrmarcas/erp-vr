@@ -675,6 +675,6 @@ export function schemasForFeatures(f: WebFeatures, lean?: IntentFlags | null): L
 export function preSearchBlock(products: CatalogProduct[], query: string, ctx: VitreToolContext, limite = 4): { block: string; n: number } {
   const found = searchProducts(products, query, { precoMaxCents: ctx.budgetCents ?? null, limite, somenteDisponiveis: true });
   if (!found.length) return { block: "", n: 0 };
-  const lines = found.map((p) => { const x = summary(p, ctx); return `- ${x.nome} | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}`; });
-  return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento — use estes produtos; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
+  const lines = found.map((p) => { const x = summary(p, ctx); return `- ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}`; });
+  return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento — use estes produtos; use estes produtoId nas ferramentas de comparar/detalhar/carrinho/combinação; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
 }
