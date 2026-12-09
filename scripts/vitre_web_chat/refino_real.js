@@ -18,6 +18,7 @@ const f = (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(45000) });
     W1: { page: h(/Bon[eé]s.*Asti/i), turns: ['Quero aumentar as medidas desse organizador para comportar mais bonés'] },
     P1: { page: h(/Forli/i), turns: ['Qual o tamanho dessa?', 'Quanto fica no Pix?', 'Tem como fazer em outra medida?'] },
     K2: { page: '/', each: true, turns: ['Tem desconto no Pix?', 'Como guardar as peças?', 'Vocês fazem em outra medida?', 'Pode ir no micro-ondas?'] },
+    K3: { page: '/', each: true, turns: ['Como guardar as peças?', 'Posso limpar com álcool?', 'Tem garantia contra defeito de fabricação?', 'Posso devolver se eu não gostar?'] },
     K: { page: '/', each: true, turns: ['Posso parcelar em quantas vezes?', 'Tem desconto no Pix?', 'Qual o prazo de produção?', 'E o prazo de transporte, quanto é?', 'Posso devolver se eu não gostar?', 'Tem garantia contra defeito de fabricação?', 'Posso limpar o acrílico com álcool?', 'Posso limpar com detergente neutro?', 'Pode ficar no sol?', 'Pode ir no micro-ondas?', 'Como guardar as peças?', 'Vocês fazem em outra medida?', 'Qual o e-mail de atendimento?'] },
   };
   const res = [];
