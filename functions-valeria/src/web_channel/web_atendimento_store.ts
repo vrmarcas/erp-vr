@@ -16,7 +16,10 @@ import type { LlmMessage } from "../valeria_core/llm_tool_calling_client";
 export const ATENDIMENTOS_COL = "atendimentos";
 export const MENSAGENS_SUBCOL = "mensagens";
 
+import { safeProposal, type CartProposal } from "./commerce";
 export type WebActor = "customer" | "valeria" | "human" | "system";
+
+export interface CardVariant { variantId: string; title: string; priceCents: number; compareAtCents: number | null; available: boolean }
 
 export interface ProductCard {
   productId: string;
@@ -28,6 +31,10 @@ export interface ProductCard {
   compareAtCents: number | null;
   priceMaxCents: number;
   available: boolean;
+  /** Só quando há mais de uma variante (o visitante escolhe; a ValerIA nunca escolhe sozinha). */
+  variants?: CardVariant[];
+  /** Papel comercial do cartão (complemento/opção superior): habilita "Agora não" e mede aceitação. */
+  role?: "complement" | "upsell";
 }
 
 export interface PublicMessage {
@@ -39,6 +46,7 @@ export interface PublicMessage {
   createdAt: number;
   /** Botão de ação montado pelo backend (hoje só WhatsApp comercial). Nunca redireciona sozinho. */
   action?: MessageAction | null;
+  cartProposal?: CartProposal | null;
 }
 
 export interface MessageAction { type: "whatsapp"; url: string; label: string }
@@ -211,6 +219,7 @@ export async function appendMessage(atendimentoId: string, msg: {
   /** Mensagem de sistema que o visitante deve ver (avisos de indisponibilidade/encaminhamento). */
   publicSystem?: boolean;
   action?: MessageAction | null;
+  cartProposal?: CartProposal | null;
   now?: number;
 }): Promise<string> {
   const now = msg.now ?? Date.now();
@@ -233,6 +242,7 @@ export async function appendMessage(atendimentoId: string, msg: {
     publicSystem: msg.publicSystem === true,
     ...(msg.meta ? { meta: msg.meta } : {}),
     ...(msg.action ? { action: msg.action } : {}),
+    ...(msg.cartProposal ? { cartProposal: msg.cartProposal } : {}),
     createdAt: now,
   });
   await atdRef.set({ ultimaMensagem: msg.text.slice(0, 200), ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
@@ -282,6 +292,7 @@ export function toPublicMessage(m: Record<string, unknown>): PublicMessage | nul
     authorName,
     createdAt: Number(m.createdAt) || 0,
     ...(safeAction(m.action) ? { action: safeAction(m.action) } : {}),
+    ...(safeProposal(m.cartProposal) ? { cartProposal: safeProposal(m.cartProposal) } : {}),
   };
 }
 
@@ -391,10 +402,35 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
       email: null, telefoneE164: null, resumo: null,
       ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
       consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
-      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(),
+      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(), webMetrics: FieldValue.delete(),
       exclusaoSolicitadaEm: now, exclusaoPor: por,
       status: "resolvido", requiresHuman: false, naoLidas: 0, updatedAt: now,
     }, { merge: true });
   }
   return { mensagens, rastros, eventos };
+}
+
+/**
+ * Evento comercial pseudonimizado: um documento em `valeria_web_events` (apagado junto com a conversa) +
+ * contadores agregados no atendimento (`webMetrics`, sem conteúdo). Nunca pagamento nem dado pessoal.
+ * `dedupeId` evita duplicar por retry/duplo clique (create() falha se já existe).
+ */
+export async function recordCommerceEvent(atendimentoId: string, e: { type: string; dedupeId?: string; data?: Record<string, unknown>; counters?: Record<string, number> }, now = Date.now()): Promise<boolean> {
+  const col = db().collection("valeria_web_events");
+  const ref = e.dedupeId ? col.doc(`c_${e.dedupeId}`) : col.doc();
+  try {
+    await ref.create({ channelId: "web_vitre", atendimentoId, type: e.type, ...(e.data ?? {}), createdAt: now });
+  } catch (err) {
+    if (e.dedupeId) return false; // já registrado
+    throw err;
+  }
+  if (e.counters && Object.keys(e.counters).length) {
+    const inc: Record<string, unknown> = {};
+    const daily: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(e.counters)) { inc[`webMetrics.${k}`] = FieldValue.increment(v); daily[k] = FieldValue.increment(v); }
+    await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).update(inc);
+    // Agregado diário ANÔNIMO (sem id de conversa): base da Central de Inteligência; não é apagado com a conversa.
+    await db().collection("valeria_web_metrics_daily").doc(new Date(now - 3 * 3600_000).toISOString().slice(0, 10)).set({ c: daily, updatedAt: now }, { merge: true });
+  }
+  return true;
 }

@@ -14,6 +14,7 @@ import type { LlmToolSchema } from "../valeria_core/llm_tool_calling_client";
 import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversation_engine";
 import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
+import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
 
 export interface VitreToolContext {
   atendimentoId: string;
@@ -40,6 +41,18 @@ export interface VitreToolContext {
   /** Encaminhamento ao WhatsApp montado pelo BACKEND neste turno (vira botão; nunca redireciona sozinho). */
   whatsapp?: WhatsappForward | null;
   performWhatsappForward?: (w: WhatsappForward) => Promise<void>;
+  /** Fase 2 — recursos ligados nesta conversa (tudo desligado por padrão). */
+  features?: WebFeatures;
+  /** Carrinho do visitante resolvido no catálogo verificado (só leitura). */
+  cart?: CartCtxLine[];
+  /** Produtos que o visitante dispensou ("Agora não") — nunca voltam a ser sugeridos. */
+  recusados?: string[];
+  sessionTag?: string;
+  /** Proposta de carrinho do turno (o visitante confirma com um clique; o modelo nunca adiciona). */
+  proposal?: CartProposal | null;
+  upsellShown?: boolean;
+  complementShown?: boolean;
+  roles?: Map<string, "complement" | "upsell">;
   /** Produtos fora do orçamento que o modelo tentou exibir (nunca viram cartão). */
   blockedByBudget?: string[];
 }
@@ -101,6 +114,9 @@ export const VITRE_TOOL_EFFECTS: Record<string, ToolEffectClass> = {
   solicitar_atendimento_humano: "EXTERNAL_EFFECT",
   registrar_contato: "EXTERNAL_EFFECT",
   encaminhar_whatsapp: "EXTERNAL_EFFECT",
+  propor_carrinho: "READ_ONLY",
+  montar_combinacao: "READ_ONLY",
+  sugerir_upgrade: "READ_ONLY",
 };
 
 export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
@@ -165,6 +181,53 @@ export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
       },
       required: ["motivo", "resumo", "nome", "email", "whatsapp"],
     },
+  },
+  {
+    name: "propor_carrinho",
+    description: "Prepara para o visitante um cartão de confirmação para ADICIONAR, REMOVER ou ALTERAR a quantidade de produtos no carrinho da loja. Você NUNCA adiciona nada sozinha: o visitante toca no botão. Use quando ele pedir claramente ('quero esse', 'coloca duas no carrinho', 'tira aquele'); manifestação de interesse NÃO é pedido. Se faltar produto, variante ou quantidade, pergunte antes. Para remover/alterar, o item precisa estar no CARRINHO ATUAL do contexto.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        acao: { type: "string", enum: ["adicionar", "remover", "alterar_quantidade"] },
+        itens: {
+          type: "array", minItems: 1, maxItems: 4,
+          items: {
+            type: "object", additionalProperties: false,
+            properties: {
+              produtoId: { type: "string" },
+              varianteId: { type: ["string", "null"], description: "Id da variante (de detalhar_produto). null só se o produto tem uma única variante." },
+              quantidade: { type: ["integer", "null"], description: "Quantidade pedida (1 a 20); null = 1. Em 'alterar_quantidade' é a NOVA quantidade total." },
+            },
+            required: ["produtoId", "varianteId", "quantidade"],
+          },
+        },
+      },
+      required: ["acao", "itens"],
+    },
+  },
+  {
+    name: "montar_combinacao",
+    description: "Monta uma combinação sugerida (2 a 5 produtos reais do catálogo para um mesmo fim, como organizar a penteadeira) com total calculado pelos preços reais. NÃO é kit oficial e NÃO tem desconto. O visitante vê tudo e confirma com um toque antes de qualquer adição.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        titulo: { type: "string", description: "Nome curto da combinação (ex.: Penteadeira organizada)." },
+        itens: {
+          type: "array", minItems: 2, maxItems: 5,
+          items: {
+            type: "object", additionalProperties: false,
+            properties: { produtoId: { type: "string" }, varianteId: { type: ["string", "null"] }, quantidade: { type: ["integer", "null"] } },
+            required: ["produtoId", "varianteId", "quantidade"],
+          },
+        },
+      },
+      required: ["titulo", "itens"],
+    },
+  },
+  {
+    name: "sugerir_upgrade",
+    description: "Dado um produto que o visitante está considerando, devolve opções superiores da mesma categoria (mais caras, disponíveis, dentro do teto do cliente) com as diferenças REAIS de ficha (medidas, materiais, preço). Só use quando a opção superior realmente atende melhor a necessidade dita pelo cliente; explique o benefício verificável, sem pressão.",
+    jsonSchema: { type: "object", additionalProperties: false, properties: { produtoId: { type: "string" } }, required: ["produtoId"] },
   },
   {
     name: "encaminhar_whatsapp",
@@ -258,6 +321,7 @@ function details(p: CatalogProduct, ctx: VitreToolContext) {
     materiais: p.materials,
     disponivel: p.available,
     variantes: p.variants.map((v) => ({
+      varianteId: v.variantId,
       variante: v.title === "Default Title" ? "única" : v.title,
       preco: formatBrl(v.priceCents),
       precoDe: v.compareAtCents ? formatBrl(v.compareAtCents) : null,
@@ -270,6 +334,7 @@ function details(p: CatalogProduct, ctx: VitreToolContext) {
 export function toCard(p: CatalogProduct): ProductCard {
   const v = p.variants.find((x) => x.available && x.priceCents === p.priceMinCents) ?? p.variants[0];
   return {
+    ...(p.variants.length > 1 ? { variants: p.variants.slice(0, 12).map((x) => ({ variantId: x.variantId, title: x.title, priceCents: x.priceCents, compareAtCents: x.compareAtCents, available: x.available })) } : {}),
     productId: p.productId,
     variantId: p.variants.length === 1 ? v.variantId : null,
     title: p.title,
@@ -403,7 +468,50 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const o = obj(rawArgs, ["produtoId"]);
       const base = findProduct(products, str(o.produtoId, "produtoId", 80));
       if (!base) return fail("NOT_FOUND", "produto não encontrado");
-      return { ok: true, data: { complementares: complementaryProducts(products, base).filter((p) => withinBudget(p, ctx)).map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+      // Fase 2: considera o carrinho e o que o visitante já dispensou; nunca repete produto do carrinho nem recusado.
+      const noCarrinho = new Set((ctx.cart ?? []).map((l) => l.productId));
+      const exclude = new Set([...noCarrinho, ...(ctx.recusados ?? [])]);
+      const bases = [base, ...(ctx.cart ?? []).map((l) => findProduct(products, l.productId)).filter((x): x is CatalogProduct => !!x)];
+      const lista = (ctx.features?.complements ? crossSellCandidates(products, bases, exclude, ctx.budgetCents ?? null) : complementaryProducts(products, base).filter((p) => withinBudget(p, ctx) && !exclude.has(p.productId)));
+      if (lista.length) { ctx.complementShown = true; for (const x of lista) (ctx.roles ??= new Map()).set(x.productId, "complement"); }
+      return { ok: true, data: { complementares: lista.map((p) => summary(p, ctx)), ...staleNote }, errorCode: null, errorMessage: null };
+    }
+    if (name === "propor_carrinho" || name === "montar_combinacao") {
+      const combo = name === "montar_combinacao";
+      if (combo ? !ctx.features?.combos : !ctx.features?.cartAdd) return fail("FEATURE_OFF", "recurso desligado — oriente o visitante a usar o botão Ver produto");
+      const o = obj(rawArgs, combo ? ["titulo", "itens"] : ["acao", "itens"]);
+      const acao = combo ? "adicionar" : str(o.acao, "acao", 30);
+      if (!["adicionar", "remover", "alterar_quantidade"].includes(acao)) return fail("VALIDATION_ERROR", "acao inválida");
+      if (!Array.isArray(o.itens) || !o.itens.length || o.itens.length > (combo ? 5 : 4)) return fail("VALIDATION_ERROR", "itens inválidos");
+      if (combo && o.itens.length < 2) return fail("VALIDATION_ERROR", "combinação precisa de 2 a 5 produtos");
+      const items: ProposalItem[] = [];
+      for (const raw of o.itens as unknown[]) {
+        const r = obj(raw, ["produtoId", "varianteId", "quantidade"]);
+        const chk = checkProposalItem(products, { produtoId: r.produtoId, varianteId: r.varianteId, quantidade: r.quantidade ?? 1 });
+        if (!chk.ok) return { ok: false, data: chk.variantes ? { variantes: chk.variantes.map((v) => ({ varianteId: v.varianteId, variante: v.titulo, preco: formatBrl(v.precoCents), disponivel: v.disponivel })) } : null, errorCode: chk.code, errorMessage: chk.code === "VARIANTE_AMBIGUA" ? "há mais de uma variante: pergunte ao cliente qual ele quer (mostre as opções) antes de propor" : chk.code === "INDISPONIVEL" ? "variante indisponível: ofereça outra variante ou produto" : chk.code === "QUANTIDADE_INVALIDA" ? "quantidade deve ser de 1 a 20 por item" : "produto ou variante inexistente" };
+        if (acao !== "adicionar") {
+          const lin = (ctx.cart ?? []).find((l) => l.variantId === chk.item.variantId);
+          if (!lin) return fail("NAO_ESTA_NO_CARRINHO", "este item não está no carrinho atual do visitante");
+        }
+        if (items.some((i) => i.variantId === chk.item.variantId)) return fail("VALIDATION_ERROR", "item repetido");
+        items.push(chk.item);
+        register(ctx, products.find((p) => p.productId === chk.item.productId)!);
+      }
+      const kind = combo ? "combo" : acao === "adicionar" ? "add" : acao === "remover" ? "remove" : "change";
+      ctx.proposal = buildProposal(kind, items, ctx.sessionTag ?? "", combo ? optStr(o.titulo, 60) : null);
+      return { ok: true, data: { propostaExibida: true, tipo: kind, total: formatBrl(ctx.proposal.totalCents), observacao: "o visitante vai ver o cartão com botão de confirmação; diga em 1-2 frases o que será adicionado e peça para tocar no botão. Não afirme que já foi adicionado." }, errorCode: null, errorMessage: null };
+    }
+    if (name === "sugerir_upgrade") {
+      if (!ctx.features?.upsell) return fail("FEATURE_OFF", "recurso desligado");
+      const o = obj(rawArgs, ["produtoId"]);
+      const base = findProduct(products, str(o.produtoId, "produtoId", 80));
+      if (!base) return fail("NOT_FOUND", "produto não encontrado");
+      const exclude = new Set([...(ctx.recusados ?? [])]);
+      const ups = upgradeCandidates(products, base, ctx.budgetCents ?? null, exclude);
+      if (!ups.length) return { ok: true, data: { opcoesSuperiores: [], observacao: "não há opção superior real dentro do teto do cliente — não force" }, errorCode: null, errorMessage: null };
+      ctx.upsellShown = true;
+      for (const x of ups) (ctx.roles ??= new Map()).set(x.productId, "upsell");
+      return { ok: true, data: { opcoesSuperiores: ups.map((u) => ({ ...summary(u, ctx), diferencas: { ...upgradeFacts(base, u), diferencaPreco: formatBrl(u.priceMinCents - base.priceMinCents) } })), observacao: "explique só diferenças verificáveis acima; use mostrar_produtos para exibir" }, errorCode: null, errorMessage: null };
     }
     if (name === "mostrar_produtos") {
       const o = obj(rawArgs, ["produtoIds"]);
@@ -415,7 +523,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         if (!withinBudget(p, ctx)) { (ctx.blockedByBudget ??= []).push(p.productId); continue; }
         if (!p.available) continue;
         register(ctx, p);
-        if (!ctx.cards.some((c) => c.productId === p.productId) && ctx.cards.length < 4) ctx.cards.push(toCard(p));
+        if (!ctx.cards.some((c) => c.productId === p.productId) && ctx.cards.length < 4) { const card = toCard(p); const role = ctx.roles?.get(p.productId); if (role) card.role = role; ctx.cards.push(card); }
         shown.push(p.productId);
       }
       if (!shown.length) return fail("NOT_FOUND", ctx.blockedByBudget?.length ? "produtos acima do orçamento do cliente ou indisponíveis — busque opções dentro do orçamento" : "nenhum dos ids existe no catálogo");
@@ -431,7 +539,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
 
 // ── pós-processamento da resposta (achados da homologação real) ─────────────
 
-const INTERNAL_RE = /\b(buscar_produtos|mostrar_produtos|detalhar_produto|comparar_produtos|sugerir_complementares|solicitar_atendimento_humano|produtoIds?|productId)\b|\bids?\s*:\s*\d{6,}/i;
+const INTERNAL_RE = /\b(buscar_produtos|mostrar_produtos|detalhar_produto|comparar_produtos|sugerir_complementares|propor_carrinho|montar_combinacao|sugerir_upgrade|encaminhar_whatsapp|solicitar_atendimento_humano|produtoIds?|productId)\b|\bids?\s*:\s*\d{6,}/i;
 
 /** Remove linhas que expõem nome de ferramenta/ids internos (o modelo às vezes "escreve" a chamada). */
 export function stripInternalMentions(text: string): string {
@@ -489,4 +597,15 @@ export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct
     if (out.length >= max) break;
   }
   return out;
+}
+
+const CART_TOOLS = ["propor_carrinho"];
+/** Ferramentas oferecidas ao modelo neste turno, de acordo com os recursos ligados (Fase 2). */
+export function schemasForFeatures(f: WebFeatures): LlmToolSchema[] {
+  return VITRE_TOOL_SCHEMAS.filter((t) => {
+    if (CART_TOOLS.includes(t.name)) return f.cartAdd;
+    if (t.name === "montar_combinacao") return f.combos;
+    if (t.name === "sugerir_upgrade") return f.upsell;
+    return true;
+  });
 }

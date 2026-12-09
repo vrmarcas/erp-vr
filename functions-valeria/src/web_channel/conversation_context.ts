@@ -18,9 +18,11 @@ export interface WebConversationState {
   quantidade: number | null;
   ultimosProdutosIds: string[];
   contatoInformado: boolean;
+  /** Produtos que o visitante dispensou ("Agora não"): nunca voltam a ser sugeridos. */
+  recusados: string[];
 }
 
-export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false };
+export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [] };
 
 const NUM_WORDS: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12, quinze: 15, vinte: 20 };
 
@@ -64,7 +66,7 @@ export function parseQuantity(text: string): number | null {
 
 /** Novo estado a partir do anterior + mensagem atual do visitante. */
 export function nextState(prev: WebConversationState, currentText: string): WebConversationState {
-  const s: WebConversationState = { ...EMPTY_STATE, ...prev, ultimosProdutosIds: [...(prev.ultimosProdutosIds || [])] };
+  const s: WebConversationState = { ...EMPTY_STATE, ...prev, ultimosProdutosIds: [...(prev.ultimosProdutosIds || [])], recusados: [...(prev.recusados || [])] };
   const budget = parseBudgetCents(currentText);
   if (budget) { s.orcamentoMaxCents = budget; s.orcamentoTexto = currentText.slice(0, 120); }
   else if (clearsBudget(currentText) || isNewNeed(currentText)) { s.orcamentoMaxCents = null; s.orcamentoTexto = null; }
@@ -79,6 +81,10 @@ export function buildContextBlock(params: {
   currentText: string;
   state: WebConversationState;
   lastProducts: CatalogProduct[];
+  /** Fase 2 (só com recursos ligados): carrinho verificado, produto da página e dispensados. */
+  cart?: { lines: Array<{ title: string; variantTitle: string | null; quantity: number; unitCents: number; variantId: string; productId: string }>; subtotalCents: number } | null;
+  page?: CatalogProduct | null;
+  recusados?: CatalogProduct[];
 }): string {
   const { state } = params;
   const linhas: string[] = [];
@@ -97,6 +103,21 @@ export function buildContextBlock(params: {
   if (state.quantidade && state.quantidade > 1) {
     linhas.push(`QUANTIDADE MENCIONADA: ${state.quantidade} unidades. Total = preço unitário × ${state.quantidade}:`);
     for (const p of params.lastProducts) linhas.push(`  ${p.title}: ${state.quantidade} × ${formatBrl(p.priceMinCents)} = ${formatBrl(p.priceMinCents * state.quantidade)}`);
+  }
+  if (params.page) {
+    linhas.push(`PÁGINA ATUAL: o visitante está vendo o produto "${params.page.title}" (id ${params.page.productId}). "Esse", "ele", "qual o tamanho" sem outro contexto se referem a ele.`);
+  }
+  if (params.cart) {
+    if (params.cart.lines.length) {
+      linhas.push("CARRINHO ATUAL DO VISITANTE (lido no navegador dele e conferido no catálogo; o valor oficial é sempre o do carrinho/checkout da loja):");
+      for (const l of params.cart.lines) linhas.push(`  - ${l.quantity}× ${l.title}${l.variantTitle ? ` (${l.variantTitle})` : ""} — ${formatBrl(l.unitCents)} cada — id ${l.productId}, variante ${l.variantId}`);
+      linhas.push(`  Subtotal informativo: ${formatBrl(params.cart.subtotalCents)}. Itens do carrinho NÃO são sugeridos de novo. Só adicione/remova via proposta (o visitante confirma com um toque).`);
+    } else {
+      linhas.push("CARRINHO ATUAL DO VISITANTE: vazio.");
+    }
+  }
+  if (params.recusados && params.recusados.length) {
+    linhas.push(`PRODUTOS QUE O CLIENTE DISPENSOU (não sugira de novo, salvo se ele pedir): ${params.recusados.map((p) => p.title).join("; ")}.`);
   }
   if (state.contatoInformado) linhas.push("CONTATO DO CLIENTE: já informado (não peça de novo).");
   return `\n\nCONTEXTO DA CONVERSA (montado pelo sistema, dados verificados):\n${linhas.join("\n")}`;

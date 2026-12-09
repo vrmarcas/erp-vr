@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T03:33:31.746Z",
-  "passed": 39,
+  "when": "2026-12-09T04:40:21.159Z",
+  "passed": 52,
   "failed": 0,
-  "openaiFakeCalls": 55,
+  "openaiFakeCalls": 95,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -178,6 +178,58 @@
     },
     {
       "desc": "36. visitantes anônimos: \"Visitante #N\" distinto, sequencial e estável; nome informado substitui; número permanece",
+      "ok": true
+    },
+    {
+      "desc": "F2-0. recursos DESLIGADOS (padrão): sem ferramentas de carrinho, /status sem recursos, nenhuma proposta, eventos não gravados",
+      "ok": true
+    },
+    {
+      "desc": "F2-A/C. pedido claro → PROPOSTA de adicionar 2 unidades (preço/nome do catálogo); nada é adicionado pelo modelo; tag opaca da sessão",
+      "ok": true
+    },
+    {
+      "desc": "F2-B. produto com várias variantes: a ValerIA NÃO escolhe sozinha (pede a opção); com variante escolhida gera proposta",
+      "ok": true
+    },
+    {
+      "desc": "F2-Q. tentativa de manipulação (quantidade 50 / preço / prompt injection) é recusada pelo backend; nada vira proposta",
+      "ok": true
+    },
+    {
+      "desc": "F2-D/K. carrinho do visitante vira contexto verificado (só ids/quantidades); remoção só de item que está no carrinho",
+      "ok": true
+    },
+    {
+      "desc": "F2-I. combinação: 2 produtos reais, total pelos preços reais, rótulo \"sugestão\" (sem desconto de kit)",
+      "ok": true
+    },
+    {
+      "desc": "F2-H. opção superior: mesma categoria, mais cara, dentro do teto; cartão marcado como \"upsell\"",
+      "ok": true
+    },
+    {
+      "desc": "F2-E/F/P. complemento entra como cartão \"complement\"; \"Agora não\" o dispensa SÓ nesta sessão; outro visitante não é afetado",
+      "ok": true
+    },
+    {
+      "desc": "F2-O/G. eventos do navegador: cart_add validado no catálogo, deduplicado (duplo clique/retry), com origem; valores vêm do catálogo, não do cliente",
+      "ok": true
+    },
+    {
+      "desc": "F2-S. isolamento: evento de outra sessão não altera as métricas desta; token inválido é recusado",
+      "ok": true
+    },
+    {
+      "desc": "F2-PIXEL. compra concluída (Web Pixel): valida formato, deduplica por pedido, atribui só por marca da sessão e é venda ASSISTIDA (não incremental)",
+      "ok": true
+    },
+    {
+      "desc": "F2-EXCLUSAO. \"Apagar esta conversa\" remove contadores e eventos da conversa (o agregado diário anônimo permanece)",
+      "ok": true
+    },
+    {
+      "desc": "F2-ROLLBACK. cada recurso desliga sozinho sem derrubar a ValerIA: só combos off → combinação some, carrinho continua",
       "ok": true
     }
   ]

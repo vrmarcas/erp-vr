@@ -18,6 +18,8 @@ import * as admin from "firebase-admin";
 
 export const WEB_CONFIG_DOC = { col: "erp_vr", id: "valeria_web_config" } as const;
 
+import { NO_FEATURES, parseFeatures, type WebFeatures } from "./commerce";
+
 export interface WebChannelConfig {
   enabled: boolean;
   aiEnabled: boolean;
@@ -50,6 +52,8 @@ export interface WebChannelConfig {
    * Vem SÓ desta config — o modelo nunca escreve número nem link.
    */
   whatsappNumber: string | null;
+  /** Fase 2: cada recurso liga/desliga sozinho (padrão: tudo desligado). */
+  features: WebFeatures;
   sessionTtlHours: number;
   /** Período fixo do teto de IA (ex.: rodada de homologação). null = teto diário. */
   budgetPeriodKey: string | null;
@@ -99,6 +103,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   historyLimit: 12,
   testKeyHash: null,
   whatsappNumber: null,
+  features: NO_FEATURES,
   sessionTtlHours: 72,
   budgetPeriodKey: null,
   debugTraces: false,
@@ -136,6 +141,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     maxMessagesGlobalPerMinute: clamp(r.maxMessagesGlobalPerMinute, 1, 5000, d.maxMessagesGlobalPerMinute),
     historyLimit: clamp(r.historyLimit, 2, 30, d.historyLimit),
     whatsappNumber: typeof r.whatsappNumber === "string" && /^55\d{10,11}$/.test(r.whatsappNumber) ? r.whatsappNumber : null,
+    features: parseFeatures(r.features),
     testKeyHash: typeof r.testKeyHash === "string" && /^[a-f0-9]{64}$/.test(r.testKeyHash) ? r.testKeyHash : null,
     sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
     budgetPeriodKey: typeof r.budgetPeriodKey === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.budgetPeriodKey) ? r.budgetPeriodKey : null,

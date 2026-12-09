@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.1.0 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.2.0-fase2 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -104,6 +104,18 @@
     ".card .na{font-size:11px;color:#9A3B3B}",
     ".card a{margin-top:auto;display:block;text-align:center;background:#134F57;color:#fff;text-decoration:none;font-size:12px;font-weight:600;padding:7px 8px;border-radius:8px}",
     ".card a:hover{background:#1E7A86}",
+    ".card .add{margin-top:4px;border:none;background:#1F8F5F;color:#fff;font-weight:700;font-size:12px;padding:8px;border-radius:8px;cursor:pointer}.card .add:hover{background:#18784F}.card .add:disabled{opacity:.6;cursor:default}",
+    ".card .ok{font-size:12px;color:#1F8F5F;font-weight:700;text-align:center}.card .err{font-size:11px;color:#9A3B3B}",
+    ".card select{width:100%;border:1px solid #CFE2E4;border-radius:8px;padding:5px;font-size:12px;color:#0D3A40;background:#fff}",
+    ".card .qty{display:flex;align-items:center;gap:6px;font-size:12px;color:#41595C}.card .qty button{width:24px;height:24px;border:1px solid #CFE2E4;background:#fff;border-radius:6px;cursor:pointer;color:#134F57;font-weight:700}",
+    ".card .quiet{margin-top:2px;border:none;background:none;color:#7A8E90;font-size:11px;cursor:pointer;text-decoration:underline}",
+    ".card .mini{display:flex;gap:6px;justify-content:center}.card .mini a{margin:0;background:none;color:#1E7A86;padding:2px;font-size:11.5px;text-decoration:underline}",
+    ".box{align-self:stretch;background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}",
+    ".box h4{margin:0;font-size:13px;color:#134F57}.box .sub{font-size:11px;color:#7A8E90}",
+    ".box .ln{display:flex;gap:8px;align-items:center}.box .ln img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#EEF5F5}.box .ln .t{flex:1;line-height:1.25}.box .ln .v{font-size:11px;color:#7A8E90}",
+    ".box .tot{display:flex;justify-content:space-between;font-weight:700;color:#134F57;border-top:1px solid #EEF3F3;padding-top:6px}",
+    ".box .acts{display:flex;gap:6px;flex-wrap:wrap}.box .acts button,.box .acts a{border:none;border-radius:8px;padding:8px 10px;font-weight:700;font-size:12.5px;cursor:pointer;text-decoration:none;text-align:center}",
+    ".box .go{background:#1F8F5F;color:#fff}.box .go:disabled{opacity:.6}.box .sec{background:#EEF3F3;color:#134F57}.box .msg{font-size:11.5px}.box .msg.e{color:#9A3B3B}.box .msg.k{color:#1F8F5F;font-weight:700}",
     ".typing{align-self:flex-start;background:#fff;border:1px solid #E1ECED;border-radius:14px;padding:10px 14px;display:none}",
     ".typing.on{display:block}.typing i{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:#1E7A86;opacity:.4;animation:vv-b 1s infinite}",
     ".typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}",
@@ -149,6 +161,7 @@
     ]);
     menuEl = el("div", { class: "menu", role: "menu" }, [
       el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); showHandoffForm(); } }),
+      el("button", { type: "button", text: "Meu carrinho", "data-cartview": "1", onclick: function () { menuEl.classList.remove("on"); showCart(); } }),
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
     ]);
     msgsEl = el("div", { class: "msgs", role: "log", "aria-live": "polite" });
@@ -193,6 +206,153 @@
     msgsEl.insertBefore(el("div", { class: "m system", text: text }), typingEl);
     scroll();
   }
+  // ── Fase 2: carrinho real da Shopify (Ajax Cart API oficial, mesma origem; nenhuma credencial) ───────
+  function F() { return state.features || {}; }
+  function jfetch(path, init) {
+    init = init || {}; init.credentials = "same-origin"; init.headers = Object.assign({ Accept: "application/json" }, init.headers || {});
+    return fetch(path, init).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, json: j }; }); });
+  }
+  function cartJson() { return jfetch("/cart.js").then(function (r) { return r.ok ? r.json : null; }); }
+  function cartPost(path, body) { return jfetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  function cartLinesForServer() {
+    if (!(F().cartView || F().cartAdd)) return Promise.resolve([]);
+    var t = new Promise(function (res) { setTimeout(function () { res(null); }, 1500); });
+    return Promise.race([cartJson(), t]).then(function (c) {
+      return c && Array.isArray(c.items) ? c.items.slice(0, 30).map(function (i) { return { variantId: String(i.variant_id), quantity: i.quantity }; }) : [];
+    }).catch(function () { return []; });
+  }
+  function syncTheme(cart) {
+    try {
+      var n = (cart && cart.item_count) | 0;
+      document.querySelectorAll(".cart-btn").forEach(function (b) {
+        b.classList.toggle("is-empty", n === 0); b.setAttribute("data-valeria-count", String(n));
+        var c = b.querySelector(".cart-count,.cart-count-bubble,[data-cart-count]"); if (c) c.textContent = String(n);
+      });
+      document.dispatchEvent(new CustomEvent("cart:updated", { detail: { cart: cart } }));
+    } catch (e) {}
+  }
+  function productHandle(url) { var m = String(url || "").match(/\/products\/([A-Za-z0-9_.-]+)/); return m ? m[1] : null; }
+  // Preço/estoque ao vivo na loja ANTES de adicionar: se mudou, o visitante confirma de novo (nunca preço desatualizado).
+  function liveCheck(url, variantId, expectedCents) {
+    var h = productHandle(url); if (!h) return Promise.resolve({ ok: true });
+    return jfetch("/products/" + h + ".js").then(function (r) {
+      if (!r.ok || !r.json || !Array.isArray(r.json.variants)) return { ok: true };
+      var v = r.json.variants.filter(function (x) { return String(x.id) === String(variantId); })[0];
+      if (!v) return { ok: false, msg: "Esta opção não está mais disponível na loja." };
+      if (v.available === false) return { ok: false, msg: "Este produto acabou de ficar indisponível." };
+      if (typeof expectedCents === "number" && v.price !== expectedCents) return { ok: false, changed: v.price, msg: "O preço mudou para " + brl(v.price) + ". Toque de novo para confirmar." };
+      return { ok: true };
+    }).catch(function () { return { ok: true }; });
+  }
+  function eventId() { return rid(); }
+  function trackCommerce(type, extra) {
+    if (!state.token) return;
+    var body = Object.assign({ type: type, clientEventId: eventId() }, extra || {});
+    try { api("/event", { method: "POST", body: body, keepalive: true }); } catch (e) {}
+  }
+  // Adiciona itens ao carrinho da PRÓPRIA sessão do visitante. Só roda por clique dele.
+  function addItems(items, origin, tag) {
+    var checks = items.map(function (i) { return liveCheck(i.url, i.variantId, i.expectedCents); });
+    return Promise.all(checks).then(function (rs) {
+      var bad = rs.filter(function (r) { return !r.ok; })[0];
+      if (bad) return { ok: false, msg: bad.msg, changed: bad.changed };
+      var lines = items.map(function (i) { var o = { id: Number(i.variantId), quantity: i.quantity }; if (tag) o.properties = { _valeria: tag }; return o; });
+      return cartPost("/cart/add.js", { items: lines }).then(function (r) {
+        if (!r.ok) return { ok: false, msg: (r.json && (r.json.description || r.json.message)) || "A loja não conseguiu adicionar agora." };
+        return cartJson().then(function (cart) {
+          syncTheme(cart);
+          items.forEach(function (i) { trackCommerce("cart_add", { productId: i.productId, variantId: i.variantId, quantity: i.quantity, origin: origin }); });
+          return { ok: true, cart: cart };
+        });
+      });
+    }).catch(function () { return { ok: false, msg: "Não consegui falar com a loja agora." }; });
+  }
+  function removeOrChange(kind, items) {
+    return cartJson().then(function (cart) {
+      var ops = [];
+      items.forEach(function (i) {
+        var lines = (cart.items || []).filter(function (l) { return String(l.variant_id) === String(i.variantId); });
+        lines.forEach(function (l, idx) { ops.push({ id: l.key, quantity: kind === "remove" ? 0 : (idx === 0 ? i.quantity : 0) }); });
+      });
+      if (!ops.length) return { ok: false, msg: "Esse item não está mais no carrinho." };
+      return ops.reduce(function (p, op) { return p.then(function (acc) { return acc && acc.ok === false ? acc : cartPost("/cart/change.js", op); }); }, Promise.resolve({ ok: true })).then(function (r) {
+        if (!r.ok) return { ok: false, msg: "A loja não conseguiu atualizar o carrinho." };
+        return cartJson().then(function (c2) { syncTheme(c2); items.forEach(function (i) { trackCommerce(kind === "remove" ? "cart_remove" : "cart_change", { productId: i.productId, variantId: i.variantId, quantity: kind === "remove" ? 0 : i.quantity, origin: "proposal" }); }); return { ok: true, cart: c2 }; });
+      });
+    }).catch(function () { return { ok: false, msg: "Não consegui falar com a loja agora." }; });
+  }
+  function cartActions(extraClass) {
+    var row = el("div", { class: "acts" });
+    row.appendChild(el("button", { type: "button", class: "sec", text: "Continuar comprando", onclick: function () { row.parentNode && row.parentNode.removeChild(row); } }));
+    if (F().cartView) row.appendChild(el("button", { type: "button", class: "sec", text: "Ver meu carrinho", onclick: function () { showCart(); } }));
+    row.appendChild(el("a", { class: "go", href: "/checkout", text: "Finalizar minha compra", onclick: function () { trackCommerce("checkout_click"); } }));
+    return row;
+  }
+  function showCart() {
+    cartJson().then(function (cart) {
+      if (!cart) { addSystem("Não consegui ler o carrinho agora."); return; }
+      trackCommerce("cart_view");
+      var box = el("div", { class: "box" });
+      box.appendChild(el("h4", { text: "Seu carrinho" }));
+      if (!cart.items || !cart.items.length) { box.appendChild(el("div", { text: "Seu carrinho está vazio." })); msgsEl.insertBefore(box, typingEl); scroll(); return; }
+      cart.items.forEach(function (i) {
+        var img = i.image ? safeImageUrl(i.image) : null;
+        box.appendChild(el("div", { class: "ln" }, [
+          img ? el("img", { src: img, alt: "", width: "44", height: "44" }) : null,
+          el("div", { class: "t" }, [document.createTextNode(String(i.product_title || i.title || "")), (i.variant_title && i.variant_title !== "Default Title") ? el("div", { class: "v", text: String(i.variant_title) }) : null, el("div", { class: "v", text: i.quantity + " × " + brl(i.final_price != null ? i.final_price : i.price) })]),
+          el("div", { text: brl(i.final_line_price != null ? i.final_line_price : i.line_price) }),
+        ]));
+      });
+      if (cart.total_discount > 0) box.appendChild(el("div", { class: "sub", text: "Descontos aplicados pela loja: " + brl(cart.total_discount) }));
+      box.appendChild(el("div", { class: "tot" }, [el("span", { text: "Subtotal" }), el("span", { text: brl(cart.total_price) })]));
+      box.appendChild(el("div", { class: "sub", text: "Frete e prazo são calculados no carrinho/checkout da loja." }));
+      box.appendChild(cartActions());
+      msgsEl.insertBefore(box, typingEl); scroll();
+    });
+  }
+  var PROPOSAL_TITLE = { add: "Adicionar ao carrinho", combo: "Combinação sugerida pela ValerIA", remove: "Remover do carrinho", change: "Atualizar quantidade" };
+  var PROPOSAL_BTN = { add: "Adicionar ao carrinho", combo: "Adicionar combinação", remove: "Remover do carrinho", change: "Atualizar quantidade" };
+  function renderProposal(p) {
+    if (!p || !Array.isArray(p.items) || !p.items.length) return null;
+    if (!(F().cartAdd || F().combos)) return null;
+    var box = el("div", { class: "box" });
+    box.appendChild(el("h4", { text: p.kind === "combo" && p.label ? p.label : (PROPOSAL_TITLE[p.kind] || "Carrinho") }));
+    if (p.kind === "combo") box.appendChild(el("div", { class: "sub", text: "Sugestão da ValerIA com produtos reais da loja — não é um kit oficial e não há desconto de kit." }));
+    p.items.forEach(function (i) {
+      var img = i.image ? safeImageUrl(i.image) : null;
+      box.appendChild(el("div", { class: "ln" }, [
+        img ? el("img", { src: img, alt: "", width: "44", height: "44" }) : null,
+        el("div", { class: "t" }, [document.createTextNode(String(i.title)), i.variantTitle ? el("div", { class: "v", text: String(i.variantTitle) }) : null, el("div", { class: "v", text: i.quantity + " × " + brl(i.unitCents) })]),
+        el("div", { text: brl(i.unitCents * i.quantity) }),
+      ]));
+    });
+    if (p.kind === "add" || p.kind === "combo") {
+      box.appendChild(el("div", { class: "tot" }, [el("span", { text: "Total dos itens" }), el("span", { text: brl(p.totalCents) })]));
+      box.appendChild(el("div", { class: "sub", text: "Valores da loja; o total final é confirmado no carrinho/checkout." }));
+    }
+    var msg = el("div", { class: "msg" });
+    var btn = el("button", { type: "button", class: "go", text: PROPOSAL_BTN[p.kind] || "Confirmar" });
+    btn.addEventListener("click", function () {
+      if (btn.getAttribute("data-busy") === "1" || btn.getAttribute("data-done") === "1") return; // duplo clique/retry
+      btn.setAttribute("data-busy", "1"); btn.disabled = true; msg.className = "msg"; msg.textContent = "Um instante…";
+      var items = p.items.map(function (i) { return { productId: i.productId, variantId: i.variantId, quantity: i.quantity, url: i.url, expectedCents: i.unitCents }; });
+      var run = (p.kind === "remove" || p.kind === "change") ? removeOrChange(p.kind, items) : addItems(items, p.kind === "combo" ? "combo" : "proposal", p.tag);
+      run.then(function (r) {
+        btn.removeAttribute("data-busy");
+        if (!r.ok) {
+          btn.disabled = false; msg.className = "msg e"; msg.textContent = r.msg || "Não foi possível agora.";
+          if (r.changed) p.items.forEach(function (i) { i.unitCents = r.changed; }); // próxima confirmação usa o preço vigente
+          return;
+        }
+        btn.setAttribute("data-done", "1"); msg.className = "msg k"; msg.textContent = p.kind === "remove" ? "✓ Removido do carrinho." : p.kind === "change" ? "✓ Quantidade atualizada." : "✓ Adicionado ao carrinho.";
+        box.appendChild(cartActions()); scroll();
+      });
+    });
+    box.appendChild(el("div", { class: "acts" }, [btn]));
+    box.appendChild(msg);
+    return box;
+  }
+
   function renderMessage(m) {
     if (!m || !m.id || state.ids[m.id]) return;
     state.ids[m.id] = true;
@@ -211,6 +371,7 @@
       m.cards.slice(0, 4).forEach(function (c) { var card = renderCard(c); if (card) row.appendChild(card); });
       if (row.childNodes.length) msgsEl.insertBefore(row, typingEl);
     }
+    if (from === "valeria" && m.cartProposal) { var pb = renderProposal(m.cartProposal); if (pb) msgsEl.insertBefore(pb, typingEl); }
     var wa = from === "valeria" && m.action ? safeWhatsappUrl(m.action) : null;
     if (wa) {
       // Só abre com o toque do visitante (nova aba); o widget nunca redireciona sozinho.
@@ -225,13 +386,50 @@
     var url = safeProductUrl(c.url); if (!url || typeof c.priceCents !== "number") return null;
     var img = c.image ? safeImageUrl(c.image) : null;
     var price = el("div", { class: "p" });
-    if (typeof c.compareAtCents === "number" && c.compareAtCents > c.priceCents) price.appendChild(el("span", { class: "de", text: brl(c.compareAtCents) }));
-    price.appendChild(document.createTextNode((c.priceMaxCents > c.priceCents ? "a partir de " : "") + brl(c.priceCents)));
-    var link = el("a", { href: url, text: "Ver produto", onclick: function () { trackClick(c.productId); } });
-    return el("div", { class: "card" }, [
-      img ? el("img", { src: img, alt: String(c.title || "Produto"), width: "172", height: "132", onload: scroll }) : null,
-      el("div", { class: "b" }, [el("div", { class: "n", text: String(c.title || "") }), price, c.available === false ? el("div", { class: "na", text: "Indisponível no momento" }) : null, link]),
-    ]);
+    var curCents = c.priceCents;
+    function paintPrice(cents, compare, from) {
+      price.textContent = "";
+      if (typeof compare === "number" && compare > cents) price.appendChild(el("span", { class: "de", text: brl(compare) }));
+      price.appendChild(document.createTextNode((from ? "a partir de " : "") + brl(cents)));
+    }
+    paintPrice(c.priceCents, c.compareAtCents, c.priceMaxCents > c.priceCents);
+    var link = el("a", { href: url, text: F().cartAdd ? "Ver detalhes" : "Ver produto", onclick: function () { trackClick(c.productId); } });
+    var body = [el("div", { class: "n", text: String(c.title || "") }), price, c.available === false ? el("div", { class: "na", text: "Indisponível no momento" }) : null];
+    var card;
+    if (F().cartAdd && c.available !== false) {
+      var sel = null, qty = 1, variantId = c.variantId ? String(c.variantId) : null;
+      if (!variantId && Array.isArray(c.variants) && c.variants.length > 1) {
+        sel = el("select", { "aria-label": "Escolha a opção" }, [el("option", { value: "", text: "Escolha a opção" })]);
+        c.variants.forEach(function (v) { if (/^\d{5,20}$/.test(String(v.variantId))) { var o = el("option", { value: String(v.variantId), text: String(v.title) + " — " + brl(v.priceCents) + (v.available ? "" : " (indisponível)") }); if (!v.available) o.disabled = true; sel.appendChild(o); } });
+        sel.addEventListener("change", function () { variantId = sel.value || null; var v = c.variants.filter(function (x) { return String(x.variantId) === sel.value; })[0]; if (v) { curCents = v.priceCents; paintPrice(v.priceCents, v.compareAtCents, false); } });
+      }
+      var qn = el("span", { text: "1" });
+      var qrow = el("div", { class: "qty" }, [el("span", { text: "Qtd" }),
+        el("button", { type: "button", "aria-label": "Menos", text: "−", onclick: function () { qty = Math.max(1, qty - 1); qn.textContent = String(qty); } }), qn,
+        el("button", { type: "button", "aria-label": "Mais", text: "+", onclick: function () { qty = Math.min(20, qty + 1); qn.textContent = String(qty); } })]);
+      var note = el("div", { class: "err" });
+      var add = el("button", { type: "button", class: "add", text: "Adicionar ao carrinho" });
+      add.addEventListener("click", function () {
+        if (add.getAttribute("data-busy") === "1") return; // duplo clique
+        if (!variantId) { note.textContent = "Escolha a opção antes de adicionar."; return; }
+        note.textContent = ""; add.setAttribute("data-busy", "1"); add.disabled = true; add.textContent = "Adicionando…";
+        var origin = c.role === "complement" ? "complement" : c.role === "upsell" ? "upsell" : "card";
+        addItems([{ productId: c.productId, variantId: variantId, quantity: qty, url: url, expectedCents: curCents }], origin, state.tag || "").then(function (r) {
+          add.removeAttribute("data-busy");
+          if (!r.ok) { add.disabled = false; add.textContent = "Adicionar ao carrinho"; note.textContent = r.msg || "Não foi possível agora."; if (r.changed) { curCents = r.changed; paintPrice(r.changed, null, false); } return; }
+          add.textContent = "✓ Adicionado"; add.disabled = true;
+          var mini = el("div", { class: "mini" }, []);
+          if (F().cartView) mini.appendChild(el("a", { href: "#", text: "Ver meu carrinho", onclick: function (e) { e.preventDefault(); showCart(); } }));
+          mini.appendChild(el("a", { href: "/checkout", text: "Finalizar", onclick: function () { trackCommerce("checkout_click"); } }));
+          card.querySelector(".b").appendChild(mini);
+        });
+      });
+      body.push(sel, qrow, add, note);
+      if (c.role === "complement" || c.role === "upsell") body.push(el("button", { type: "button", class: "quiet", text: "Agora não", onclick: function () { trackCommerce("dismiss", { productId: String(c.productId) }); if (card.parentNode) card.parentNode.removeChild(card); } }));
+    }
+    body.push(link);
+    card = el("div", { class: "card" }, [img ? el("img", { src: img, alt: String(c.title || "Produto"), width: "172", height: "132", onload: scroll }) : null, el("div", { class: "b" }, body)]);
+    return card;
   }
   function scroll() { msgsEl.scrollTop = msgsEl.scrollHeight; }
   function updateBadge() {
@@ -264,6 +462,10 @@
       setTyping(false);
       if (!r.ok) { addSystem(r.code === "CHANNEL_DISABLED" ? "O chat está indisponível no momento. Você pode falar com a gente pelo WhatsApp da loja." : "Não consegui abrir o chat agora. Tente novamente em instantes."); state.started = false; return; }
       if (r.token) { state.token = r.token; try { localStorage.setItem(LS_KEY, r.token); } catch (e) {} }
+      state.features = r.features || {};
+      // Marca opaca (pseudônimo) da sessão, gravada como propriedade OCULTA _valeria nos itens adicionados pelo chat.
+      try { if (window.crypto && crypto.subtle && state.token) crypto.subtle.digest("SHA-256", new TextEncoder().encode(state.token)).then(function (d) { state.tag = "vlr_" + Array.prototype.map.call(new Uint8Array(d), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("").slice(0, 16); }); } catch (e) {}
+      Array.prototype.forEach.call(menuEl.querySelectorAll("[data-cartview]"), function (b) { b.style.display = state.features.cartView ? "" : "none"; });
       addSystem(r.disclosure || "Sou a ValerIA, assistente virtual da Vitre Decor.");
       (r.messages || []).forEach(renderMessage);
       if ((r.messages || []).length) chipsEl.style.display = "none";
@@ -286,7 +488,11 @@
     renderMessage(local);
     setBusy(true);
     if (state.modo !== "humano" && !state.aguardandoHumano) setTyping(true);
-    api("/message", { method: "POST", body: { text: text, clientMessageId: cid, pagePath: location.pathname, after: state.lastTs } }).then(function (r) {
+    cartLinesForServer().then(function (cartLines) {
+      var body = { text: text, clientMessageId: cid, pagePath: location.pathname, after: state.lastTs };
+      if (cartLines.length || F().cartView) body.cart = cartLines;
+      return api("/message", { method: "POST", body: body });
+    }).then(function (r) {
       setTyping(false); setBusy(false);
       if (!r.ok) {
         if (r.__status === 401) { try { localStorage.removeItem(LS_KEY); } catch (e) {} state.token = null; state.started = false; addSystem("Sua sessão expirou. Feche e abra o chat novamente."); return; }

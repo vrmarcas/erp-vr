@@ -24,9 +24,10 @@ import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConv
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
-import { appendMessage, registerWhatsappForward, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
+import { appendMessage, recordCommerceEvent, registerWhatsappForward, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, executeVitreTool, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -92,6 +93,8 @@ export async function handleVisitorMessage(params: {
   text: string;
   clientMessageId: string;
   pagePath: string | null;
+  /** Carrinho do visitante (ids + quantidades, lido por ele em /cart.js) — só usado com cartView ligado. */
+  cartIn?: CartLineIn[];
   deps: WebTurnDeps;
 }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = params;
@@ -147,13 +150,13 @@ export async function handleVisitorMessage(params: {
   if (!lock.acquired) return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
 
   try {
-    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps });
+    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [] });
   } finally {
     await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
   }
 }
 
-async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps }): Promise<WebTurnOutcome> {
+async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps; pagePath: string | null; cartIn: CartLineIn[] }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = p;
   const now = deps.now ?? Date.now;
   const startedAt = now();
@@ -167,7 +170,18 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     ? state.ultimosProdutosIds.map((id) => findProduct(catalog.snapshot!.products, id)).filter((x): x is CatalogProduct => !!x)
     : [];
 
+  const feat = cfg.features;
+  const prods = catalog.snapshot?.products ?? [];
+  const cartResolved = (feat.cartView || feat.cartAdd) && prods.length ? resolveCart(p.cartIn, prods) : null;
+  const pageProduct = (feat.cartView || feat.cartAdd) ? productFromPagePath(prods, p.pagePath) : null;
+  const recusadosProds = (state.recusados ?? []).map((id) => findProduct(prods, id)).filter((x): x is CatalogProduct => !!x);
+
   const ctx: VitreToolContext = {
+    features: feat,
+    cart: cartResolved?.lines ?? [],
+    recusados: state.recusados ?? [],
+    sessionTag: sessionTag(session.sessionHash),
+    proposal: null,
     atendimentoId: session.atendimentoId,
     catalog,
     storeBaseUrl: cfg.storeBaseUrl,
@@ -210,11 +224,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       client,
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
-      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label })
-        + buildContextBlock({ currentText: p.text, state, lastProducts }),
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat })
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds }),
       history,
       currentUserMessage: { role: "user", text: p.text },
-      tools: VITRE_TOOL_SCHEMAS,
+      tools: schemasForFeatures(feat),
       toolExecutor: executeVitreTool,
       effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
       context: ctx,
@@ -287,6 +301,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     // Totais por quantidade (unitário × quantidade) calculados pelo backend.
     if (state.quantidade && state.quantidade > 1) for (const rp of ref.values()) for (const v of rp.variants) ctx.verifiedPricesCents.add(v.priceCents * state.quantidade);
     for (const rp of lastProducts) register2(ctx, rp);
+    // Totais do carrinho/proposta calculados pelo BACKEND com os preços verificados (a Shopify cobra o oficial no checkout).
+    if (cartResolved) { ctx.verifiedPricesCents.add(cartResolved.subtotalCents); for (const l of cartResolved.lines) ctx.verifiedPricesCents.add(l.unitCents * l.quantity); }
+    if (ctx.proposal) { ctx.verifiedPricesCents.add(ctx.proposal.totalCents); for (const it of ctx.proposal.items) { ctx.verifiedPricesCents.add(it.unitCents); ctx.verifiedPricesCents.add(it.unitCents * it.quantity); } if (cartResolved) ctx.verifiedPricesCents.add(cartResolved.subtotalCents + ctx.proposal.totalCents); }
     // Valores que o PRÓPRIO visitante escreveu (ex.: "até R$ 300") podem ser repetidos — não são preço de produto.
     for (const t of visitorTexts) for (const c of extractMentionedAmountsCents(t)) ctx.verifiedPricesCents.add(c);
     if (meas.removed) guardResult = `MEASURE_STRIPPED_${meas.removed}`;
@@ -337,12 +354,21 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     text: replyText,
     cards,
     action: ctx.whatsapp ? { type: "whatsapp", url: ctx.whatsapp.url, label: ctx.whatsapp.label } : null,
+    cartProposal: ctx.proposal ?? null,
     actorName: "ValerIA",
     idempotencyKey: `reply_${p.messageId}`,
     meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },
     now: now(),
   });
   await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug });
+  if (feat.metrics) {
+    // Eventos comerciais do turno (pseudonimizados; uma vez por mensagem graças ao dedupe).
+    const ev = async (type: string, counters: Record<string, number>, data?: Record<string, unknown>) => { try { await recordCommerceEvent(session.atendimentoId, { type, dedupeId: `${p.messageId}_${type}`, counters, data }, now()); } catch { /* métrica nunca derruba o atendimento */ } };
+    if (cards.length) await ev("product_recommended", { recommended: cards.length }, { productIds: cards.map((c) => c.productId) });
+    if (ctx.proposal) await ev(ctx.proposal.kind === "combo" ? "combo_shown" : `cart_proposal_${ctx.proposal.kind}`, { [ctx.proposal.kind === "combo" ? "combosShown" : "proposalsShown"]: 1 }, { items: ctx.proposal.items.length, totalCents: ctx.proposal.totalCents });
+    if (ctx.complementShown) await ev("complement_shown", { complementsShown: 1 });
+    if (ctx.upsellShown) await ev("upsell_shown", { upsellsShown: 1 });
+  }
   return { kind: "DONE", aiReplied: true, reason: stopReason, offerContact };
 }
 

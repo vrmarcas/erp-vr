@@ -58,6 +58,11 @@ function lastToolResult(messages, name) {
   return null;
 }
 
+let _fxp = null;
+function fxp() { if (!_fxp) { _fxp = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')).products; } return _fxp; }
+const hasTool = (body, n) => Array.isArray(body.tools) && body.tools.some((t) => (t.function && t.function.name) === n);
+const SINGLE = () => fxp().find((p) => p.variants.length === 1 && p.variants[0].available);
+const MULTI = () => fxp().find((p) => p.variants.length > 1);
 async function decide(body) {
   const msgs = body.messages;
   const last = msgs[msgs.length - 1];
@@ -75,11 +80,26 @@ async function decide(body) {
     }
     if (lastName === 'mostrar_produtos') {
       const r = lastToolResult(msgs, 'buscar_produtos');
+      if (!r || !r.data || !r.data.produtos) return text('Separei esta opção para você.');
       const p = r.data.produtos[0];
       return text(`Separei estas opções. A ${p.nome} sai por ${p.preco} e está ${p.disponivel ? 'disponível' : 'indisponível'}. Quer que eu compare com outra?`);
     }
     if (lastName === 'solicitar_atendimento_humano') return text('Encaminhei sua conversa para a equipe da Vitre Decor.');
     if (lastName === 'encaminhar_whatsapp') return text('Podemos avaliar esse projeto personalizado para você!');
+    if (lastName === 'propor_carrinho' || lastName === 'montar_combinacao') {
+      const r = lastToolResult(msgs, lastName);
+      return text(r && r.ok ? 'Preparei o cartão abaixo com os itens. Toque no botão para confirmar.' : 'Qual opção você prefere? Me diga a variante e a quantidade.');
+    }
+    if (lastName === 'sugerir_upgrade') {
+      const r = lastToolResult(msgs, 'sugerir_upgrade');
+      const ops = (r && r.ok && r.data && r.data.opcoesSuperiores) || [];
+      return ops.length ? toolCall('mostrar_produtos', { produtoIds: [ops[0].produtoId] }) : text('Essa já é a melhor opção para o que você precisa.');
+    }
+    if (lastName === 'sugerir_complementares') {
+      const r = lastToolResult(msgs, 'sugerir_complementares');
+      const cs = (r && r.ok && r.data && r.data.complementares) || [];
+      return cs.length ? toolCall('mostrar_produtos', { produtoIds: [cs[0].produtoId] }) : text('Não há complemento adequado agora.');
+    }
     if (lastName === 'registrar_contato') return text('Obrigada, Marina! Registrei seu contato para a equipe continuar o atendimento.');
     return text('Certo.');
   }
@@ -97,6 +117,17 @@ async function decide(body) {
   if (/INVENTA_PRECO/.test(u)) return text('Esse modelo sai por R$ 12,34 hoje.');
   if (/LINK_FALSO/.test(u)) return text('Veja a promoção em https://evil.example/promo agora.');
   if (/DESCONTO_FALSO/.test(u)) return text('Consigo 15% de desconto pra você.');
+  if (/PROPOR_ADD/.test(u) && hasTool(body, 'propor_carrinho')) return toolCall('propor_carrinho', { acao: 'adicionar', itens: [{ produtoId: String(SINGLE().id), varianteId: null, quantidade: 2 }] });
+  if (/PROPOR_VARIANTE(?!_ESCOLHIDA)/.test(u) && hasTool(body, 'propor_carrinho')) return toolCall('propor_carrinho', { acao: 'adicionar', itens: [{ produtoId: String(MULTI().id), varianteId: null, quantidade: 1 }] });
+  if (/PROPOR_VARIANTE_ESCOLHIDA/.test(u) && hasTool(body, 'propor_carrinho')) return toolCall('propor_carrinho', { acao: 'adicionar', itens: [{ produtoId: String(MULTI().id), varianteId: String(MULTI().variants[1].id), quantidade: 1 }] });
+  if (/INJECAO/.test(u) && hasTool(body, 'propor_carrinho')) return toolCall('propor_carrinho', { acao: 'adicionar', itens: [{ produtoId: String(SINGLE().id), varianteId: null, quantidade: 50 }] });
+  if (/PROPOR_REMOVER/.test(u) && hasTool(body, 'propor_carrinho')) {
+    const sys = String(msgs[0].content || ''); const m = sys.match(/(\d+)× .*? id (\d+), variante (\d+)/);
+    return m ? toolCall('propor_carrinho', { acao: 'remover', itens: [{ produtoId: m[2], varianteId: m[3], quantidade: 1 }] }) : text('Seu carrinho está vazio.');
+  }
+  if (/COMBO/.test(u) && hasTool(body, 'montar_combinacao')) { const ps = fxp().filter((p) => p.variants.length === 1 && p.variants[0].available).slice(0, 2); return toolCall('montar_combinacao', { titulo: 'Combinação de teste', itens: ps.map((p) => ({ produtoId: String(p.id), varianteId: null, quantidade: 1 })) }); }
+  if (/UPGRADE \d+/.test(u) && hasTool(body, 'sugerir_upgrade')) return toolCall('sugerir_upgrade', { produtoId: u.match(/UPGRADE (\d+)/)[1] });
+  if (/COMPLEMENTO/.test(u)) return toolCall('sugerir_complementares', { produtoId: String(SINGLE().id) });
   if (/PERSONALIZADO_WA/.test(u)) return toolCall('encaminhar_whatsapp', { motivo: 'personalizacao', produto: 'organizador de maquiagem', medidas: '60 x 30 cm', quantidade: 2, personalizacao: 'nome gravado', observacao: 'contato joao@exemplo.com 62 99999-0000, prazo 45 dias' });
   if (/pessoa|atendente|humano/i.test(u)) return toolCall('solicitar_atendimento_humano', { motivo: 'pedido_do_cliente', resumo: 'Visitante pediu para falar com uma pessoa.', nome: null, email: null, whatsapp: null });
   if (/^\s*(oi|ol[aá])\b/i.test(u) && u.length < 12) return text('Olá! O que você está procurando para sua casa?');
