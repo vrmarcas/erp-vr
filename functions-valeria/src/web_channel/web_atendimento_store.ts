@@ -135,7 +135,9 @@ export async function recordVisitorMessage(params: {
         ultimaMensagem: preview,
         ultimaInteracaoEm: now,
         createdAt: now, updatedAt: now,
-        isTeste: params.isTeste,
+        isTeste: params.isTeste === true,
+        // Marcador escrito só pelo servidor: a limpeza de teste do ERP exige isto no canal site.
+        testeVerificado: params.isTeste === true,
         requiresHuman: false, humanReason: null,
         priority: "NORMAL",
         webSessionHash: params.sessionHash,

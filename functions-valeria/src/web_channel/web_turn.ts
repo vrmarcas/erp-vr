@@ -112,7 +112,7 @@ export async function handleVisitorMessage(params: {
     sessionHash: session.sessionHash,
     clientMessageId: params.clientMessageId,
     text,
-    isTeste: cfg.markConversationsAsTest,
+    isTeste: session.isTeste === true,
     pagePath: params.pagePath,
     now: now(),
   });

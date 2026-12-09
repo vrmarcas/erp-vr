@@ -18,7 +18,7 @@ const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
   await startFakeOpenAI(18089);
   await startFakeShopify(18090);
   const db = admin.firestore();
-  await db.collection('erp_vr').doc('valeria_web_config').set({ enabled: true, aiEnabled: true, allowedOrigins: ['http://localhost:5055'], minIntervalMsPerSession: 800, markConversationsAsTest: true });
+  await db.collection('erp_vr').doc('valeria_web_config').set({ enabled: true, aiEnabled: true, allowedOrigins: ['http://localhost:5055'], minIntervalMsPerSession: 800 });
   await db.collection('erp_vr_usuarios').doc('e2e_web_vitre_comercial').set({ nome: 'Bruna Vendas', funcao: 'comercial', ativo: 1 });
   const files = { '/demo.html': [path.join(__dirname, 'demo.html'), 'text/html'], '/vitre-chat/vitre-chat.js': [path.join(ROOT, 'vitre-chat', 'vitre-chat.js'), 'application/javascript'] };
   http.createServer((req, res) => {

@@ -37,8 +37,13 @@ export interface WebChannelConfig {
   maxMessagesPerIpPerHour: number;
   maxMessagesGlobalPerMinute: number;
   historyLimit: number;
-  /** Enquanto true, conversas do site entram no ERP marcadas como teste (operação supervisionada). */
-  markConversationsAsTest: boolean;
+  /**
+   * SHA-256 (hex) da credencial de teste. Só uma sessão criada com o header
+   * `X-Valeria-Test-Key` cujo hash confere vira conversa de teste. null = nenhuma
+   * sessão pode ser de teste. Conversas de visitantes reais NUNCA são teste —
+   * não existe flag global que marque o canal inteiro.
+   */
+  testKeyHash: string | null;
   sessionTtlHours: number;
   /** Período fixo do teto de IA (ex.: rodada de homologação). null = teto diário. */
   budgetPeriodKey: string | null;
@@ -86,7 +91,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   maxMessagesPerIpPerHour: 120,
   maxMessagesGlobalPerMinute: 120,
   historyLimit: 12,
-  markConversationsAsTest: true,
+  testKeyHash: null,
   sessionTtlHours: 72,
   budgetPeriodKey: null,
   debugTraces: false,
@@ -123,7 +128,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     maxMessagesPerIpPerHour: clamp(r.maxMessagesPerIpPerHour, 1, 2000, d.maxMessagesPerIpPerHour),
     maxMessagesGlobalPerMinute: clamp(r.maxMessagesGlobalPerMinute, 1, 5000, d.maxMessagesGlobalPerMinute),
     historyLimit: clamp(r.historyLimit, 2, 30, d.historyLimit),
-    markConversationsAsTest: r.markConversationsAsTest !== false,
+    testKeyHash: typeof r.testKeyHash === "string" && /^[a-f0-9]{64}$/.test(r.testKeyHash) ? r.testKeyHash : null,
     sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
     budgetPeriodKey: typeof r.budgetPeriodKey === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.budgetPeriodKey) ? r.budgetPeriodKey : null,
     teamHours: parseTeamHours(r.teamHours),

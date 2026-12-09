@@ -28,6 +28,8 @@ export interface WebSession {
   messagesToday: number;
   marca: "vitre";
   channel: "site";
+  /** Gravado só na criação, a partir de credencial de teste verificada no servidor. Nunca muda depois. */
+  isTeste?: boolean;
   revoked?: boolean;
 }
 
@@ -49,7 +51,18 @@ export function hashIp(ip: string, now = Date.now()): string {
   return crypto.createHash("sha256").update(`vitre-web|${budgetDayKey(now)}|${ip}`).digest("hex").slice(0, 32);
 }
 
-export async function createSession(ttlHours: number, now = Date.now()): Promise<{ token: string; session: WebSession }> {
+/**
+ * true somente se a credencial apresentada confere com o hash configurado
+ * (comparação em tempo constante). Sem hash configurado ou sem header => false.
+ */
+export function isVerifiedTestKey(presented: unknown, testKeyHash: string | null): boolean {
+  if (!testKeyHash || typeof presented !== "string" || presented.length < 24 || presented.length > 200) return false;
+  const a = Buffer.from(crypto.createHash("sha256").update(presented).digest("hex"));
+  const b = Buffer.from(testKeyHash);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export async function createSession(ttlHours: number, now = Date.now(), isTeste = false): Promise<{ token: string; session: WebSession }> {
   const token = newSessionToken();
   const sessionHash = hashToken(token);
   const session: WebSession = {
@@ -62,6 +75,7 @@ export async function createSession(ttlHours: number, now = Date.now()): Promise
     messagesToday: 0,
     marca: "vitre",
     channel: "site",
+    isTeste: isTeste === true,
   };
   await admin.firestore().collection(WEB_SESSIONS_COL).doc(sessionHash).create(session);
   return { token, session };

@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-08T23:30:15.728Z",
-  "passed": 36,
+  "when": "2026-12-09T02:53:32.151Z",
+  "passed": 37,
   "failed": 0,
-  "openaiFakeCalls": 45,
+  "openaiFakeCalls": 51,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -42,6 +42,10 @@
     },
     {
       "desc": "5. atendimento no ERP: canal site, marca Vitre, teste, mensagens + rastro + custo registrado",
+      "ok": true
+    },
+    {
+      "desc": "5b. visitante real (sem credencial / credencial errada) NUNCA vira teste",
       "ok": true
     },
     {

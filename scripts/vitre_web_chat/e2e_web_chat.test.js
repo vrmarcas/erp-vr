@@ -60,9 +60,12 @@ function eq(a, b, msg) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cid = () => crypto.randomBytes(8).toString('hex');
 
-async function call(route, { method = 'GET', token, body, origin = ORIGIN } = {}) {
+const TEST_KEY = 'e2e-credencial-de-teste-' + crypto.randomBytes(12).toString('hex');
+const TEST_KEY_HASH = crypto.createHash('sha256').update(TEST_KEY).digest('hex');
+async function call(route, { method = 'GET', token, body, origin = ORIGIN, testKey } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (origin) headers.Origin = origin;
+  if (testKey) headers['X-Valeria-Test-Key'] = testKey;
   if (token) headers['X-Valeria-Session'] = token;
   const r = await fetch(FN + route, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const raw = await r.text();
@@ -72,8 +75,8 @@ async function call(route, { method = 'GET', token, body, origin = ORIGIN } = {}
 async function setCfg(patch) {
   await db.collection('erp_vr').doc('valeria_web_config').set(patch, { merge: true });
 }
-async function novaSessao() {
-  const r = await call('/session', { method: 'POST', body: {} });
+async function novaSessao(testKey = TEST_KEY) {
+  const r = await call('/session', { method: 'POST', body: {}, testKey });
   assert(r.status === 201, 'sessão não criada: ' + r.status + ' ' + r.raw);
   return r.json.token;
 }
@@ -98,7 +101,7 @@ async function atdIdDe(token) {
   const skuComCusto = shop.products.find((p) => p.variants[0].sku).variants[0].sku;
   await db.collection('vitre_produtos').doc(skuComCusto).set({ sku: skuComCusto, nome: 'interno', custo: 77.77, margem: 0.61, fornecedor: 'Fornecedor Secreto LTDA' });
 
-  await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, markConversationsAsTest: true, dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
+  await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, testKeyHash: TEST_KEY_HASH, dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
 
   let A, B, atdA;
 
@@ -144,7 +147,7 @@ async function atdIdDe(token) {
 
   await test('5. atendimento no ERP: canal site, marca Vitre, teste, mensagens + rastro + custo registrado', async () => {
     const d = (await db.collection('atendimentos').doc(atdA).get()).data();
-    eq(d.channel, 'site'); eq(d.marca, 'vitre'); eq(d.canalLabel, 'E-commerce'); eq(d.isTeste, true); eq(d.modoAtendimento, 'valeria');
+    eq(d.channel, 'site'); eq(d.marca, 'vitre'); eq(d.canalLabel, 'E-commerce'); eq(d.isTeste, true); eq(d.testeVerificado, true); eq(d.modoAtendimento, 'valeria');
     const msgs = (await db.collection('atendimentos').doc(atdA).collection('mensagens').orderBy('createdAt').get()).docs.map((x) => x.data());
     eq(msgs.map((m) => m.actorType), ['customer', 'valeria']);
     assert(msgs[1].meta && msgs[1].meta.costUsd > 0, 'custo não registrado');
@@ -152,6 +155,18 @@ async function atdIdDe(token) {
     eq(tr.size, 1); eq(tr.docs[0].data().stopReason, 'FINAL_TEXT');
     const st = await budget.getChannelBudgetStatus({ channelId: 'web_vitre', maxCostUsdPerDay: 0.769, perCallReserveUsd: 0.02 });
     assert(st.costUsdActual > 0 && st.costUsdReserved < 0.02, 'reserva não reconciliada: ' + JSON.stringify(st));
+  });
+
+  await test('5b. visitante real (sem credencial / credencial errada) NUNCA vira teste', async () => {
+    for (const k of [undefined, 'credencial-errada-mas-com-tamanho-ok-123']) {
+      const t = await novaSessao(k || null);
+      const r = await enviar(t, 'Oi, vocês têm organizador de maquiagem?');
+      eq(r.status, 200, 'status');
+      const d = (await db.collection('atendimentos').doc(await atdIdDe(t)).get()).data();
+      eq(d.isTeste, false, 'isTeste'); eq(d.testeVerificado, false, 'testeVerificado');
+      const s = (await db.collection('valeria_web_sessions').where('atendimentoId', '==', d.id).get()).docs[0].data();
+      eq(s.isTeste, false, 'sessão');
+    }
   });
 
   await test('6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor', async () => {

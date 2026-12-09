@@ -9,7 +9,11 @@
  *   init                           cria a config DESLIGADA (falha se já existir)
  *   off                            KILL SWITCH: enabled=false, aiEnabled=false
  *   ai-off                         chat aberto só para atendimento humano (sem IA)
- *   on-supervised                  enabled=true, aiEnabled=true, markConversationsAsTest=true
+ *   on-supervised                  enabled=true, aiEnabled=true (visitantes reais NUNCA são marcados como teste)
+ *   test-key <arquivo>             gera credencial de teste, grava SÓ o hash (testKeyHash) na config e a
+ *                                  credencial em <arquivo> (permissão 600, fora do git). Sessões criadas com o
+ *                                  header X-Valeria-Test-Key = credencial viram teste; nenhuma outra.
+ *   test-key-off                   testKeyHash=null — nenhuma sessão nova pode ser de teste
  *   set <campo>=<json> [...]       ex.: set dailyBudgetBrl=5 'teamHours={"days":[1,2,3,4,5],"start":"09:00","end":"18:00","label":"..."}'
  *
  * Exemplo: node scripts/vitre_web_chat/prod_web_config.js --project erp-vrmarcas off --apply
@@ -32,12 +36,13 @@ const INIT = {
   allowedOrigins: ['https://vitredecor.com', 'https://www.vitredecor.com'],
   maxMessageChars: 600, maxMessagesPerSessionPerDay: 40, minIntervalMsPerSession: 2500,
   maxSessionsPerIpPerHour: 20, maxMessagesPerIpPerHour: 120, maxMessagesGlobalPerMinute: 120,
-  historyLimit: 12, markConversationsAsTest: true, sessionTtlHours: 72, debugTraces: false,
+  historyLimit: 12, testKeyHash: null, sessionTtlHours: 72, debugTraces: false,
 };
 const PRESETS = {
   off: { enabled: false, aiEnabled: false },
   'ai-off': { enabled: true, aiEnabled: false },
-  'on-supervised': { enabled: true, aiEnabled: true, markConversationsAsTest: true, debugTraces: false },
+  'on-supervised': { enabled: true, aiEnabled: true, debugTraces: false },
+  'test-key-off': { testKeyHash: null },
 };
 const tok = execSync('gcloud auth print-access-token', { encoding: 'utf8' }).trim();
 const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/erp_vr/valeria_web_config`;
@@ -57,10 +62,19 @@ const dec = (f) => { const [t, v] = Object.entries(f)[0]; if (t === 'mapValue') 
   let patch;
   if (cmd === 'init') { if (exists) { console.error('Já existe; use "set"/"off".'); process.exit(1); } patch = INIT; }
   else if (PRESETS[cmd]) patch = PRESETS[cmd];
+  else if (cmd === 'test-key') {
+    const file = pos[1];
+    if (!file) { console.error('Informe o arquivo de saída da credencial.'); process.exit(2); }
+    if (!APPLY) { console.log(`[${PROJECT}] DRY-RUN: geraria credencial em ${file} e gravaria testKeyHash.`); return; }
+    const crypto = require('crypto'), fs = require('fs');
+    const key = 'vtk_' + crypto.randomBytes(32).toString('base64url');
+    fs.writeFileSync(file, key, { mode: 0o600, flag: 'wx' });
+    patch = { testKeyHash: crypto.createHash('sha256').update(key).digest('hex') };
+  }
   else if (cmd === 'set') { patch = {}; for (const kv of pos.slice(1)) { const i = kv.indexOf('='); patch[kv.slice(0, i)] = JSON.parse(kv.slice(i + 1)); } }
   else { console.error('Comando desconhecido.'); process.exit(2); }
   if (cmd === 'on-supervised' && !exists) { console.error('Rode "init" antes.'); process.exit(1); }
-  console.log(`[${PROJECT}] ${APPLY ? 'APLICANDO' : 'DRY-RUN (use --apply)'}:`, JSON.stringify(patch));
+  console.log(`[${PROJECT}] ${APPLY ? 'APLICANDO' : 'DRY-RUN (use --apply)'}:`, cmd === 'test-key' ? '{"testKeyHash":"<hash>"}' : JSON.stringify(patch));
   if (!APPLY) return;
   const mask = Object.keys(patch).map((k) => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
   const r = await fetch(`${BASE}?${mask}${cmd === 'init' ? '&currentDocument.exists=false' : ''}`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, enc(v)])) }) });

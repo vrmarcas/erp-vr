@@ -15,7 +15,7 @@ import { parseWebConfig, dailyBudgetUsd, DEFAULT_WEB_CONFIG, isTeamAvailable, EX
 import { msgHandoff, MSG_HANDOFF_DONE, MSG_HANDOFF_NO_HOURS } from "../web_channel/web_turn";
 import { buildVitreSystemPrompt, VITRE_DISCLOSURE_MESSAGE } from "../web_channel/vitre_brand_profile";
 import { decidirReaberturaAtendimento, toPublicMessage } from "../web_channel/web_atendimento_store";
-import { isWellFormedToken, newSessionToken, hashToken } from "../web_channel/web_session";
+import { isWellFormedToken, newSessionToken, hashToken, isVerifiedTestKey } from "../web_channel/web_session";
 import { budgetDayKey } from "../valeria_core/channel_budget_guard";
 
 const STORE = "https://vitredecor.com";
@@ -513,5 +513,23 @@ describe("prazos e transportadora não confirmados (decisão 2026-12-08)", () =>
   test("preserva troca/devolução, medidas e preço", () => {
     const t = "Você tem 7 dias para troca ou devolução após o recebimento. Mede 30 cm e custa R$ 195,00.";
     expect(stripUnconfirmedLogistics(t)).toEqual({ text: t, removed: 0 });
+  });
+});
+
+describe("conversas reais nunca são teste", () => {
+  test("sem testKeyHash configurado nenhuma credencial vale; config antiga com markConversationsAsTest é ignorada", () => {
+    const cfg = parseWebConfig({ enabled: true, markConversationsAsTest: true } as Record<string, unknown>);
+    expect(cfg.testKeyHash).toBeNull();
+    expect(DEFAULT_WEB_CONFIG.testKeyHash).toBeNull();
+    expect(isVerifiedTestKey("qualquer-coisa-com-tamanho-suficiente", cfg.testKeyHash)).toBe(false);
+  });
+  test("só a credencial cujo hash confere vira teste", () => {
+    const key = "vtk_credencial_de_teste_suficientemente_longa";
+    const cfg = parseWebConfig({ testKeyHash: hashToken(key) });
+    expect(isVerifiedTestKey(key, cfg.testKeyHash)).toBe(true);
+    expect(isVerifiedTestKey(key + "x", cfg.testKeyHash)).toBe(false);
+    expect(isVerifiedTestKey(undefined, cfg.testKeyHash)).toBe(false);
+    expect(isVerifiedTestKey(["array"], cfg.testKeyHash)).toBe(false);
+    expect(parseWebConfig({ testKeyHash: "nao-e-hash" }).testKeyHash).toBeNull();
   });
 });

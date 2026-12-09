@@ -1030,6 +1030,12 @@ export const atdLimparConversaTeste = functions.https.onCall(async (data, contex
   if (!atd.isTeste) {
     throw new functions.https.HttpsError("failed-precondition", "Só é possível limpar conversas marcadas como teste (isTeste=true).");
   }
+  // Canal site (chat do e-commerce): só conversa criada por sessão de teste
+  // verificada no servidor (credencial de teste). Visitante real nunca tem
+  // esse marcador — a limpeza nunca alcança atendimento real do site.
+  if (atd.channel === "site" && atd.testeVerificado !== true) {
+    throw new functions.https.HttpsError("failed-precondition", "Conversa do site sem marcador de teste verificado — não pode ser apagada como teste.");
+  }
 
   const removidos: string[] = [];
   const batch = db().batch();

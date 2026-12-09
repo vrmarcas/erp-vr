@@ -20,7 +20,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
-import { createSession, hashIp, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
+import { createSession, hashIp, isVerifiedTestKey, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
 import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
@@ -112,7 +112,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         return;
       }
       if (!(await hitRateLimit(`ip_sess_${ipHash}`, 3600_000, cfg.maxSessionsPerIpPerHour))) { res.status(429).json({ ok: false, code: "IP_SESSION_LIMIT" }); return; }
-      const { token } = await createSession(cfg.sessionTtlHours);
+      const { token } = await createSession(cfg.sessionTtlHours, Date.now(), isVerifiedTestKey(req.headers["x-valeria-test-key"], cfg.testKeyHash));
       res.status(201).json({ ok: true, resumed: false, token, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, messages: [], state: { modo: "valeria", status: "aberto", aguardandoHumano: false } });
       return;
     }
@@ -155,7 +155,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       if (!st.exists) {
         // Visitante pediu humano antes da 1ª mensagem: cria o atendimento pelo caminho normal.
         const { recordVisitorMessage } = await import("./web_atendimento_store");
-        await recordVisitorMessage({ atendimentoId: session.atendimentoId, sessionHash: session.sessionHash, clientMessageId: `handoff${Date.now()}`, text: "Quero falar com uma pessoa da equipe.", isTeste: cfg.markConversationsAsTest, pagePath: sanitizePagePath(body.pagePath) });
+        await recordVisitorMessage({ atendimentoId: session.atendimentoId, sessionHash: session.sessionHash, clientMessageId: `handoff${Date.now()}`, text: "Quero falar com uma pessoa da equipe.", isTeste: session.isTeste === true, pagePath: sanitizePagePath(body.pagePath) });
       }
       // Já encaminhado (pela ValerIA ou antes) ou com humano: só registra o contato, sem repetir o encaminhamento.
       const jaEncaminhado = st.exists && (st.status === "aguardando_humano" || st.modoAtendimento === "humano");
