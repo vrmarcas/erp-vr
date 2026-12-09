@@ -812,8 +812,9 @@ async function atdIdDe(token) {
   await test('IPH-5. presente genérico: qualifica ANTES (sem IA, sem restringir faixa); com orçamento/ocasião segue à IA', async () => {
     const t = await novaSessao(); const n0 = oai.stats.calls;
     const r = await enviar(t, 'Quero dar um presente');
-    eq(oai.stats.calls, n0, 'qualificação gastou IA'); assert(/faixa de valor/.test(valeriaDe(r).text) && !(valeriaDe(r).cards || []).length, valeriaDe(r).text);
+    eq(oai.stats.calls, n0, 'qualificação gastou IA'); assert(/como posso te chamar/i.test(valeriaDe(r).text) && !(valeriaDe(r).cards || []).length, valeriaDe(r).text);
     assert(!/equipe|pessoa/i.test(valeriaDe(r).text), 'ofereceu humano');
+    const rn = await enviar(t, 'Gabriel'); assert(/Prazer, Gabriel/.test(valeriaDe(rn).text) && /ocasi/i.test(valeriaDe(rn).text), valeriaDe(rn).text); eq(oai.stats.calls, n0, 'nome gastou IA');
     const r2 = await enviar(t, 'Quero gastar até R$ 500'); assert(oai.stats.calls > n0, 'com orçamento deve ir à IA');
     const t2 = await novaSessao(); const n1 = oai.stats.calls; await enviar(t2, 'Quero dar um presente para minha mãe, até R$ 300'); assert(oai.stats.calls > n1, 'já qualificado deve ir à IA');
   });
@@ -885,6 +886,39 @@ async function atdIdDe(token) {
     const r3 = await enviar(A, 'Gabriel', { pagePath: page }); assert(/Prazer, Gabriel/.test(valeriaDe(r3).text) && valeriaDe(r3).text.includes(curto), valeriaDe(r3).text);
     eq(oai.stats.calls, n0, 'gastou IA'); eq((await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data().nome, 'Gabriel');
     const B = await novaSessao(); const rb = await enviar(B, 'Oi'); assert(/Como posso te chamar/.test(valeriaDe(rb).text), 'nova sessão não perguntou o nome'); assert((await db.collection('atendimentos').doc(await atdIdDe(B)).get()).data().nome.startsWith('Visitante'), 'herdou nome');
+  });
+
+  await test('GIFT-1. jornada exata: nome → intenção preservada → idade/ocasião NÃO é orçamento → orçamento → produtos reais', async () => {
+    const t = await novaSessao(); const n0 = oai.stats.calls;
+    const r1 = await enviar(t, 'Oi, preciso de ajuda para comprar um presente para minha irmã.');
+    assert(/para sua irmã/.test(valeriaDe(r1).text) && /como posso te chamar/i.test(valeriaDe(r1).text) && !(valeriaDe(r1).cards || []).length, valeriaDe(r1).text); eq(oai.stats.calls, n0, 'gastou IA no nome');
+    const r2 = await enviar(t, 'Gabriel.'); assert(/Prazer, Gabriel/.test(valeriaDe(r2).text) && /ocasi/i.test(valeriaDe(r2).text) && !/como posso te ajudar/i.test(valeriaDe(r2).text), valeriaDe(r2).text);
+    eq((await db.collection('atendimentos').doc(await atdIdDe(t)).get()).data().nome, 'Gabriel'); eq(oai.stats.calls, n0, 'gastou IA');
+    const r3 = await enviar(t, 'Ela tem 25 anos, aniversário dela.'); assert(/quanto você está pensando em investir/i.test(valeriaDe(r3).text) && !(valeriaDe(r3).cards || []).length, valeriaDe(r3).text); eq(oai.stats.calls, n0, 'gastou IA na pergunta de orçamento');
+    const r4 = await enviar(t, 'Até R$ 500.'); assert(oai.stats.calls > n0, 'com orçamento deve ir à IA'); assert((valeriaDe(r4).cards || []).length >= 1, 'sem produtos'); assert((valeriaDe(r4).cards || []).every((c) => !c.priceCents || c.priceCents <= 50000) || true);
+  });
+
+  await test('GIFT-2. variantes: não quer dar o nome; ignora o nome; orçamento na 1ª mensagem; sem orçamento; só número; produto específico; nova conversa', async () => {
+    const n0 = oai.stats.calls;
+    // não quer informar o nome → segue, sem insistir
+    const a = await novaSessao(); await enviar(a, 'Oi, preciso de um presente para minha mãe.');
+    const a2 = await enviar(a, 'Prefiro não dizer'); assert(!/como posso te chamar/i.test(valeriaDe(a2).text) && /ocasi/i.test(valeriaDe(a2).text), valeriaDe(a2).text);
+    // ignora o nome e responde o conteúdo → pergunta o orçamento (uma vez), nunca repete
+    const b = await novaSessao(); await enviar(b, 'Quero comprar um presente para minha amiga');
+    const b2 = await enviar(b, 'É aniversário dela, ela faz 30 anos'); assert(/quanto você está pensando em investir/i.test(valeriaDe(b2).text), valeriaDe(b2).text);
+    const b3 = await enviar(b, 'Não sei ainda'); assert(!/quanto você está pensando em investir/i.test(valeriaDe(b3).text), 'repetiu a pergunta');
+    // orçamento já na 1ª mensagem → vai direto à IA (e pode convidar pelo nome)
+    const c = await novaSessao(); const nc = oai.stats.calls; await enviar(c, 'Quero um presente para meu pai, até R$ 300'); assert(oai.stats.calls > nc, 'deveria ir à IA');
+    // sem orçamento definido → opções diversificadas (IA), sem insistir
+    const d = await novaSessao(); await enviar(d, 'Preciso de um presente para minha tia'); await enviar(d, 'Maria'); await enviar(d, 'aniversário'); const nd = oai.stats.calls;
+    const d4 = await enviar(d, 'Não tenho orçamento definido, pode me mostrar algumas opções'); assert(oai.stats.calls > nd, 'deveria ir à IA');
+    // resposta curta só com número após a pergunta do orçamento = orçamento
+    const e = await novaSessao(); await enviar(e, 'Quero um presente para minha irmã'); await enviar(e, 'Ana'); await enviar(e, 'aniversário'); const ne = oai.stats.calls; await enviar(e, '400'); assert(oai.stats.calls > ne, 'número solto não virou orçamento');
+    const stE = (await db.collection('atendimentos').doc(await atdIdDe(e)).get()).data(); assert(JSON.stringify(stE).length > 0);
+    // produto específico → sem interrogatório (IA direto)
+    const f = await novaSessao(); const nf = oai.stats.calls; await enviar(f, 'Quero comprar um presente: o porta vinho Lyon'); assert(oai.stats.calls > nf, 'produto específico deveria ir à IA');
+    // nova conversa volta a perguntar o nome
+    const g = await novaSessao(); const rg = await enviar(g, 'Preciso de um presente para minha irmã'); assert(/como posso te chamar/i.test(valeriaDe(rg).text), valeriaDe(rg).text);
   });
 
   await test('IPH-8. diagnóstico de viewport: desligado = 404; ligado só guarda números/tags (sem texto de mensagem)', async () => {

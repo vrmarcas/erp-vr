@@ -33,7 +33,7 @@ import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_
 import { autoCardsFromText, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge, KNOWLEDGE_TOPIC_RE, searchKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
-import { extractVisitorName } from "./conversation_context";
+import { extractVisitorName, giftProgress, mentionsConcreteProduct, bareBudgetCents } from "./conversation_context";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -267,6 +267,13 @@ export async function handleVisitorMessage(params: {
   if (nomeDetectado) {
     await saveVisitorName(session.atendimentoId, nomeDetectado, now());
     if (normalizeText(text) === normalizeText(nomeDetectado)) {
+      // Presente em andamento: reconhece o nome e CONTINUA a intenção original (sem "Como posso te ajudar?" genérico).
+      const gp = giftProgress(fullHist.filter((m) => m.role === "user").map((m) => m.text ?? ""), fullHist.filter((m) => m.role === "assistant").map((m) => m.text ?? ""));
+      if (gp.gift && !gp.budget && !gp.semOrc && (!gp.ocasiao && !gp.askedOcc || !gp.askedBudget)) {
+        const q = !gp.ocasiao && !gp.askedOcc ? "É para alguma ocasião especial?" : "E quanto você está pensando em investir no presente?";
+        await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Prazer, ${nomeDetectado.split(" ")[0]}! ${q}`, cards: [], actorName: "ValerIA", idempotencyKey: `name_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED_GIFT", costUsd: 0 }, now: now() });
+        return { kind: "DONE", aiReplied: true, reason: "NAME_CAPTURED" };
+      }
       // Na página de um produto, o "Prazer" preserva o contexto dele (nome real validado no catálogo; sem IA).
       const pgProd = params.pagePath ? productFromPagePath(nameCat.snapshot?.products ?? [], params.pagePath) : null;
       const curto = pgProd ? pgProd.title.split(" | ")[0].replace(/\s+(?:em|de)\s+Acr[ií]lico\b/i, "").trim() : null;
@@ -380,11 +387,33 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       if (!r.ok || !ctx.proposal) fast = null;
     } else if ((fast.type === "remove" || fast.type === "change")) fast = null;
   }
+  // Qualificação de presente determinística: nome (uma vez) → ocasião → orçamento, preservando a intenção original. Nunca bloqueia compra direta.
+  let giftNameAsk = false;
+  const lastAsst = [...history].reverse().find((m) => m.role === "assistant");
+  const lastAsstTxt = lastAsst?.text ?? "";
+  if (!state.orcamentoMaxCents && /quanto voc[eê] est[aá] pensando|investir no presente/i.test(lastAsstTxt)) {
+    const bb = bareBudgetCents(p.text); if (bb) { state.orcamentoMaxCents = bb; state.orcamentoTexto = p.text.slice(0, 120); }
+  }
+  {
+    const gp = giftProgress(visitorTexts, history.filter((m) => m.role === "assistant").map((m) => m.text ?? ""));
+    const giftNow = /\b(presente|presentear)\b/.test(normalizeText(p.text));
+    const cont = /como posso te chamar|ocasi[ãa]o especial|quanto voc[eê] est[aá] pensando em investir/i.test(lastAsstTxt);
+    if (!fast && !fastReply && !sendNow && gp.gift && (giftNow || cont) && !state.orcamentoMaxCents && !gp.semOrc && !mentionsConcreteProduct(p.text) && !/\?/.test(p.text)) {
+      if (!state.nomeCliente && !state.nomePerguntado && giftNow) {
+        fastReply = `Claro! Vou adorar te ajudar a escolher um presente especial${gp.dest ? ` para ${gp.dest}` : ""}. 🤍 Antes de tudo, como posso te chamar?`;
+        stopReason = "FAST_GIFT_NAME"; giftNameAsk = true;
+      } else if (!gp.ocasiao && !gp.askedOcc) {
+        fastReply = `Que especial! É para alguma ocasião especial?`; stopReason = "FAST_GIFT_OCCASION";
+      } else if (!gp.askedBudget) {
+        fastReply = `Que especial! E quanto você está pensando em investir no presente?`; stopReason = "FAST_GIFT_BUDGET";
+      }
+    }
+  }
   // Presente genérico ("Quero dar um presente"): qualifica ANTES de restringir as opções (destinatário/ocasião/faixa de valor) — sem IA.
   const nt = normalizeText(p.text);
   const giftWord = /\b(presente|presentear)\b/.test(nt);
   const askedGift = history.some((m) => m.role === "assistant" && /faixa de valor|quanto voc[eê] est[aá] pensando/i.test(m.text ?? ""));
-  if (!fast && !fastReply && !sendNow && giftWord && !state.orcamentoMaxCents && !askedGift && nt.length <= 70 && !/\b(para|pra)\s+(minha|meu|um|uma|o|a|os|as|mae|pai|amig|noiv|namorad|esposa|marido|chefe|colega)|\b(ocasi|anivers|casament|natal|formatur|cha de|bodas|dia das|dia dos|mae|pai|namorad|amig|noiv|r\$)/.test(nt)) {
+  if (!fast && !fastReply && !sendNow && giftWord && !mentionsConcreteProduct(p.text) && !state.orcamentoMaxCents && !askedGift && nt.length <= 70 && !/\b(para|pra)\s+(minha|meu|um|uma|o|a|os|as|mae|pai|amig|noiv|namorad|esposa|marido|chefe|colega)|\b(ocasi|anivers|casament|natal|formatur|cha de|bodas|dia das|dia dos|mae|pai|namorad|amig|noiv|r\$)/.test(nt)) {
     const nm = state.nomeCliente ? `, ${state.nomeCliente.split(" ")[0]}` : "";
     fastReply = `Que especial${nm}! 🤍 É um presente para alguém em especial ou para alguma ocasião? Tem uma faixa de valor em mente?`;
     stopReason = "FAST_GIFT_QUALIFY";
@@ -613,7 +642,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (!state.nomeCliente && !state.nomePerguntado && !ctx.handoff && !ctx.whatsapp && !ctx.proposal && !fastReply && !careOnly && !/\?/.test(replyText) && replyText.length < 700) {
     replyText = `${replyText} E, a propósito, como posso te chamar?`.trim(); nomeAsk = true;
   }
-  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk };
+  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk || giftNameAsk };
   const resumoPatch: Record<string, unknown> = {
     orcamentoMaxCents: newState.orcamentoMaxCents,
     quantidade: newState.quantidade,

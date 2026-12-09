@@ -1,223 +1,223 @@
 {
- "confirmadoEm": 1796844584366,
- "confirmadoPor": "Gabriel (responsável pela Vitre Decor)",
- "fonte": "Informação oficial fornecida e confirmada pelo responsável pela empresa em 09/12/2026 (prompt de refinamento final); personalização, arrependimento e garantia complementados pela política oficial publicada na loja",
- "entries": [
-  {
-   "id": "pagamento",
-   "assunto": "Pagamento",
-   "titulo": "Formas de pagamento",
-   "texto": "Na Vitre Decor o pagamento é feito pelo checkout seguro da loja, no cartão (com parcelamento) ou por Pix. Os valores e as condições finais da compra são os exibidos pela loja no carrinho e no checkout.",
-   "palavrasChave": [
-    "pagar",
-    "cartao",
-    "pix",
-    "checkout",
-    "forma de pagamento"
-   ]
-  },
-  {
-   "id": "parcelamento",
-   "assunto": "Parcelamento",
-   "titulo": "Parcelamento no cartão",
-   "texto": "Parcelamento em até 6 vezes sem juros no cartão. A condição final aparece no carrinho e no checkout da loja.",
-   "palavrasChave": [
-    "parcelar",
-    "parcela",
-    "parcelas",
-    "6x",
-    "sem juros",
-    "vezes",
-    "cartao"
-   ],
-   "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto diz 12x"
-  },
-  {
-   "id": "pix",
-   "assunto": "Pix",
-   "titulo": "Desconto no Pix",
-   "texto": "No Pix há 5% de desconto. O valor final com o desconto é o exibido pela loja na página do produto e no checkout. Não prometa que o desconto soma com outras promoções: isso não foi confirmado.",
-   "palavrasChave": [
-    "pix",
-    "desconto",
-    "a vista",
-    "5%",
-    "cinco por cento"
-   ]
-  },
-  {
-   "id": "producao_entrega",
-   "assunto": "Produção e entrega",
-   "titulo": "Prazo de produção e de entrega",
-   "texto": "O prazo de produção das peças é de 6 a 8 dias úteis. A esse período é acrescentado o prazo de transporte, que varia conforme o CEP e as condições de frete apresentadas pela loja no carrinho. Prazo total de entrega = produção + transporte. Não informe prazo de transporte, data exata de entrega nem transportadora: o frete é calculado pela loja. Nunca apresente os 6 a 8 dias úteis como prazo total de entrega.",
-   "palavrasChave": [
-    "prazo",
-    "producao",
-    "entrega",
-    "demora",
-    "chega",
-    "frete",
-    "quando chega",
-    "dias uteis",
-    "transporte"
-   ],
-   "fonteExtra": "Divergências a corrigir na loja: política de devoluções (10 a 30 dias úteis de produção) e política de frete (processamento 2 a 3 dias; entrega 5 a 15 dias úteis)"
-  },
-  {
-   "id": "arrependimento",
-   "assunto": "Trocas e devoluções",
-   "titulo": "Direito de arrependimento (compra online)",
-   "texto": "Direito de arrependimento: 7 dias corridos contados do recebimento do produto, sem precisar justificar (art. 49 do Código de Defesa do Consumidor). Conforme a política oficial da loja, o produto deve ser devolvido na embalagem original, com as películas de proteção quando houver, sem sinais de uso e sem riscos, quebras, manchas ou danos; na primeira solicitação dentro do prazo, a devolução é gratuita, com etiqueta de logística reversa. Para um caso específico, encaminhe à equipe. Este direito é diferente da garantia por defeito de fabricação.",
-   "palavrasChave": [
-    "arrependimento",
-    "devolver",
-    "devolucao",
-    "desistir",
-    "trocar",
-    "troca",
-    "reembolso",
-    "7 dias",
-    "nao gostei"
-   ],
-   "fonteExtra": "Política oficial: /pages/politicas-de-devolucoes-e-reembolso"
-  },
-  {
-   "id": "garantia",
-   "assunto": "Garantia",
-   "titulo": "Defeito de fabricação",
-   "texto": "Defeito de fabricação: garantia de 90 dias, conforme a política oficial da loja. É diferente do direito de arrependimento (7 dias). Os 90 dias não limitam direitos que a lei trate de forma específica (por exemplo, vícios que só aparecem depois). Em caso de defeito, oriente a falar com a equipe, enviando fotos pelo WhatsApp; não prometa solução, custo ou procedimento além do publicado.",
-   "palavrasChave": [
-    "garantia",
-    "defeito",
-    "fabricacao",
-    "trincada",
-    "lascada",
-    "quebrou",
-    "90 dias",
-    "avaria"
-   ],
-   "fonteExtra": "Política oficial: /pages/politicas-de-devolucoes-e-reembolso"
-  },
-  {
-   "id": "personalizacao",
-   "assunto": "Personalização",
-   "titulo": "Alteração de medidas e personalizações",
-   "texto": "A Vitre Decor permite alterar as medidas dos produtos para adequá-los ao espaço e à necessidade do cliente, mediante avaliação de viabilidade e orçamento personalizado. Isso não significa que qualquer alteração de material, estrutura, imagem, cor, gravação ou processo produtivo esteja disponível: outros pedidos são encaminhados para avaliação, sem promessa de viabilidade. Para medidas especiais: entenda o produto desejado, as medidas (se a pessoa souber) e o espaço, prepare o resumo e encaminhe ao WhatsApp da Vitre. A pessoa não precisa saber todas as medidas antes. Nunca invente preço de personalização nem use o preço do produto padrão.",
-   "palavrasChave": [
-    "personalizar",
-    "personalizacao",
-    "medida",
-    "medidas",
-    "sob medida",
-    "tamanho diferente",
-    "aumentar",
-    "diminuir",
-    "outra medida",
-    "projeto",
-    "orcamento"
-   ]
-  },
-  {
-   "id": "limpeza",
-   "assunto": "Limpeza",
-   "titulo": "Como limpar o acrílico",
-   "texto": "Use um pano macio e não abrasivo, de preferência de microfibra. Evite produtos abrasivos como sapólio, solventes, álcool ou thinner, que podem danificar o material. Para evitar riscos, primeiro remova a sujeira da superfície com um pano limpo, macio e seco. Com sujeira impregnada, lave a peça com água, detergente neutro e esponja macia. Seque bem depois: se o acrílico ficar úmido, a poeira gruda na superfície. Orientação comercial da Vitre para uma limpeza mais simples: flanela com uma pequena quantidade de lustra-móveis e, ao terminar, uma flanela seca para evitar marcas; use somente produto compatível com acrílico e evite formulações agressivas. Não coloque as peças na máquina de lavar louças nem no micro-ondas.",
-   "palavrasChave": [
-    "limpar",
-    "limpeza",
-    "pano",
-    "microfibra",
-    "alcool",
-    "álcool",
-    "detergente",
-    "sapolio",
-    "solvente",
-    "thinner",
-    "lustra moveis",
-    "lava loucas",
-    "maquina de lavar",
-    "micro-ondas",
-    "microondas",
-    "lavar"
-   ]
-  },
-  {
-   "id": "arranhoes",
-   "assunto": "Proteção contra arranhões",
-   "titulo": "Evitar riscos no acrílico",
-   "texto": "Evite o contato do acrílico com objetos afiados ou ásperos, que podem arranhar a superfície. Não existe método oficial confirmado de polimento, restauração ou remoção de riscos: não invente nenhum.",
-   "palavrasChave": [
-    "arranhao",
-    "arranhoes",
-    "risco",
-    "riscos",
-    "riscar",
-    "polir",
-    "polimento",
-    "restaurar"
-   ]
-  },
-  {
-   "id": "temperatura_sol",
-   "assunto": "Temperatura e exposição ao sol",
-   "titulo": "Calor e luz solar",
-   "texto": "O acrílico pode ser sensível a temperaturas extremas. Evite fontes diretas de calor, como fogões, fornos ou lâmpadas incandescentes, que podem deformar as peças. Evite exposição prolongada à luz solar direta, que pode causar descoloração ou amarelamento. Não coloque no micro-ondas.",
-   "palavrasChave": [
-    "sol",
-    "calor",
-    "temperatura",
-    "fogao",
-    "forno",
-    "amarelar",
-    "amarelamento",
-    "descolorir",
-    "quente",
-    "lampada",
-    "micro-ondas"
-   ]
-  },
-  {
-   "id": "armazenamento",
-   "assunto": "Armazenamento",
-   "titulo": "Como guardar as peças",
-   "texto": "Proteja as peças contra impactos e arranhões ao guardar. Evite empilhar objetos pesados sobre elas. Guarde em local seco e arejado, longe de umidade e de calor excessivo.",
-   "palavrasChave": [
-    "guardar",
-    "armazenar",
-    "armazenamento",
-    "empilhar",
-    "umidade"
-   ]
-  },
-  {
-   "id": "conservacao_intro",
-   "assunto": "Conservação",
-   "titulo": "Conservação do acrílico (visão geral)",
-   "texto": "O acrílico é um material versátil e durável. Para manter a beleza e a durabilidade das peças, siga as orientações de limpeza, proteção contra arranhões, temperatura e sol, e armazenamento. Responda só ao ponto perguntado, sem enviar o manual inteiro.",
-   "palavrasChave": [
-    "conservar",
-    "conservacao",
-    "cuidados",
-    "manual",
-    "durabilidade",
-    "cuidar"
-   ]
-  },
-  {
-   "id": "contatos",
-   "assunto": "Contatos oficiais",
-   "titulo": "E-mail e WhatsApp da Vitre",
-   "texto": "E-mail oficial de atendimento: vitredecor@gmail.com. O WhatsApp da Vitre Decor é aberto pelo botão que a ValerIA mostra no chat (nunca escreva número nem link). Solicitações do e-commerce vão exclusivamente ao WhatsApp da Vitre.",
-   "palavrasChave": [
-    "email",
-    "e-mail",
-    "contato",
-    "telefone",
-    "whatsapp",
-    "atendimento",
-    "falar com"
-   ],
-   "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto cita atendimento@vitredecor.com.br"
-  }
- ]
+  "confirmadoEm": 1796844584366,
+  "confirmadoPor": "Gabriel (responsável pela Vitre Decor)",
+  "fonte": "Informação oficial fornecida e confirmada pelo responsável pela empresa em 09/12/2026 (prompt de refinamento final); personalização, arrependimento e garantia complementados pela política oficial publicada na loja",
+  "entries": [
+    {
+      "id": "pagamento",
+      "assunto": "Pagamento",
+      "titulo": "Formas de pagamento",
+      "texto": "Na Vitre Decor o pagamento é feito pelo checkout seguro da loja, no cartão (com parcelamento) ou por Pix. Os valores e as condições finais da compra são os exibidos pela loja no carrinho e no checkout.",
+      "palavrasChave": [
+        "pagar",
+        "cartao",
+        "pix",
+        "checkout",
+        "forma de pagamento"
+      ]
+    },
+    {
+      "id": "parcelamento",
+      "assunto": "Parcelamento",
+      "titulo": "Parcelamento no cartão",
+      "texto": "As condições de parcelamento vigentes são exibidas no carrinho e no checkout da loja. Confira ali o número de parcelas e o valor de cada uma antes de finalizar.",
+      "palavrasChave": [
+        "parcelar",
+        "parcela",
+        "parcelas",
+        "6x",
+        "sem juros",
+        "vezes",
+        "cartao"
+      ],
+      "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto diz 12x"
+    },
+    {
+      "id": "pix",
+      "assunto": "Pix",
+      "titulo": "Desconto no Pix",
+      "texto": "No Pix há 5% de desconto. O valor final com o desconto é o exibido pela loja na página do produto e no checkout. Não prometa que o desconto soma com outras promoções: isso não foi confirmado.",
+      "palavrasChave": [
+        "pix",
+        "desconto",
+        "a vista",
+        "5%",
+        "cinco por cento"
+      ]
+    },
+    {
+      "id": "producao_entrega",
+      "assunto": "Produção e entrega",
+      "titulo": "Prazo de produção e de entrega",
+      "texto": "O prazo de produção das peças é de 6 a 8 dias úteis. A esse período é acrescentado o prazo de transporte, que varia conforme o CEP e as condições de frete apresentadas pela loja no carrinho. Prazo total de entrega = produção + transporte. Não informe prazo de transporte, data exata de entrega nem transportadora: o frete é calculado pela loja. Nunca apresente os 6 a 8 dias úteis como prazo total de entrega.",
+      "palavrasChave": [
+        "prazo",
+        "producao",
+        "entrega",
+        "demora",
+        "chega",
+        "frete",
+        "quando chega",
+        "dias uteis",
+        "transporte"
+      ],
+      "fonteExtra": "Divergências a corrigir na loja: política de devoluções (10 a 30 dias úteis de produção) e política de frete (processamento 2 a 3 dias; entrega 5 a 15 dias úteis)"
+    },
+    {
+      "id": "arrependimento",
+      "assunto": "Trocas e devoluções",
+      "titulo": "Direito de arrependimento (compra online)",
+      "texto": "Direito de arrependimento: 7 dias corridos contados do recebimento do produto, sem precisar justificar (art. 49 do Código de Defesa do Consumidor). Conforme a política oficial da loja, o produto deve ser devolvido na embalagem original, com as películas de proteção quando houver, sem sinais de uso e sem riscos, quebras, manchas ou danos; na primeira solicitação dentro do prazo, a devolução é gratuita, com etiqueta de logística reversa. Para um caso específico, encaminhe à equipe. Este direito é diferente da garantia por defeito de fabricação.",
+      "palavrasChave": [
+        "arrependimento",
+        "devolver",
+        "devolucao",
+        "desistir",
+        "trocar",
+        "troca",
+        "reembolso",
+        "7 dias",
+        "nao gostei"
+      ],
+      "fonteExtra": "Política oficial: /pages/politicas-de-devolucoes-e-reembolso"
+    },
+    {
+      "id": "garantia",
+      "assunto": "Garantia",
+      "titulo": "Defeito de fabricação",
+      "texto": "Defeito de fabricação: garantia de 90 dias, conforme a política oficial da loja. É diferente do direito de arrependimento (7 dias). Os 90 dias não limitam direitos que a lei trate de forma específica (por exemplo, vícios que só aparecem depois). Em caso de defeito, oriente a falar com a equipe, enviando fotos pelo WhatsApp; não prometa solução, custo ou procedimento além do publicado.",
+      "palavrasChave": [
+        "garantia",
+        "defeito",
+        "fabricacao",
+        "trincada",
+        "lascada",
+        "quebrou",
+        "90 dias",
+        "avaria"
+      ],
+      "fonteExtra": "Política oficial: /pages/politicas-de-devolucoes-e-reembolso"
+    },
+    {
+      "id": "personalizacao",
+      "assunto": "Personalização",
+      "titulo": "Alteração de medidas e personalizações",
+      "texto": "A Vitre Decor permite alterar as medidas dos produtos para adequá-los ao espaço e à necessidade do cliente, mediante avaliação de viabilidade e orçamento personalizado. Isso não significa que qualquer alteração de material, estrutura, imagem, cor, gravação ou processo produtivo esteja disponível: outros pedidos são encaminhados para avaliação, sem promessa de viabilidade. Para medidas especiais: entenda o produto desejado, as medidas (se a pessoa souber) e o espaço, prepare o resumo e encaminhe ao WhatsApp da Vitre. A pessoa não precisa saber todas as medidas antes. Nunca invente preço de personalização nem use o preço do produto padrão.",
+      "palavrasChave": [
+        "personalizar",
+        "personalizacao",
+        "medida",
+        "medidas",
+        "sob medida",
+        "tamanho diferente",
+        "aumentar",
+        "diminuir",
+        "outra medida",
+        "projeto",
+        "orcamento"
+      ]
+    },
+    {
+      "id": "limpeza",
+      "assunto": "Limpeza",
+      "titulo": "Como limpar o acrílico",
+      "texto": "Use um pano macio e não abrasivo, de preferência de microfibra. Evite produtos abrasivos como sapólio, solventes, álcool ou thinner, que podem danificar o material. Para evitar riscos, primeiro remova a sujeira da superfície com um pano limpo, macio e seco. Com sujeira impregnada, lave a peça com água, detergente neutro e esponja macia. Seque bem depois: se o acrílico ficar úmido, a poeira gruda na superfície. Orientação comercial da Vitre para uma limpeza mais simples: flanela com uma pequena quantidade de lustra-móveis e, ao terminar, uma flanela seca para evitar marcas; use somente produto compatível com acrílico e evite formulações agressivas. Não coloque as peças na máquina de lavar louças nem no micro-ondas.",
+      "palavrasChave": [
+        "limpar",
+        "limpeza",
+        "pano",
+        "microfibra",
+        "alcool",
+        "álcool",
+        "detergente",
+        "sapolio",
+        "solvente",
+        "thinner",
+        "lustra moveis",
+        "lava loucas",
+        "maquina de lavar",
+        "micro-ondas",
+        "microondas",
+        "lavar"
+      ]
+    },
+    {
+      "id": "arranhoes",
+      "assunto": "Proteção contra arranhões",
+      "titulo": "Evitar riscos no acrílico",
+      "texto": "Evite o contato do acrílico com objetos afiados ou ásperos, que podem arranhar a superfície. Não existe método oficial confirmado de polimento, restauração ou remoção de riscos: não invente nenhum.",
+      "palavrasChave": [
+        "arranhao",
+        "arranhoes",
+        "risco",
+        "riscos",
+        "riscar",
+        "polir",
+        "polimento",
+        "restaurar"
+      ]
+    },
+    {
+      "id": "temperatura_sol",
+      "assunto": "Temperatura e exposição ao sol",
+      "titulo": "Calor e luz solar",
+      "texto": "O acrílico pode ser sensível a temperaturas extremas. Evite fontes diretas de calor, como fogões, fornos ou lâmpadas incandescentes, que podem deformar as peças. Evite exposição prolongada à luz solar direta, que pode causar descoloração ou amarelamento. Não coloque no micro-ondas.",
+      "palavrasChave": [
+        "sol",
+        "calor",
+        "temperatura",
+        "fogao",
+        "forno",
+        "amarelar",
+        "amarelamento",
+        "descolorir",
+        "quente",
+        "lampada",
+        "micro-ondas"
+      ]
+    },
+    {
+      "id": "armazenamento",
+      "assunto": "Armazenamento",
+      "titulo": "Como guardar as peças",
+      "texto": "Proteja as peças contra impactos e arranhões ao guardar. Evite empilhar objetos pesados sobre elas. Guarde em local seco e arejado, longe de umidade e de calor excessivo.",
+      "palavrasChave": [
+        "guardar",
+        "armazenar",
+        "armazenamento",
+        "empilhar",
+        "umidade"
+      ]
+    },
+    {
+      "id": "conservacao_intro",
+      "assunto": "Conservação",
+      "titulo": "Conservação do acrílico (visão geral)",
+      "texto": "O acrílico é um material versátil e durável. Para manter a beleza e a durabilidade das peças, siga as orientações de limpeza, proteção contra arranhões, temperatura e sol, e armazenamento. Responda só ao ponto perguntado, sem enviar o manual inteiro.",
+      "palavrasChave": [
+        "conservar",
+        "conservacao",
+        "cuidados",
+        "manual",
+        "durabilidade",
+        "cuidar"
+      ]
+    },
+    {
+      "id": "contatos",
+      "assunto": "Contatos oficiais",
+      "titulo": "E-mail e WhatsApp da Vitre",
+      "texto": "E-mail oficial de atendimento: vitredecor@gmail.com. O WhatsApp da Vitre Decor é aberto pelo botão que a ValerIA mostra no chat (nunca escreva número nem link). Solicitações do e-commerce vão exclusivamente ao WhatsApp da Vitre.",
+      "palavrasChave": [
+        "email",
+        "e-mail",
+        "contato",
+        "telefone",
+        "whatsapp",
+        "atendimento",
+        "falar com"
+      ],
+      "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto cita atendimento@vitredecor.com.br"
+    }
+  ]
 }

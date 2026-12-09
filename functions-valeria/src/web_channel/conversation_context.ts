@@ -100,6 +100,35 @@ export function isSendIntent(text: string): boolean {
   return /\b(quero|vou|posso|prefiro|gostaria de|pode ser|bora)\b.{0,25}\b(enviar|mandar|anexar|passar)\b|\b(enviar|mandar) (a |minha |uma |essa |a minha )?(imagem|arte|foto|logo)|tenho (a |uma )?(imagem|arte|foto)|\bquero enviar\b|\bpelo whats/.test(normalizeText(text));
 }
 
+// ── Qualificação de presente (determinística, sem IA): o que já se sabe e o que ainda falta ─────────────────
+const FEM = new Set(["irma", "mae", "avo", "tia", "amiga", "namorada", "esposa", "filha", "prima", "sogra", "madrinha", "noiva", "colega"]);
+export interface GiftProgress { gift: boolean; dest: string | null; ocasiao: boolean; budget: boolean; semOrc: boolean; askedOcc: boolean; askedBudget: boolean }
+export function giftProgress(userTexts: string[], assistantTexts: string[]): GiftProgress {
+  const u = userTexts.map((t) => normalizeText(t));
+  const all = u.join(" | ");
+  const m = all.match(/\b(?:para|pra)\s+(?:a |o )?(?:minha|meu|um|uma)\s+(irma|irmao|mae|pai|avo|avos|tia|tio|amig[ao]|namorad[ao]|espos[ao]|marido|filh[ao]|prim[ao]|sogr[ao]|chefe|colega|madrinha|padrinho|noiv[ao]|cunhad[ao]|genro|nora)\b/);
+  let dest: string | null = null;
+  if (m) { const w = m[1]; const orig = w === "irma" ? "irmã" : w === "mae" ? "mãe" : w === "avo" ? "avó" : w; dest = `${FEM.has(w) || /a$/.test(w) && w !== "chefe" ? "sua" : "seu"} ${orig}`; }
+  return {
+    gift: /\b(presente|presentear)\b/.test(all),
+    dest,
+    ocasiao: /anivers|casament|natal|formatur|cha de|bodas|dia das|dia dos|noivado|batizado|nascimento|inaugura|amigo secreto|chá|ocasiao/.test(all),
+    budget: userTexts.some((t) => !!parseBudgetCents(t)),
+    semOrc: /\b(nao sei|nao tenho|sem orcamento|nao definid|qualquer (valor|preco)|pode (me )?mostrar|mostre|algumas opcoes|varias opcoes|nao quero (informar|dizer))\b/.test(all),
+    askedOcc: assistantTexts.some((t) => /ocasi[ãa]o especial/i.test(t)),
+    askedBudget: assistantTexts.some((t) => /quanto voc[eê] est[aá] pensando|faixa de valor|investir no presente/i.test(t)),
+  };
+}
+/** Produto/categoria concreto citado: o visitante já sabe o que quer — não se interroga. */
+export function mentionsConcreteProduct(text: string): boolean {
+  return /\b(porta|organizador|bandeja|caixa|suporte|aparador|banco|mesa|cabideiro|penteadeira|colar|vinho|joias?|cafe|espelho|prateleira|nicho|display|carrinho|lyon|monza|ancona|asti|catania|cosenza|grenoble|cahors)\b/.test(normalizeText(text));
+}
+/** Resposta curta que é só um valor ("500", "uns 300 reais", "R$ 450") dada logo após a pergunta do orçamento. */
+export function bareBudgetCents(text: string): number | null {
+  const m = text.toLowerCase().match(/^\s*(?:uns?\s*|cerca de\s*|em torno de\s*|mais ou menos\s*|ate\s*|até\s*)?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+)\s*(?:reais|conto|pila)?\s*[.!]?\s*$/);
+  return m ? toCents(m[1]) : null;
+}
+
 export function nextState(prev: WebConversationState, currentText: string): WebConversationState {
   const s: WebConversationState = { ...EMPTY_STATE, ...prev, ultimosProdutosIds: [...(prev.ultimosProdutosIds || [])], recusados: [...(prev.recusados || [])] };
   const budget = parseBudgetCents(currentText);

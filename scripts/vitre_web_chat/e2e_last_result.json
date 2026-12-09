@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T21:20:36.879Z",
-  "passed": 63,
+  "when": "2026-12-09T22:09:14.112Z",
+  "passed": 65,
   "failed": 0,
-  "openaiFakeCalls": 131,
+  "openaiFakeCalls": 148,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -266,6 +266,14 @@
     },
     {
       "desc": "IPH-7. nome: \"Prazer\" na página do produto preserva o produto (sem IA); nova sessão não herda nome e volta a perguntar",
+      "ok": true
+    },
+    {
+      "desc": "GIFT-1. jornada exata: nome → intenção preservada → idade/ocasião NÃO é orçamento → orçamento → produtos reais",
+      "ok": true
+    },
+    {
+      "desc": "GIFT-2. variantes: não quer dar o nome; ignora o nome; orçamento na 1ª mensagem; sem orçamento; só número; produto específico; nova conversa",
       "ok": true
     },
     {
