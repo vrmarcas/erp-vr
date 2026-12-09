@@ -57,7 +57,7 @@ Só isso. O conteúdo da loja **não bloqueia**:
    - Para incluir um vendedor: ERP → menu **Criação de Usuários** (master) → perfil **Comercial**.
 3. **Privacidade.** Os 2 pontos do item E.
 4. **Data e hora da ativação supervisionada** e quem acompanha a primeira hora.
-5. **Quando deixar de marcar as conversas como teste.** No início, `markConversationsAsTest=true`. Até mudar para `false`, o master vê o botão "Limpar teste" nessas conversas, então combine de não usá-lo nelas.
+5. **Teste × conversa real — resolvido no código (commit "conversa real nunca é teste").** Não existe mais flag global. Só vira teste uma sessão criada com o header `X-Valeria-Test-Key` cuja credencial confere com `testKeyHash` (só o hash fica na config; `prod_web_config.js test-key <arquivo>` gera; `test-key-off` desliga). Todo visitante do site é real (`isTeste=false`). A limpeza de teste do ERP recusa qualquer conversa do site sem o marcador `testeVerificado`, gravado só pelo servidor. E2E 37/37 com o cenário novo 5b.
 
 **Operação, como já está:**
 - A ValerIA funciona 24 h, dentro dos tetos.
@@ -127,7 +127,7 @@ O texto está em [`scripts/vitre_web_chat/POLITICA_PRIVACIDADE_VALERIA_FINAL_PAR
 | 4 | Cópia limpa | `git clone --branch master https://github.com/vrmarcas/erp-vr.git ~/deploy-erp-vr` + `npm ci` em `functions` e em `functions-valeria` | `git status` vazio |
 | 5 | Secret e config | Item D; depois `prod_web_config.js --project erp-vrmarcas init --apply` | Secret existe; config com `enabled:false` |
 | 6 | Rules | `firebase deploy --only firestore:rules --project erp-vrmarcas` | ERP abre e as abas carregam |
-| 7 | Functions `default` | `firebase deploy --only functions:default:atdAssumirAtendimento,functions:default:atdEnviarMensagemHumano,functions:default:atdResolverAtendimento,functions:default:atdDevolverParaValeria,functions:default:atdSimularMensagemCliente --project erp-vrmarcas` | 5 atualizadas, nenhuma removida |
+| 7 | Functions `default` | `firebase deploy --only functions:default:atdAssumirAtendimento,functions:default:atdEnviarMensagemHumano,functions:default:atdResolverAtendimento,functions:default:atdDevolverParaValeria,functions:default:atdSimularMensagemCliente,functions:default:atdLimparConversaTeste --project erp-vrmarcas` | 6 atualizadas, nenhuma removida |
 | 8 | Functions Web | `firebase deploy --config firebase-valeria-web-prod.json --only functions:valeria:valeriaWebChat,functions:valeria:valeriaWebCatalogSync --project erp-vrmarcas` (**nunca** `firebase-valeria.json`, que republica o ChatVolt) | O guard passa; o pós-deploy mostra `enabled=false` e **ChatVolt não republicado** |
 | 9 | Hosting | `bash scripts/release_hosting.sh` | ERP com as abas e o widget em `/vitre-chat/vitre-chat.js` |
 | 10 | WhatsApp, ChatVolt e Meta intactos | `node scripts/vitre_web_chat/verify_valeria_web_prod.js --project erp-vrmarcas`; `node scripts/vitre_web_chat/app_review_fingerprint.js` | 3 secrets do ChatVolt vinculados; homolog e App Review inalterados (nenhum passo toca `erp-vrmarcas-homolog`) |
@@ -147,9 +147,11 @@ A publicação não interfere no App Review: a revisão da Meta roda em `erp-vrm
 
 ## G. Rollback
 
-**G1. Kill switch emergencial** (segundos; independente dos outros canais; preserva tudo):
-- Pelo terminal: `node scripts/vitre_web_chat/prod_web_config.js --project erp-vrmarcas off --apply`
-- Pelo celular: Firebase Console → Firestore → `erp_vr/valeria_web_config` → `enabled = false`.
+**G1. Kill switch emergencial pelo celular** (segundos; independente dos outros canais; preserva tudo):
+1. Abra https://console.firebase.google.com/project/erp-vrmarcas/firestore/databases/-default-/data/~2Ferp_vr~2Fvaleria_web_config
+2. **Parar só as respostas automáticas (recomendado):** campo `aiEnabled` → `false`. O chat continua aberto; a equipe segue respondendo e concluindo pelo ERP; o visitante é avisado de que uma pessoa vai responder.
+3. **Parar o canal inteiro:** campo `enabled` → `false`. O widget some e o visitante não recebe mais nada (nem resposta humana) — use só se o problema for o próprio chat.
+- Pelo terminal: `prod_web_config.js --project erp-vrmarcas ai-off --apply` (ou `off --apply`).
 
 Efeito:
 - quem tenta enviar mensagem recebe "chat pausado" na hora;
@@ -161,7 +163,7 @@ Para manter só o atendimento humano, sem IA, use `ai-off`. O kill switch foi va
 **G2. Rollback completo** (só se necessário):
 1. **Widget:** G1, depois Shopify → Temas → publicar de novo o tema anterior (ou remover o snippet).
 2. **ERP:** Firebase Console → Hosting → histórico → **Reverter** para `ef32d76618cd1902`.
-3. **Functions Web:** `firebase functions:delete valeriaWebChat valeriaWebCatalogSync --project erp-vrmarcas`.
+3. **Functions Web:** só depois que a aba E-commerce não tiver atendimento aberto (até lá, G1 com `aiEnabled=false` basta): `firebase functions:delete valeriaWebChat valeriaWebCatalogSync --project erp-vrmarcas`.
 4. **Não reverter:** as Rules e as 5 Functions `default` (são correções de segurança e só acrescentam o canal `site`). O secret não é restaurado: em caso de vazamento, revogue e crie uma chave nova.
 
 Nenhum passo toca o WhatsApp, o ChatVolt ou o App Review. As conversas recebidas continuam no ERP; nada é apagado.
@@ -187,3 +189,11 @@ Nenhum passo toca o WhatsApp, o ChatVolt ou o App Review. As conversas recebidas
    - teste controlado (≈ US$ 0,01 na chave de produção);
    - publicar a cópia do tema;
    - ativação supervisionada.
+
+## Adendo 08/12 — revisão dos 5 commits Meta do master local
+
+| Commit | O que é | Decisão |
+|---|---|---|
+| `dbd4c25` | `requireAtendimentoAuthorized` em `auth_helper.ts` (+ 2 Functions de pré-orçamento) | **Dependência indispensável:** os callables humanos do canal site (`atendimentos.ts`) a chamam. Só restringe contas com `restritoAoAtendimentoId` (conta de revisão); contas normais inalteradas (regressão ERP 7/7). As 2 Functions de pré-orçamento **não** são publicadas. |
+| `94f6764` | guard e config de Hosting de homologação | Só arquivos de homolog; nenhum vai a produção (`firebase-*.json` agora ignorado pelo Hosting). |
+| `2a2c489`, `218ef07`, `f60bac3` | painel Meta (Assumir/Resolver/Enviar e fotos via projeto de homolog) | **Revertidos no release** (commit "revert(painel)…"): o `index.html` de produção não contém esse código. Continuam no master local/homolog. |
