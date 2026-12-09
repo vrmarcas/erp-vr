@@ -24,6 +24,8 @@ export interface VerifiedCommercialFacts {
   urls: Set<string>;
   /** Domínios cujos links de páginas institucionais são aceitos (ex.: políticas). */
   allowedPageUrlPrefixes: string[];
+  /** Desconto OFICIAL confirmado (ex.: Pix 5%): só vale quando a frase também fala do meio de pagamento (Pix). Qualquer outro % ou cupom continua bloqueado. */
+  officialPixPercent?: number;
 }
 
 export type OutputGuardVerdict =
@@ -57,6 +59,8 @@ export function guardCommercialOutput(text: string, facts: VerifiedCommercialFac
     }
   }
   for (const m of text.matchAll(DISCOUNT_RE)) {
+    const pct = m[1] ? Number(m[1]) : null; const at = m.index ?? 0; const around = text.slice(Math.max(0, at - 90), at + 110);
+    if (pct !== null && facts.officialPixPercent && pct === facts.officialPixPercent && /\bpix\b/i.test(around) && !/cupom/i.test(around)) continue;
     return { ok: false, reason: "UNVERIFIED_DISCOUNT", offending: m[0] };
   }
   let removedLinks = 0;

@@ -146,7 +146,7 @@ export async function loadCuratedKnowledge(storeBaseUrl: string): Promise<Knowle
 }
 
 /** Assuntos em que a resposta deve vir da base oficial (o backend injeta os trechos pertinentes; nunca a base inteira). */
-export const KNOWLEDGE_TOPIC_RE = /pagamento|pagar|parcel|cart[aã]o|pix|desconto|prazo|produ[cç][aã]o|entrega|frete|chega|demora|troc|devol|arrepend|garantia|defeito|reembols|limp|lavar|alcool|álcool|detergente|solvente|sol\b|calor|amarel|risc|arranh|micro.?ondas|lava.?lou[cç]a|armazen|guardar|conserv|cuidado|manual|polir|polimento|personaliz|medida (diferente|especial)|sob medida|e-?mail|contato|whats/i;
+export const KNOWLEDGE_TOPIC_RE = /pagamento|pagar|parcel|cart[aã]o|pix|desconto|prazo|produ[cç][aã]o|entrega|frete|chega|demora|troc|devol|arrepend|garantia|defeito|reembols|limp|lavar|alcool|álcool|detergente|solvente|sol\b|calor|amarel|risc|arranh|micro.?ondas|lava.?lou[cç]a|armazen|guardar|conserv|cuidado|manual|polir|polimento|personaliz|medidas? (diferente|especial)|(outra|outro) (medida|tamanho)|tamanho diferente|aumentar|sob medida|e-?mail|contato|whats/i;
 
 // ── cache (Firestore) ────────────────────────────────────────────────────────────────────────
 export const KNOWLEDGE_CACHE = { col: "vitre_store_knowledge_cache", id: "current" };

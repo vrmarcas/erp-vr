@@ -156,3 +156,17 @@ describe("medidas diferentes e códigos internos", () => {
   test.each(["Qual o tamanho dessa?", "Quais as medidas?", "Quero um porta vinho", "Quanto fica no Pix?"])("'%s' NÃO é", (t) => { expect(isMeasureCustom(t)).toBe(false); });
   test("código de motivo nunca vaza", () => { expect(stripInternalMentions("Posso encaminhar para o WhatsApp (pedido_do_cliente). Qual a medida?")).toBe("Posso encaminhar para o WhatsApp. Qual a medida?"); });
 });
+
+import { guardCommercialOutput } from "../valeria_core/commercial_output_guard";
+describe("desconto oficial do Pix (5%) x guarda comercial", () => {
+  const f = { pricesCents: new Set([19800, 18810]), urls: new Set<string>(), allowedPageUrlPrefixes: [], officialPixPercent: 5 };
+  test("5% no Pix passa; valor do Pix verificado passa", () => {
+    expect(guardCommercialOutput("No Pix há 5% de desconto: a bandeja de R$ 198,00 sai por R$ 188,10.", f).ok).toBe(true);
+  });
+  test("outros descontos, cupom e 5% sem Pix continuam bloqueados", () => {
+    expect(guardCommercialOutput("No Pix há 10% de desconto.", f).ok).toBe(false);
+    expect(guardCommercialOutput("Use o cupom BEMVINDA no Pix.", f).ok).toBe(false);
+    expect(guardCommercialOutput("Temos 5% de desconto em tudo.", f).ok).toBe(false);
+    expect(guardCommercialOutput("No Pix há 5% de desconto.", { ...f, officialPixPercent: undefined }).ok).toBe(false);
+  });
+});
