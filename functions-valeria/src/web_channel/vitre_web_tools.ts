@@ -716,3 +716,17 @@ export function preSearchBlock(products: CatalogProduct[], query: string, ctx: V
 export function describeProducts(ps: CatalogProduct[], ctx: VitreToolContext): string {
   return ps.map((p) => { const x = summary(p, ctx); return `- ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""}${x.medidas.length ? ` | ${x.medidas.slice(0, 1).join("; ")}` : ""}`; }).join("\n");
 }
+
+/** Dúvida SÓ de cuidados/pós-venda (limpeza, conservação, garantia, troca…), sem intenção de compra: a resposta não deve virar oferta de produtos. */
+export function isCareOnly(text: string): boolean {
+  const t = normalizeText(text);
+  const care = /\b(limp|lavar|alcool|detergente|conserv|armazen|guardar|cuidad|arranh|risc|sol|calor|micro|amarel|garantia|defeito|troca|trocar|devol|arrepend|reembols|pos venda|quebr|trinc|lasc|manual)/.test(t);
+  const shop = /\b(quero (comprar|ver|um|uma)|procuro|mostr|opcoes|recomend|sugir|presente|barato|combina|carrinho|adicion|comprar|outro modelo|parecido)/.test(t);
+  return care && !shop;
+}
+/** Remove frases finais que oferecem/indicam produtos quando a pessoa só perguntou sobre cuidados ou pós-venda. */
+export function stripProductOffer(text: string): string {
+  const parts = text.split(/(?<=[.!?])\s+/);
+  const kept = parts.filter((s) => !/(quer|prefere|posso|gostaria|se quiser)[^.?!]{0,70}(indic|sugir|mostr|recomend|ajud\w+ a escolher|encontrar|procurar)[^.?!]{0,90}(produto|pe[cç]a|organizador|op[cç][aãoõ]|capa|embalagem|bandeja|item|modelo|prateleira)/i.test(s));
+  return kept.join(" ").replace(/\s{2,}/g, " ").trim() || text;
+}

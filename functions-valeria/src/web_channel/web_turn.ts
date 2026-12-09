@@ -30,7 +30,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge, KNOWLEDGE_TOPIC_RE, searchKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
@@ -396,6 +396,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   // Assunto comercial/institucional (pagamento, prazo, troca, garantia, limpeza, contato…): o BACKEND recupera só os trechos pertinentes da
   // base confirmada e os entrega no contexto (nunca a base inteira; nenhuma chamada extra ao modelo).
+  const careOnly = isCareOnly(p.text);
   let preKnow = "";
   if (inner && !sendNow && !fastReply && knowledge.length && KNOWLEDGE_TOPIC_RE.test(p.text)) {
     const hits = searchKnowledge(knowledge, p.text, 3);
@@ -410,7 +411,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const cartProds = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
     const base = resolveBaseProduct(p.text, { last: lastProducts, cart: cartProds, page: pageProduct, all: prods });
     if (base) {
-      if (preIntent === "complement" && feat.complements) {
+      if (preIntent === "complement" && feat.complements && usageGroups(base).has("closet") && !/closet|guarda.?roupa|armario|quarto|prateleira|gaveta|sala|banheiro/.test(normalizeText(visitorTexts.join(" ")))) {
+        // Afinidade de closet só quando o ambiente é closet ou parecido: se a finalidade ainda não está clara, pergunta antes de sugerir.
+        fastReply = `Você pretende usar ${base.title.split(" | ")[0].replace(/\s+em\s+Acr[ií]lico/i, "")} em um closet, guarda-roupa ou em uma prateleira? Com isso consigo te mostrar peças que realmente combinem com o espaço.`;
+        stopReason = "FAST_ASK_ENVIRONMENT"; preIntentDone = true; excludeCardIds.add(base.productId);
+      } else if (preIntent === "complement" && feat.complements) {
         const r = await executeVitreTool("sugerir_complementares", { produtoId: base.productId }, ctx);
         const c = ((r.data as { complementares?: Array<{ nome: string }> } | null)?.complementares ?? [])[0];
         if (!c) {
@@ -469,7 +474,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + giftBlock + preKnow,
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + giftBlock + preKnow + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
       history,
       currentUserMessage: { role: "user", text: p.text },
       tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags),
@@ -594,6 +599,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
   if (ctx.whatsapp && !fastReply && stopReason !== "WHATSAPP_DETERMINISTIC") replyText = stripContactOffer(replyText);
+  if (careOnly && !fastReply) { replyText = stripProductOffer(replyText); cards = []; }
   // Botão do WhatsApp: montado pelo backend; o texto sempre explica o botão (sem número nem link no texto).
   if (ctx.whatsapp && !/whats/i.test(replyText)) replyText = (replyText + " " + MSG_WHATSAPP_BUTTON).trim();
 

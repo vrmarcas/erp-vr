@@ -170,3 +170,14 @@ describe("desconto oficial do Pix (5%) x guarda comercial", () => {
     expect(guardCommercialOutput("No Pix há 5% de desconto.", { ...f, officialPixPercent: undefined }).ok).toBe(false);
   });
 });
+
+import { isCareOnly, stripProductOffer } from "../web_channel/vitre_web_tools";
+describe("pós-venda e conservação sem insistência comercial", () => {
+  test.each(["Posso limpar com álcool?", "Como guardar as peças?", "Pode ir no micro-ondas?", "Tem garantia contra defeito?", "Posso devolver se eu não gostar?", "Pode ficar no sol?"])("'%s' é só cuidado/pós-venda", (t) => expect(isCareOnly(t)).toBe(true));
+  test.each(["Quero comprar uma bandeja", "Tem algo mais barato?", "Qual a medida do Cosenza?", "Quero um presente para minha mãe", "O que combina com ele?"])("'%s' NÃO é", (t) => expect(isCareOnly(t)).toBe(false));
+  test("remove a oferta de produtos no fim da resposta e mantém o conteúdo", () => {
+    const r = stripProductOffer("Evite álcool; use pano macio e detergente neutro. Se quiser, indico organizadores ou capas compatíveis da nossa loja para armazenamento — prefere opções para prateleira?");
+    expect(r).toBe("Evite álcool; use pano macio e detergente neutro.");
+    expect(stripProductOffer("Não. Não coloque no micro-ondas.")).toBe("Não. Não coloque no micro-ondas.");
+  });
+});
