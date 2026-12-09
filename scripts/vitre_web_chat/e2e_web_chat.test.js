@@ -762,6 +762,38 @@ async function atdIdDe(token) {
     assert(/dados excluídos/.test(dC2.nome) && dC2.webContext === undefined, 'nome sobrou após exclusão: ' + dC2.nome);
   });
 
+
+  await test('F2-WA. formulário do WhatsApp: resumo EDITADO pelo cliente vai ao ERP; clique ≠ envio; telefone só com autorização; sem e-mail; sem 2ª fila humana', async () => {
+    const t = await novaSessao();
+    const bad = await call('/whatsapp-intent', { method: 'POST', token: t, body: { resumo: 'oi' } }); eq(bad.status, 400, 'sem encaminhamento prévio');
+    await enviar(t, 'Meu nome é Marina. PERSONALIZADO_WA organizador sob medida');
+    const id = await atdIdDe(t);
+    let d = (await db.collection('atendimentos').doc(id).get()).data(); eq(d.nome, 'Marina');
+    // 1) sem telefone e sem autorização
+    const r1 = await call('/whatsapp-intent', { method: 'POST', token: t, body: { nome: 'Marina Souza', resumo: 'Olá! Sou Marina Souza. Quero um organizador 61 x 30 cm, link https://evil.example/x', whatsapp: '(62) 99999-0000', consent: false } });
+    eq(r1.status, 200);
+    d = (await db.collection('atendimentos').doc(id).get()).data();
+    assert(/organizador 61 x 30 cm/.test(d.encaminhadoWhatsapp.resumoEditado) && !/evil\.example/.test(d.encaminhadoWhatsapp.resumoEditado), 'resumo: ' + d.encaminhadoWhatsapp.resumoEditado);
+    eq(d.encaminhadoWhatsapp.envioConfirmado, false, 'não pode marcar envio');
+    assert(typeof d.encaminhadoWhatsapp.clicouEm === 'number', 'clique não registrado');
+    eq(d.nome, 'Marina Souza'); assert(!d.telefoneE164 && !d.consentimentoContato, 'guardou telefone sem autorização');
+    assert(d.status !== 'aguardando_humano' && d.requiresHuman !== true, 'abriu 2ª fila humana');
+    assert(!('email' in d) || !d.email, 'e-mail coletado no fluxo do WhatsApp');
+    // 2) com telefone + autorização
+    const r2 = await call('/whatsapp-intent', { method: 'POST', token: t, body: { nome: 'Marina Souza', resumo: 'Olá! Sou Marina Souza. Quero um organizador.', whatsapp: '(62) 99999-0000', consent: true } }); eq(r2.status, 200);
+    d = (await db.collection('atendimentos').doc(id).get()).data();
+    eq(d.telefoneE164, '+5562999990000'); assert(d.consentimentoContato && d.consentimentoContato.aceito === true && d.consentimentoContato.origem === 'formulario', 'consentimento');
+    const sys = (await db.collection('atendimentos').doc(id).collection('mensagens').where('actorType', '==', 'system').get()).docs.map((x) => x.data());
+    assert(sys.some((m) => /NÃO é confirmado/.test(m.text) && m.visibleToVisitor === false), 'registro interno do clique/resumo ausente');
+    // validações
+    eq((await call('/whatsapp-intent', { method: 'POST', token: t, body: { resumo: '' } })).status, 400);
+    eq((await call('/whatsapp-intent', { method: 'POST', token: t, body: { resumo: 'x'.repeat(1600) } })).status, 400);
+    // exclusão apaga resumo editado e dados
+    await call('/forget', { method: 'POST', token: t, body: {} });
+    d = (await db.collection('atendimentos').doc(id).get()).data();
+    assert(d.encaminhadoWhatsapp === undefined && !d.telefoneE164, 'exclusão não limpou');
+  });
+
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);
   console.log(`\n${passed} passaram, ${failed} falharam.`);
   require('fs').writeFileSync(path.join(__dirname, 'e2e_last_result.json'), JSON.stringify({ when: new Date().toISOString(), passed, failed, openaiFakeCalls: oai.stats.calls, shopifyFakeCalls: shop.stats.calls, erpExternalCalls: axiosCalls.length, evidencias }, null, 2));

@@ -80,19 +80,19 @@
     "@keyframes vv-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}",
     ".lblS{display:none}.grab,.hdr .exp{display:none}",
     // Mobile: botão COM texto (nunca só a letra), painel inferior (bottom sheet) e áreas seguras do iOS
-    "@media (max-width:640px){.launcher{" + POSITION + ":14px;padding:10px 14px 10px 10px;max-width:calc(100vw - 28px);min-height:48px}.launcher .lbl{display:block;white-space:normal;text-align:left;line-height:1.15;max-width:150px;font-size:13px}.launcher .dot{width:30px;height:30px;font-size:14px;flex:none}",
+    "@media (max-width:640px){.launcher{" + POSITION + ":14px;padding:10px 14px 10px 10px;max-width:calc(100vw - 28px);min-height:48px}.launcher .lbl{white-space:normal;text-align:left;line-height:1.15;max-width:150px;font-size:13px}.launcher .lblL{display:block}.launcher .lblS{display:none}.launcher .dot{width:30px;height:30px;font-size:14px;flex:none}",
     ".root.is-open .launcher{display:none}",
     ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
     ".panel.open{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
-    ".grab{display:block;width:40px;height:4px;border-radius:2px;background:rgba(255,255,255,.55);margin:8px auto 0;flex:none}.hdr{padding-top:10px}.hdr .exp{display:inline-block}",
+    ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
     ".comp{padding-bottom:10px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
     "@supports (height:1dvh){@media (max-width:640px){.panel{height:var(--sheet-h,82dvh)}.panel.full{height:100dvh}}}",
-    "@media (max-width:359px){.lblL{display:none}.lblS{display:block}}",
+    "@media (max-width:359px){.launcher .lblL{display:none}.launcher .lblS{display:block}}",
     "@keyframes vv-up{from{transform:translateY(100%)}to{transform:none}}",
     ".hdr{background:#134F57;color:#fff;padding:14px 14px 12px;display:flex;align-items:center;gap:10px}",
     ".hdr .av{width:36px;height:36px;border-radius:50%;background:#EAF3F3;color:#134F57;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:none}",
     ".hdr .t1{font-weight:700;font-size:15px}.hdr .t2{font-size:11.5px;opacity:.85}",
-    ".hdr .sp{flex:1}.hdr button{background:transparent;border:none;color:#fff;cursor:pointer;font-size:20px;line-height:1;padding:4px 6px;border-radius:8px}",
+    ".hdr .sp{flex:0}.hdr .tx{flex:1;min-width:0}.hdr .t2{overflow:hidden;text-overflow:ellipsis}.hdr button{background:transparent;border:none;color:#fff;cursor:pointer;font-size:20px;line-height:1;padding:4px 6px;border-radius:8px}",
     ".hdr button:hover{background:rgba(255,255,255,.12)}",
     ".msgs{flex:1;min-height:0;overflow-y:auto;padding:14px 12px;background:#F6FAFA;display:flex;flex-direction:column;gap:8px}",
     ".msgs>*{flex-shrink:0}",
@@ -182,7 +182,7 @@
       el("div", { class: "grab", "aria-hidden": "true" }),
       el("div", { class: "hdr" }, [
         el("div", { class: "av", text: "V", "aria-hidden": "true" }),
-        el("div", {}, [
+        el("div", { class: "tx" }, [
           el("div", { class: "t1", text: "ValerIA" }),
           el("div", { class: "t2", text: "Consultora virtual · Vitre Decor" }),
         ]),
@@ -446,8 +446,8 @@
     var wa = from === "valeria" && m.action ? safeWhatsappUrl(m.action) : null;
     if (wa) {
       // Só abre com o toque do visitante (nova aba); o widget nunca redireciona sozinho.
-      var btn = el("a", { class: "wa", href: wa, target: "_blank", rel: "noopener noreferrer", text: String(m.action.label || "Solicitar orçamento pelo WhatsApp").slice(0, 60) });
-      btn.addEventListener("click", function () { trackWhatsapp(); });
+      var btn = el("button", { class: "wa", type: "button", text: String(m.action.label || "Solicitar orçamento pelo WhatsApp").slice(0, 60) });
+      btn.addEventListener("click", function () { openWhatsappForm(m.action, wa, btn); });
       msgsEl.insertBefore(btn, typingEl);
     }
     if ((from === "human" || from === "valeria") && !state.open) { state.unread++; updateBadge(); }
@@ -603,6 +603,38 @@
   function safeWhatsappUrl(a) {
     if (!a || a.type !== "whatsapp" || typeof a.url !== "string") return null;
     return /^https:\/\/wa\.me\/55\d{10,11}\?text=[^\s"'<>]{1,2000}$/.test(a.url) ? a.url : null;
+  }
+  // Formulário compacto antes do WhatsApp: nome (já preenchido se informado), WhatsApp opcional, resumo EDITÁVEL.
+  // Sem e-mail. O WhatsApp só abre por clique; a mensagem é enviada pelo cliente no aplicativo.
+  function openWhatsappForm(action, url, anchorBtn) {
+    if (anchorBtn && anchorBtn.getAttribute("data-open") === "1") return;
+    if (anchorBtn) anchorBtn.setAttribute("data-open", "1");
+    var q = url.indexOf("?text="); var base = url.slice(0, q);
+    var text = ""; try { text = decodeURIComponent(url.slice(q + 6)); } catch (e) { text = ""; }
+    var nome = el("input", { type: "text", maxlength: "40", placeholder: "Seu nome", value: action.nome ? String(action.nome) : "", "aria-label": "Seu nome" });
+    var resumo = el("textarea", { rows: "6", maxlength: "1200", "aria-label": "Resumo da solicitação (você pode editar)" }); resumo.value = text;
+    resumo.style.cssText = "border:1px solid #CFE2E4;border-radius:8px;padding:8px 10px;font-size:13px;color:#0D3A40;font-family:inherit;resize:vertical";
+    var tel = el("input", { type: "tel", inputmode: "tel", maxlength: "20", placeholder: "Seu WhatsApp (opcional)", "aria-label": "Seu WhatsApp (opcional)" });
+    var cons = el("input", { type: "checkbox" });
+    var consRow = el("label", { style: "display:none" }, [cons, document.createTextNode("Autorizo a Vitre Decor a me contatar sobre este atendimento (opcional).")]);
+    tel.addEventListener("input", function () { consRow.style.display = tel.value.replace(/\D/g, "").length >= 10 ? "flex" : "none"; });
+    var form = el("div", { class: "form" });
+    var go = el("button", { class: "ok", type: "button", text: "Continuar pelo WhatsApp" });
+    go.addEventListener("click", function () {
+      var msg = String(resumo.value || "").trim(); var nm = String(nome.value || "").trim();
+      if (!msg) { resumo.focus(); return; }
+      if (nm && msg.toLowerCase().indexOf(nm.toLowerCase()) < 0) msg = "Olá! Sou " + nm + ".\n" + msg.replace(/^Olá!\s*/, "");
+      // abre NA HORA do clique (bloqueadores de pop-up do Safari); nada é enviado automaticamente
+      try { window.open(base + "?text=" + encodeURIComponent(msg.slice(0, 1500)), "_blank", "noopener,noreferrer"); } catch (e) {}
+      try { api("/whatsapp-intent", { method: "POST", body: { nome: nm, resumo: msg, whatsapp: tel.value, consent: !!cons.checked }, keepalive: true }); } catch (e) {}
+      form.remove(); if (anchorBtn) anchorBtn.removeAttribute("data-open");
+      addSystem("Abrimos o WhatsApp com a sua mensagem. Revise e envie por lá. Se preferir, é só continuar por aqui.");
+    });
+    var back = el("button", { class: "cx", type: "button", text: "Voltar", onclick: function () { form.remove(); if (anchorBtn) anchorBtn.removeAttribute("data-open"); } });
+    [el("div", { class: "t", style: "font-weight:700;color:#134F57", text: "Continuar pelo WhatsApp da Vitre" }), el("label", {}, [document.createTextNode("Seu nome")]), nome, el("label", {}, [document.createTextNode("Resumo da sua solicitação (pode editar)")]), resumo, tel, consRow,
+     el("div", { class: "sub", style: "font-size:11px;color:#7A8E90", text: "O WhatsApp vai abrir com esta mensagem; você confere e envia por lá. Não enviamos nada por você." }),
+     el("div", { class: "row" }, [back, go])].forEach(function (n) { form.appendChild(n); });
+    msgsEl.insertBefore(form, typingEl); scroll();
   }
   function trackWhatsapp() {
     if (!state.token) return;

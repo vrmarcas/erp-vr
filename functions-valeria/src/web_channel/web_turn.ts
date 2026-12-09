@@ -375,7 +375,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     actorType: "valeria",
     text: replyText,
     cards,
-    action: ctx.whatsapp ? { type: "whatsapp", url: ctx.whatsapp.url, label: ctx.whatsapp.label } : null,
+    action: ctx.whatsapp ? { type: "whatsapp", url: ctx.whatsapp.url, label: ctx.whatsapp.label, nome: state.nomeCliente } : null,
     cartProposal: ctx.proposal ?? null,
     actorName: "ValerIA",
     idempotencyKey: `reply_${p.messageId}`,

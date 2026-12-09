@@ -49,13 +49,13 @@ export interface PublicMessage {
   cartProposal?: CartProposal | null;
 }
 
-export interface MessageAction { type: "whatsapp"; url: string; label: string }
+export interface MessageAction { type: "whatsapp"; url: string; label: string; nome?: string | null }
 
 function safeAction(a: unknown): MessageAction | null {
   const o = a as Record<string, unknown> | null;
   if (!o || o.type !== "whatsapp" || typeof o.url !== "string" || typeof o.label !== "string") return null;
   if (!/^https:\/\/wa\.me\/55\d{10,11}\?text=[^\s]{1,2000}$/.test(o.url)) return null;
-  return { type: "whatsapp", url: o.url, label: o.label.slice(0, 60) };
+  return { type: "whatsapp", url: o.url, label: o.label.slice(0, 60), nome: typeof o.nome === "string" && o.nome ? o.nome.slice(0, 40) : null };
 }
 
 function db() {
@@ -333,6 +333,23 @@ export async function registerWhatsappForward(atendimentoId: string, w: { motivo
   }, { merge: true });
   const partes = [w.produto, w.medidas, w.quantidade ? `${w.quantidade} un.` : null, w.personalizacao].filter(Boolean).join(" · ");
   await appendMessage(atendimentoId, { actorType: "system", actorName: "Sistema", text: `Botão de encaminhamento ao WhatsApp comercial exibido (${w.motivo.replace(/_/g, " ")})${partes ? ": " + partes : ""}. Não é venda nem orçamento aprovado.`, idempotencyKey: `wa_fwd_${now}`, visibleToVisitor: false, now });
+}
+
+/**
+ * Intenção de continuar pelo WhatsApp, com o resumo que o PRÓPRIO visitante revisou/editou. Registra clique e
+ * resumo no ERP; NÃO confirma que a mensagem foi enviada (só o cliente envia no aplicativo) e NÃO abre uma
+ * segunda fila de atendimento humano. Telefone só entra se o visitante informou e autorizou contato.
+ */
+export async function registerWhatsappIntent(atendimentoId: string, p: { resumo: string; nome: string | null; telefoneE164: string | null; consent: boolean }, now = Date.now()): Promise<boolean> {
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const snap = await atdRef.get();
+  if (!snap.get("encaminhadoWhatsapp")) return false;
+  const resumo = p.resumo.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/https?:\/\/\S+/gi, "").trim().slice(0, 700);
+  await atdRef.set({ encaminhadoWhatsapp: { resumoEditado: resumo, intencaoEm: now, clicouEm: snap.get("encaminhadoWhatsapp.clicouEm") || now, envioConfirmado: false } }, { merge: true });
+  if (p.nome) await saveVisitorName(atendimentoId, p.nome, now);
+  if (p.telefoneE164 && p.consent) await saveVisitorContact(atendimentoId, { nome: p.nome, email: null, telefoneE164: p.telefoneE164 }, "formulario", now);
+  await appendMessage(atendimentoId, { actorType: "system", actorName: "Sistema", text: `Visitante abriu o WhatsApp comercial com o resumo abaixo (clique registrado; o envio da mensagem NÃO é confirmado — só o cliente envia no aplicativo).\n${resumo}`, idempotencyKey: `wa_intent_${now}`, visibleToVisitor: false, now });
+  return true;
 }
 
 export async function registerWhatsappClick(atendimentoId: string, now = Date.now()): Promise<boolean> {

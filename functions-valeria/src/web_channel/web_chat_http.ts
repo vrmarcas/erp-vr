@@ -23,6 +23,7 @@ import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { NO_FEATURES } from "./commerce";
 import { createSession, hashIp, isVerifiedTestKey, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
 import { getCatalog } from "./shopify_catalog";
+import { registerWhatsappIntent } from "./web_atendimento_store";
 import { COMMERCE_EVENT_TYPES, ORIGINS, eventDedupeId, findVariant, sanitizeCartIn } from "./commerce";
 import { recordCommerceEvent } from "./web_atendimento_store";
 import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
@@ -206,6 +207,20 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type, productId, createdAt: Date.now() });
       await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ webCardClicks: FieldValue.increment(1) }, { merge: true });
       res.status(200).json({ ok: true });
+      return;
+    }
+
+    if (route === "/whatsapp-intent" && req.method === "POST") {
+      if (!(await hitRateLimit(`waintent_${session.sessionHash}`, 3600_000, 10))) { res.status(429).json({ ok: false, code: "RATE_LIMIT" }); return; }
+      const nomeRaw = typeof body.nome === "string" ? body.nome.trim().replace(/[^A-Za-zÀ-ÿ' -]/g, "").slice(0, 40) : "";
+      const resumo = typeof body.resumo === "string" ? body.resumo : "";
+      const zap = typeof body.whatsapp === "string" ? body.whatsapp.replace(/\D/g, "") : "";
+      const d = zap.startsWith("55") && zap.length >= 12 ? zap.slice(2) : zap;
+      const tel = d.length === 10 || d.length === 11 ? `+55${d}` : null;
+      if (!resumo.trim() || resumo.length > 1500) { res.status(400).json({ ok: false, code: "INVALID_SUMMARY" }); return; }
+      const ok = await registerWhatsappIntent(session.atendimentoId, { resumo, nome: nomeRaw || null, telefoneE164: tel, consent: body.consent === true }, Date.now());
+      if (ok && cfg.features.metrics) await recordCommerceEvent(session.atendimentoId, { type: "whatsapp_intent", counters: { whatsappIntents: 1 } });
+      res.status(ok ? 200 : 400).json({ ok });
       return;
     }
 

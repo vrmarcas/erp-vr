@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T04:54:45.143Z",
-  "passed": 53,
+  "when": "2026-12-09T05:00:09.826Z",
+  "passed": 54,
   "failed": 0,
-  "openaiFakeCalls": 104,
+  "openaiFakeCalls": 106,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -234,6 +234,10 @@
     },
     {
       "desc": "F2-NOME. \"Como posso te chamar?\": só o nome → registrado no ERP sem gastar IA; pedido de produto NÃO vira nome; frase explícita vale e vai ao contexto",
+      "ok": true
+    },
+    {
+      "desc": "F2-WA. formulário do WhatsApp: resumo EDITADO pelo cliente vai ao ERP; clique ≠ envio; telefone só com autorização; sem e-mail; sem 2ª fila humana",
       "ok": true
     }
   ]
