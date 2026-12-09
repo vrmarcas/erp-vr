@@ -89,7 +89,7 @@
     ".launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
     ".launcher.compact .lbl{display:none !important}.launcher.compact{padding:9px;gap:0;min-height:0}",
     ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
-    ".panel.open{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
+    ".panel.open.pop{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
     // Teclado aberto: o painel preenche a área visual (sem padding de área segura, que só vale com o teclado fechado).
     ".panel.kb{top:var(--kb-top,0px) !important;bottom:auto !important;height:var(--kb-h,100%) !important;max-height:var(--kb-h,100%);padding-bottom:0 !important;border-radius:0;animation:none}.panel.kb .grab{display:none}",
     ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
@@ -312,7 +312,7 @@
       launcherEl.classList.toggle("compact", compact); launcherEl.classList.remove("away");
       var lr = launcherEl.getBoundingClientRect(), hit = false;
       try {
-        document.querySelectorAll(BUY_SEL).forEach(function (n) { if (hit || (host && host.contains(n))) return; if (overlaps(n.getBoundingClientRect(), lr)) hit = true; });
+        document.querySelectorAll(BUY_SEL).forEach(function (n) { if (hit || (host && host.contains(n))) return; var rr = n.matches && n.matches('variant-selects,variant-radios,fieldset') ? tightRect(n) : n.getBoundingClientRect(); if (overlaps(rr, lr)) hit = true; });
         if (!hit) document.querySelectorAll(INFO_SEL).forEach(function (n) { if (hit || (host && host.contains(n))) return; if (overlaps(tightRect(n), lr)) hit = true; });
       } catch (e) {}
       return hit;
@@ -613,6 +613,7 @@
   function toggle() {
     state.open = !state.open;
     panel.classList.toggle("open", state.open);
+    if (state.open) { panel.classList.add("pop"); setTimeout(function () { panel.classList.remove("pop"); }, 400); } // animação só na abertura (não a cada fechar do teclado)
     if (rootEl) rootEl.classList.toggle("is-open", state.open);
     if (state.open) layoutPanel(); else { panel.style.transform = ""; }
     if (state.open) {
