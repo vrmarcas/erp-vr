@@ -18,7 +18,7 @@ const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
   await startFakeOpenAI(18089);
   await startFakeShopify(18090);
   const db = admin.firestore();
-  await db.collection('erp_vr').doc('valeria_web_config').set({ enabled: true, aiEnabled: true, allowedOrigins: ['http://localhost:5055'], minIntervalMsPerSession: 800, whatsappNumber: '5562900000000', features: { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true } });
+  await db.collection('erp_vr').doc('valeria_web_config').set({ enabled: true, aiEnabled: true, allowedOrigins: ['http://localhost:5055', 'https://vitredecor.com'], minIntervalMsPerSession: 800, whatsappNumber: '5562900000000', features: { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true } });
   await db.collection('erp_vr_usuarios').doc('e2e_web_vitre_comercial').set({ nome: 'Bruna Vendas', funcao: 'comercial', ativo: 1 });
   // ── Loja SIMULADA (mesma origem do widget): Ajax Cart API como a da Shopify, carrinho por cookie ───────────
   const products = JSON.parse(fs.readFileSync(path.join(ROOT, 'functions-valeria', 'src', '__tests__', 'fixtures', 'vitre_products_raw.json'), 'utf8')).products;

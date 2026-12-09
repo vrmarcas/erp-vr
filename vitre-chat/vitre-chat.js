@@ -71,6 +71,7 @@
     "*{box-sizing:border-box;font-family:inherit}",
     ".root{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0D3A40;font-size:14px;line-height:1.45}",
     ".launcher{position:fixed;bottom:calc(" + OFFSET + "px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:11px 16px 11px 12px;border:none;border-radius:999px;background:#134F57;color:#fff;font-size:13.5px;font-weight:600;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 22px rgba(13,58,64,.28);transition:transform .15s ease,box-shadow .15s ease}",
+    ".launcher{transition:opacity .18s ease,transform .18s ease}.launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
     ".launcher:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(13,58,64,.34)}",
     ".launcher:focus-visible{outline:3px solid #9FD3D8;outline-offset:2px}",
     ".launcher .dot{width:26px;height:26px;border-radius:50%;background:#EAF3F3;color:#134F57;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}",
@@ -82,6 +83,7 @@
     // Mobile: botão COM texto (nunca só a letra), painel inferior (bottom sheet) e áreas seguras do iOS
     "@media (max-width:640px){.launcher{" + POSITION + ":14px;padding:10px 14px 10px 10px;max-width:calc(100vw - 28px);min-height:48px}.launcher .lbl{white-space:normal;text-align:left;line-height:1.15;max-width:150px;font-size:13px}.launcher .lblL{display:block}.launcher .lblS{display:none}.launcher .dot{width:30px;height:30px;font-size:14px;flex:none}",
     ".root.is-open .launcher{display:none}",
+    ".launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
     ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
     ".panel.open{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
     ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
@@ -201,7 +203,7 @@
         el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Privacidade" }),
       ]),
     ]);
-    rootEl = root; root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
+    rootEl = root; launcherEl = launcher; root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
     setupMobile();
     msgsEl.appendChild(typingEl);
   }
@@ -248,7 +250,25 @@
       });
     } catch (e) {}
     rootEl.style.setProperty("--lift", Math.min(lift, 180) + "px");
+    avoidBuyControls();
   }
+  // Nunca cobre controles de compra: se o botão da ValerIA sobrepuser "Adicionar ao carrinho", "Comprar agora",
+  // seletor de variante ou "Finalizar compra" da loja, ele se recolhe até a rolagem liberar o espaço.
+  var BUY_SEL = 'button[name="add"],form[action*="/cart/add"] [type="submit"],.product-form__submit,[data-add-to-cart],.shopify-payment-button button,variant-selects,variant-radios,fieldset.product-form__input,a[href*="/checkout"],button[name="checkout"]';
+  function avoidBuyControls() {
+    if (!launcherEl || state.open) return;
+    var lr = launcherEl.getBoundingClientRect(); var hit = false;
+    try {
+      document.querySelectorAll(BUY_SEL).forEach(function (n) {
+        if (hit || (host && host.contains(n))) return;
+        var r = n.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight) return;
+        if (r.left < lr.right + 6 && r.right > lr.left - 6 && r.top < lr.bottom + 6 && r.bottom > lr.top - 6) hit = true;
+      });
+    } catch (e) {}
+    launcherEl.classList.toggle("away", hit);
+  }
+  var launcherEl = null;
   function setupMobile() {
     var t = null; var later = function () { if (t) return; t = setTimeout(function () { t = null; liftAboveStoreBars(); }, 200); };
     window.addEventListener("scroll", later, { passive: true }); window.addEventListener("resize", function () { later(); layoutPanel(); });
