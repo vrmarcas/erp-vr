@@ -92,6 +92,8 @@ export interface CoreLlmCallTrace {
   errorCode: string | null;
   errorMessage: string | null;
   guardBlockedReason: string | null;
+  /** Latência desta chamada ao provedor (ms). */
+  durationMs?: number;
 }
 
 export interface CoreTurnResult {
@@ -104,6 +106,9 @@ export interface CoreTurnResult {
   toolCalls: CoreToolCallTrace[];
   llmCalls: CoreLlmCallTrace[];
   durationMs: number;
+  /** Soma da latência das chamadas ao provedor e da execução de ferramentas (ms), para diagnóstico de gargalo. */
+  llmMs?: number;
+  toolMs?: number;
 }
 
 export interface CoreTurnInput<C> {
@@ -156,14 +161,22 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
   let finalText: string | null = null;
   let stopReason: CoreStopReason = "MAX_ITERATIONS";
   let iterationsUsed = 0;
+  let llmMs = 0;
+  let toolMs = 0;
+  let tokenBudgetFinal = false;
 
   for (let iteration = 0; iteration < limits.maxToolIterations; iteration++) {
     iterationsUsed = iteration + 1;
     if (Date.now() - startedAt > limits.maxWallClockMs) { stopReason = "MAX_WALL_CLOCK"; break; }
-    if (totalTokens > limits.maxTotalTokens) { stopReason = "MAX_TOKENS"; break; }
+    // Teto de tokens do turno estourado DEPOIS de executar ferramentas: não descarta o trabalho feito — faz UMA última chamada sem
+    // ferramentas para redigir a resposta (custo extra limitado). Sem ferramentas executadas, mantém a parada.
+    if (totalTokens > limits.maxTotalTokens) {
+      if (toolCalls.length > 0 && !tokenBudgetFinal) tokenBudgetFinal = true;
+      else { stopReason = "MAX_TOKENS"; break; }
+    }
 
     const lastIteration = input.forceAnswerOnLastIteration === true && iteration === limits.maxToolIterations - 1;
-    const noTools = effectToolFired || lastIteration || input.tools.length === 0;
+    const noTools = effectToolFired || lastIteration || tokenBudgetFinal || input.tools.length === 0;
     const request: LlmChatRequest = {
       model: input.model,
       messages,
@@ -174,7 +187,10 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
       ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
     };
 
+    const callT0 = Date.now();
     const result = await input.client.chat(request);
+    const callMs = Date.now() - callT0;
+    llmMs += callMs;
     const inTok = result.usage.inputTokens ?? 0;
     const outTok = result.usage.outputTokens ?? 0;
     inputTokens += inTok;
@@ -191,6 +207,7 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
       errorCode: result.ok ? null : result.errorCode ?? null,
       errorMessage: result.ok ? null : result.errorMessage ?? null,
       guardBlockedReason: result.guardBlocked?.reason ?? null,
+      durationMs: callMs,
     });
 
     if (!result.ok) {
@@ -216,7 +233,9 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
     messages.push({ role: "assistant", text: result.text, toolCalls: calls });
 
     for (const call of calls) {
+      const toolT0 = Date.now();
       const toolResult = await input.toolExecutor(call.toolName, call.arguments, input.context);
+      toolMs += Date.now() - toolT0;
       // Nunca loga argumentos/dados (podem conter texto do visitante).
       console.log(`${tag} ferramenta ${call.toolName} ok=${toolResult.ok}${toolResult.ok ? "" : ` errorCode=${toolResult.errorCode}`}`);
       messages.push({ role: "tool", text: JSON.stringify(toolResult), toolCallId: call.id });
@@ -242,6 +261,8 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
     toolCalls,
     llmCalls,
     durationMs: Date.now() - startedAt,
+    llmMs,
+    toolMs,
   });
 
   if (stopReason !== "FINAL_TEXT" || !finalText) {

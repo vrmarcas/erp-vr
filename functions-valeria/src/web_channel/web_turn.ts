@@ -15,6 +15,7 @@
  */
 import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
+import { isGreetingOnly, isCustomIntent, isSendIntent } from "./conversation_context";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
@@ -26,7 +27,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, buildWhatsappMessage, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
@@ -49,8 +50,39 @@ export const MSG_AI_OFF =
   "No momento a assistente virtual está pausada. Se quiser, deixe seu contato pelo botão \"Falar com a equipe\" que uma pessoa da Vitre Decor te responde.";
 export const MSG_BUDGET =
   "Agora não consigo continuar a consultoria automática. Para não te deixar sem resposta, toque em \"Falar com a equipe\" e deixe seu contato — uma pessoa da Vitre Decor continua com você.";
-export const MSG_FALLBACK =
-  "Para não te passar uma informação imprecisa, prefiro chamar uma pessoa da equipe. Toque em \"Falar com a equipe\" e deixe seu contato, se quiser.";
+/** Falha pontual de geração SEM cartões: segue vendendo com uma pergunta comercial simples (nunca joga para a equipe). */
+export const MSG_FALLBACK = "Me conta um pouco mais do que você procura — para qual ambiente ou ocasião, e uma faixa de valor, se tiver em mente?";
+export const MSG_FALLBACK_GIFT = "É para alguma ocasião especial? Tem uma faixa de valor em mente?";
+export const MSG_FALLBACK_WITH_CARDS = "Encontrei algumas opções da nossa coleção que podem ser ótimas para o que você procura. Confira as sugestões abaixo!";
+export const MSG_FALLBACK_WITH_CARDS_GIFT = "Encontrei algumas opções da nossa coleção que podem ser ótimas para presentear. Confira as sugestões abaixo!";
+/** Indisponibilidade real do serviço de IA: transparente, com nova tentativa; a equipe continua no menu. */
+export const MSG_UNAVAILABLE = "Estou com uma instabilidade para responder agora. Pode tentar de novo em instantes? Se preferir falar com uma pessoa, use o menu (⋯) → \"Falar com a equipe\".";
+export function commercialFallback(args: { stopReason: string; cards: number; text: string }): string {
+  if (args.stopReason === "PROVIDER_ERROR" || args.stopReason === "COST_GUARD_BLOCKED" || args.stopReason === "MAX_WALL_CLOCK") return args.cards ? (/presente|presentear/i.test(args.text) ? MSG_FALLBACK_WITH_CARDS_GIFT : MSG_FALLBACK_WITH_CARDS) : MSG_UNAVAILABLE;
+  const gift = /presente|presentear/i.test(args.text);
+  if (args.cards) return gift ? MSG_FALLBACK_WITH_CARDS_GIFT : MSG_FALLBACK_WITH_CARDS;
+  return gift ? MSG_FALLBACK_GIFT : MSG_FALLBACK;
+}
+export const MSG_WA_CUSTOM_READY = "Perfeito! Preparei o resumo do seu pedido de personalização — confira, ajuste se quiser e toque no botão para continuar pelo WhatsApp com a equipe da Vitre. Lá você anexa a sua imagem. Seu carrinho continua como está; o valor da personalização será informado pela equipe.";
+
+/**
+ * Garante o botão do WhatsApp pelo BACKEND (ação estruturada), nunca só pela promessa do texto do modelo.
+ * Resumo 100% montado com o que o visitante e o carrinho já informaram (nada inventado); o visitante revisa/edita no formulário.
+ */
+export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: string | null; cartLines: Array<{ title: string; variantTitle: string | null; quantity: number }>; lastProductTitle: string | null; visitorTexts: string[]; sendImage: boolean }): Promise<void> {
+  if (ctx.whatsapp || !ctx.whatsappNumber || !ctx.performWhatsappForward) return;
+  const nomeProd = (l: { title: string; variantTitle: string | null }) => `${l.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "")}${l.variantTitle && l.variantTitle !== "Default Title" ? ` (variante ${l.variantTitle})` : ""}`;
+  const produto = semDadosPessoais((a.cartLines.length ? a.cartLines.map(nomeProd).join("; ") : a.lastProductTitle) ?? null)?.slice(0, 120) ?? null;
+  const quantidade = a.cartLines.length === 1 && a.cartLines[0].quantity > 0 && a.cartLines[0].quantity <= 100000 ? a.cartLines[0].quantity : null;
+  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) || isSendIntent(t)).map((t) => t.trim().replace(/\s+/g, " ")).filter((t) => t.length >= 6))).slice(0, 3).reverse();
+  const personalizacao = semDadosPessoais(falas.length ? "pedido do cliente: " + falas.join(" / ") : null)?.slice(0, 150) ?? null;
+  const base = { motivo: "personalizacao" as const, produto, medidas: null, quantidade, personalizacao, observacao: a.sendImage ? "Cliente quer enviar a própria imagem pelo WhatsApp" : null };
+  const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome }))}`;
+  const w = { ...base, url, label: a.sendImage ? "Enviar minha imagem pelo WhatsApp" : WHATSAPP_BUTTON_LABEL };
+  await ctx.performWhatsappForward(w);
+  ctx.whatsapp = w;
+}
+
 /** Achado da homologação real: resposta cortada no meio da frase. Corta no fim da última frase que cabe. */
 export function trimAtSentence(text: string, max = 900): string {
   if (text.length <= max) return text;
@@ -146,15 +178,28 @@ export async function handleVisitorMessage(params: {
   }
 
   // Nome ("Como posso te chamar?"): resposta só com o nome não gasta IA; frases explícitas ("me chamo X") valem em qualquer momento.
+  const priorHist = await loadHistoryForLlm(session.atendimentoId, 10, rec.messageId);
+  const priorUser = priorHist.filter((m) => m.role === "user").length;
+  const lastAssistant = [...priorHist].reverse().find((m) => m.role === "assistant");
+  const askedName = !!lastAssistant && /como posso te chamar/i.test(lastAssistant.text ?? "");
+  // Cumprimento puro ("Olá", "Bom dia", "Tudo bem?"): resposta determinística (sem IA, ~instantânea) e nova pergunta do nome — uma vez só.
+  if (isGreetingOnly(text)) {
+    const nomeAtual = await getAtendimentoNome(session.atendimentoId);
+    const asks = (await loadHistoryForLlm(session.atendimentoId, 40, rec.messageId)).filter((m) => m.role === "assistant" && /como posso te chamar/i.test(m.text ?? "")).length;
+    const primeiro = nomeAtual ? nomeAtual.split(" ")[0] : null;
+    const reply = primeiro ? `Oi, ${primeiro}! Como posso te ajudar hoje?` : asks >= 1 ? "Oi! Como posso te ajudar hoje?" : "Oi! Que bom ter você por aqui! Como posso te chamar?";
+    await appendMessage(session.atendimentoId, { actorType: "valeria", text: reply, cards: [], actorName: "ValerIA", idempotencyKey: `greet_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "GREETING_DETERMINISTIC", costUsd: 0 }, now: now() });
+    return { kind: "DONE", aiReplied: true, reason: "GREETING_DETERMINISTIC" };
+  }
   const nameCat = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
   const vocab = new Set<string>();
   for (const pr of nameCat.snapshot?.products ?? []) for (const w of normalizeText(`${pr.title} ${pr.category} ${pr.environments.join(" ")}`).split(" ")) if (w.length >= 3) vocab.add(w);
-  const priorUser = (await loadHistoryForLlm(session.atendimentoId, 4, rec.messageId)).filter((m) => m.role === "user").length;
-  const nomeDetectado = extractVisitorName(text, { firstMessage: priorUser === 0, vocab });
+  // Nome: vale na 1ª mensagem OU como resposta direta à pergunta "Como posso te chamar?" (mesmo depois de um "Olá").
+  const nomeDetectado = extractVisitorName(text, { firstMessage: priorUser === 0 || askedName, vocab });
   if (nomeDetectado) {
     await saveVisitorName(session.atendimentoId, nomeDetectado, now());
     if (normalizeText(text) === normalizeText(nomeDetectado)) {
-      await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Prazer, ${nomeDetectado.split(" ")[0]}! O que você está procurando hoje — algo para organizar, decorar ou presentear?`, cards: [], actorName: "ValerIA", idempotencyKey: `reply_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED", costUsd: 0 }, now: now() });
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Prazer, ${nomeDetectado.split(" ")[0]}! Como posso te ajudar hoje?`, cards: [], actorName: "ValerIA", idempotencyKey: `name_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED", costUsd: 0 }, now: now() });
       return { kind: "DONE", aiReplied: true, reason: "NAME_CAPTURED" };
     }
   }
@@ -180,6 +225,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   const { cfg, session, deps } = p;
   const now = deps.now ?? Date.now;
   const startedAt = now();
+  const marks: Record<string, number> = {};
   const inner = deps.makeLlmClient(cfg);
   const catalog = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
   const history = await loadHistoryForLlm(session.atendimentoId, cfg.historyLimit, p.messageId);
@@ -227,6 +273,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     performWhatsappForward: (w) => registerWhatsappForward(session.atendimentoId, w, now()),
   };
 
+  marks.ctxMs = now() - startedAt; // catálogo + histórico + conhecimento + contexto
   let finalText: string | null = null;
   let stopReason = "NO_PROVIDER";
   let costUsd = 0, inputTokens = 0, outputTokens = 0;
@@ -234,7 +281,15 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let toolNames: string[] = [];
   let debug: Record<string, unknown> | null = null;
 
-  if (inner) {
+  // Intenção inequívoca de enviar a própria imagem/arte para personalização: botão do WhatsApp imediato, sem IA (sem espera).
+  const sendNow = !!cfg.whatsappNumber && isSendIntent(p.text) && (!!state.personalizacao || isCustomIntent(p.text));
+  if (sendNow) {
+    await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: true });
+    finalText = MSG_WA_CUSTOM_READY;
+    stopReason = "WHATSAPP_DETERMINISTIC";
+  }
+
+  if (inner && !sendNow) {
     const sessionState = newCostGuardSessionState();
     // O cost guard checa ANTES de cada chamada: o pior caso do turno é o teto +
     // UMA chamada (≤ ~US$ 0,01 com os limites de tokens abaixo). Por isso o teto
@@ -243,7 +298,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const client = new CostGuardedLlmClient(inner, {
       allowedModels: [cfg.model],
       maxCallsPerExecution: WEB_CORE_LIMITS.maxToolIterations,
-      maxTotalTokensPerExecution: WEB_CORE_LIMITS.maxTotalTokens,
+      maxTotalTokensPerExecution: WEB_CORE_LIMITS.maxTotalTokens + 9_000, // + UMA chamada final sem ferramentas quando o teto estoura após as ferramentas
       maxCostUsdPerExecution: execCap,
       maxCostUsdPerSession: execCap,
     }, sessionState);
@@ -269,6 +324,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       startedAt,
       logPrefix: "[web_vitre]",
     });
+    marks.engineMs = result.durationMs; marks.llmMs = result.llmMs ?? 0; marks.toolMs = result.toolMs ?? 0; marks.llmCalls = result.llmCalls.length;
+    marks.firstLlmMs = result.llmCalls[0]?.durationMs ?? 0; marks.iterations = result.iterationsUsed;
     stopReason = result.stopReason;
     finalText = result.finalText;
     inputTokens = result.inputTokens;
@@ -292,8 +349,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
 
-  if (!inner) {
-    // Sem provedor configurado (ex.: secret ausente) — nenhuma chamada feita: devolve a reserva inteira.
+  if (!inner || sendNow) {
+    // Sem provedor configurado (ou resposta determinística) (ex.: secret ausente) — nenhuma chamada feita: devolve a reserva inteira.
     await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 });
   }
 
@@ -354,8 +411,17 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       }
     }
   } else {
-    replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;
+    replyText = ctx.handoff ? msgHandoff(cfg, now()) : commercialFallback({ stopReason, cards: cards.length, text: p.text });
     cards = ctx.handoff ? [] : cards;
+  }
+  // Texto prometeu "o botão abaixo" sem ação estruturada: o backend monta o botão (ou remove a promessa) — nunca botão fantasma.
+  if (!ctx.whatsapp && !ctx.handoff && /toque\s+(no|em)\s+(o\s+)?bot[aã]o|bot[aã]o\s+(abaixo|do whatsapp|solicitar|enviar)/i.test(replyText)) {
+    if (ctx.whatsappNumber) {
+      await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: isSendIntent(p.text) });
+      replyText = (state.personalizacao || isCustomIntent(p.text)) ? MSG_WA_CUSTOM_READY : "Toque no botão abaixo para continuar pelo WhatsApp com a equipe da Vitre — o resumo já vai pronto.";
+    } else {
+      replyText = replyText.replace(/[^.!?]*(toque\s+(no|em)\s+(o\s+)?bot[aã]o|bot[aã]o\s+(abaixo|do whatsapp|solicitar|enviar))[^.!?]*[.!?]?/gi, "").trim() || MSG_FALLBACK;
+    }
   }
   // Botão do WhatsApp: montado pelo backend; o texto sempre explica o botão (sem número nem link no texto).
   if (ctx.whatsapp && !/whats/i.test(replyText)) replyText = (replyText + " " + MSG_WHATSAPP_BUTTON).trim();
@@ -376,6 +442,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   await saveWebContext(session.atendimentoId, newState as unknown as Record<string, unknown>, resumoPatch);
   const offerContact = !!ctx.handoff && !newState.contatoInformado;
 
+  marks.guardsMs = now() - startedAt - (marks.ctxMs ?? 0) - (marks.engineMs ?? 0);
+  const tPersist0 = now();
   await appendMessage(session.atendimentoId, {
     actorType: "valeria",
     text: replyText,
@@ -387,7 +455,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },
     now: now(),
   });
-  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug });
+  marks.persistMs = now() - tPersist0;
+  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug, timings: marks });
   if (feat.metrics) {
     // Eventos comerciais do turno (pseudonimizados; uma vez por mensagem graças ao dedupe).
     const ev = async (type: string, counters: Record<string, number>, data?: Record<string, unknown>) => { try { await recordCommerceEvent(session.atendimentoId, { type, dedupeId: `${p.messageId}_${type}`, counters, data }, now()); } catch { /* métrica nunca derruba o atendimento */ } };
@@ -399,7 +468,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   return { kind: "DONE", aiReplied: true, reason: stopReason, offerContact };
 }
 
-async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null }): Promise<void> {
+async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null; timings?: Record<string, number> | null }): Promise<void> {
   try {
     await admin.firestore().collection(WEB_TURN_TRACES_COL).add({
       channelId: WEB_CHANNEL_ID,
@@ -416,6 +485,7 @@ async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebC
       outputTokens: t.outputTokens,
       durationMs: t.now - t.startedAt,
       createdAt: t.now,
+      ...(t.timings ? { timings: t.timings } : {}),
       ...(t.debug ? { debug: t.debug } : {}),
     });
   } catch (e) {

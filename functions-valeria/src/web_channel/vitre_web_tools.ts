@@ -81,7 +81,7 @@ export const WHATSAPP_BUTTON_LABEL = "Solicitar orçamento pelo WhatsApp";
 export const WHATSAPP_BUTTON_LABEL_CONTATO = "Falar pelo WhatsApp";
 
 /** Remove do texto livre qualquer coisa que pareça contato, link ou identificador (nunca vai na URL). */
-function semDadosPessoais(v: string | null): string | null {
+export function semDadosPessoais(v: string | null): string | null {
   if (!v) return null;
   const t = v.replace(/\S+@\S+/g, "").replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/\+?\d[\d\s().-]{7,}\d/g, "").replace(/\s{2,}/g, " ").trim();
   return t || null;
@@ -454,11 +454,13 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
 
     if (name === "buscar_produtos") {
       const o = obj(rawArgs, ["consulta", "precoMaximoReais", "limite"]);
-      const consulta = str(o.consulta, "consulta", 120);
-      const argMax = typeof o.precoMaximoReais === "number" && o.precoMaximoReais > 0 ? Math.round(o.precoMaximoReais * 100) : null;
+      // Pedido amplo ("Quero dar um presente") às vezes vem com consulta vazia: usa as palavras do próprio visitante, nunca falha.
+      const consulta = (typeof o.consulta === "string" && o.consulta.trim() ? o.consulta.trim() : (ctx.visitorTexts[0] ?? "").trim()).slice(0, 120) || "presente";
+      const argMaxN = typeof o.precoMaximoReais === "string" ? Number(o.precoMaximoReais.replace(",", ".")) : o.precoMaximoReais;
+      const argMax = typeof argMaxN === "number" && Number.isFinite(argMaxN) && argMaxN > 0 ? Math.round(argMaxN * 100) : null;
       // O orçamento do backend prevalece — o modelo nunca consegue ampliar o teto declarado pelo cliente.
       const max = ctx.budgetCents ? Math.min(argMax ?? ctx.budgetCents, ctx.budgetCents) : argMax;
-      const limite = typeof o.limite === "number" ? o.limite : 5;
+      const limite = typeof o.limite === "number" && Number.isFinite(o.limite) ? o.limite : 5;
       const found = searchProducts(products, consulta, { precoMaxCents: max, limite, somenteDisponiveis: true });
       return { ok: true, data: { total: found.length, produtos: found.map((p) => summary(p, ctx)), ...(ctx.budgetCents ? { orcamentoAplicado: formatBrl(ctx.budgetCents) } : {}), ...staleNote }, errorCode: null, errorMessage: null };
     }

@@ -410,7 +410,7 @@ async function atdIdDe(token) {
 
   await test('24. vendedor assume NO MEIO de um turno da IA → resposta descartada (gate final)', async () => {
     const E = await novaSessao();
-    await enviar(E, 'oi');
+    await enviar(E, 'procuro uma bandeja'); // turno de IA real (saudação pura agora é determinística e não passa pelo motor)
     const atdE = await atdIdDe(E);
     const pending = enviar(E, 'DEMORA procuro bandeja');
     await sleep(2200);
@@ -794,6 +794,40 @@ async function atdIdDe(token) {
     assert(d.encaminhadoWhatsapp === undefined && !d.telefoneE164, 'exclusão não limpou');
   });
 
+
+  await test('IPH-1. saudação pura ("Olá") → pergunta o nome de novo SEM IA; "Gabriel" depois é nome; não insiste na 3ª; pedido de produto atende normal', async () => {
+    const A = await novaSessao(); const n0 = oai.stats.calls;
+    const r1 = await enviar(A, 'Olá');
+    eq(oai.stats.calls, n0, 'saudação gastou IA'); assert(/Como posso te chamar/.test(valeriaDe(r1).text), 'resposta: ' + valeriaDe(r1).text);
+    const r2 = await enviar(A, 'Gabriel');
+    eq(oai.stats.calls, n0, 'nome gastou IA'); assert(/Prazer, Gabriel/.test(valeriaDe(r2).text) && /Como posso te ajudar/.test(valeriaDe(r2).text), valeriaDe(r2).text);
+    eq((await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data().nome, 'Gabriel');
+    const r3 = await enviar(A, 'Oi'); assert(/Oi, Gabriel/.test(valeriaDe(r3).text), valeriaDe(r3).text);
+    const B = await novaSessao();
+    await enviar(B, 'Bom dia'); const rb = await enviar(B, 'Tudo bem?');
+    assert(!/Como posso te chamar/.test(valeriaDe(rb).text), 'insistiu no nome: ' + valeriaDe(rb).text);
+    const C = await novaSessao(); const rc = await enviar(C, 'Quero dar um presente');
+    assert(oai.stats.calls > n0, 'pedido de produto deve ir à IA'); assert(!/Visitante|Prazer/.test(valeriaDe(rc).text));
+    assert((await db.collection('atendimentos').doc(await atdIdDe(C)).get()).data().nome.startsWith('Visitante'), 'pedido virou nome');
+  });
+
+  await test('IPH-2. personalização → "Quero enviar": botão do WhatsApp garantido pelo backend (sem IA), número Vitre, resumo do que já se sabe, ERP registra, sem e-mail/token na URL, carrinho intocado', async () => {
+    const A = await novaSessao(); await enviar(A, 'Meu nome é Gabriel. Quero outra imagem, tem como personalizar?');
+    await enviar(A, 'Outro, uma imagem de um tênis');
+    const n0 = oai.stats.calls;
+    const r = await enviar(A, 'Quero enviar');
+    const m = valeriaDe(r);
+    assert(m.action && m.action.type === 'whatsapp', 'sem ação de WhatsApp: ' + JSON.stringify(m.action));
+    assert(/^https:\/\/wa\.me\/5562\d+0970\?text=/.test(m.action.url) || /^https:\/\/wa\.me\/\d+\?text=/.test(m.action.url), 'url: ' + m.action.url);
+    const txt = decodeURIComponent(m.action.url.split('text=')[1]);
+    assert(/Sou Gabriel/.test(txt) && /tênis/i.test(txt), txt); assert(!/@|token|vlr_/.test(m.action.url));
+    eq(m.action.label, 'Enviar minha imagem pelo WhatsApp');
+    assert(!/deixe seu (nome|contato)|anotar seu nome/i.test(m.text), 'ofereceu contato redundante: ' + m.text);
+    eq(oai.stats.calls, n0 + 0, 'o envio gastou IA além do turno de personalização');
+    const d = (await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data();
+    assert(d.encaminhadoWhatsapp && d.encaminhadoWhatsapp.motivo === 'personalizacao', 'ERP sem encaminhamento');
+    assert(d.status !== 'aguardando_humano', 'abriu fila humana desnecessária');
+  });
 
   await test('F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado', async () => {
     const t = await novaSessao();

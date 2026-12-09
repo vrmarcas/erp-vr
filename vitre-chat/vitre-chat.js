@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.3.1-fase2 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.4.0-fase2 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -129,7 +129,7 @@
     ".box .go{background:#1F8F5F;color:#fff}.box .go:disabled{opacity:.6}.box .sec{background:#EEF3F3;color:#134F57}.box .msg{font-size:11.5px}.box .msg.e{color:#9A3B3B}.box .msg.k{color:#1F8F5F;font-weight:700}",
     ".typing{align-self:flex-start;background:#fff;border:1px solid #E1ECED;border-radius:14px;padding:10px 14px;display:none}",
     ".typing.on{display:block}.typing i{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:#1E7A86;opacity:.4;animation:vv-b 1s infinite}",
-    ".typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}",
+    ".typing .tl{margin-left:6px;font-size:12px;color:#41595C;vertical-align:middle}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}",
     "@keyframes vv-b{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}",
     ".bar{display:flex;gap:6px;padding:6px 12px;background:#fff;border-top:1px solid #EEF3F3;flex-wrap:wrap}",
     ".chip{border:1px solid #CFE2E4;background:#fff;color:#134F57;border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer}",
@@ -144,11 +144,22 @@
     ".form{background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;align-self:stretch}",
     ".form input{border:1px solid #CFE2E4;border-radius:8px;padding:8px 10px;font-size:13px;color:#0D3A40}",
     ".form label{font-size:11.5px;color:#41595C;display:flex;gap:6px;align-items:flex-start}",
+    ".form a.ok{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:8px;padding:8px 10px;font-weight:700;font-size:12.5px;background:#1F8F5F;color:#fff;cursor:pointer;flex:1;text-align:center}",
     ".form .row{display:flex;gap:6px}.form button{border:none;border-radius:8px;padding:8px 10px;font-weight:700;cursor:pointer;font-size:12.5px}",
     ".form .ok{background:#134F57;color:#fff;flex:1}.form .cx{background:#EEF3F3;color:#134F57}",
     ".form .err{color:#9A3B3B;font-size:11.5px;min-height:14px}",
     ".menu{position:absolute;top:56px;" + (POSITION === "left" ? "left" : "right") + ":10px;background:#fff;border:1px solid #E1ECED;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);display:none;flex-direction:column;z-index:2}",
     ".menu.on{display:flex}.menu button{background:#fff;border:none;text-align:left;padding:10px 14px;font-size:13px;color:#0D3A40;cursor:pointer}.menu button:hover{background:#F2F8F8}",
+    // ── Safari iOS (achado do teste real, 2026-12-09) ─────────────────────────────────────────────
+    // CAUSA: a regra mobile ".comp textarea{font-size:16px}" vinha ANTES da regra base (14px), mesma especificidade, e perdia.
+    // O Safari aplica zoom automático ao focar campo com fonte < 16px; com o zoom a viewport visual encolhe e o painel/preços/botões
+    // "estouram" a largura. Todo campo editável fica com 16px no celular (sem user-scalable=no: o zoom do usuário é preservado).
+    "@media (max-width:640px){.root textarea,.root input,.root select{font-size:16px !important}.root .card select{padding:8px 6px}.root .form input{padding:10px}}",
+    // Nada pode ultrapassar a largura: filhos flex encolhem (min-width:0), texto longo quebra, preço/subtotal nunca é cortado.
+    ".root,.panel{max-width:100%}.panel{overflow:hidden}.msgs,.msgs>*{min-width:0;max-width:100%}.m,.box,.card,.form,.foot{overflow-wrap:anywhere}",
+    ".box{min-width:0}.box .ln>*{min-width:0}.box .ln .t{flex:1 1 auto}.box .ln>div:last-child{flex:none;white-space:nowrap;font-weight:700}.box .tot span{white-space:nowrap}",
+    ".hdr{min-width:0}.hdr button{flex:none}.comp{min-width:0}.comp textarea{min-width:0;width:100%}.comp button{flex:none}.form input,.form textarea{min-width:0;width:100%}.form .row{flex-wrap:wrap}",
+    ".cards{max-width:100%;overscroll-behavior-x:contain}.card{min-width:0}",
   ].join("\n");
 
   // ── montagem ────────────────────────────────────────────────────────────
@@ -176,7 +187,7 @@
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
     ]);
     msgsEl = el("div", { class: "msgs", role: "log", "aria-live": "polite" });
-    typingEl = el("div", { class: "typing", "aria-label": "ValerIA está digitando" }, [el("i"), el("i"), el("i")]);
+    typingEl = el("div", { class: "typing", role: "status", "aria-live": "polite", "aria-label": "ValerIA está preparando a resposta" }, [el("i"), el("i"), el("i"), el("span", { class: "tl", text: "" })]);
     input = el("textarea", { rows: "1", maxlength: "600", placeholder: "Escreva sua mensagem…", "aria-label": "Mensagem" });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
     sendBtn = el("button", { type: "button", text: "Enviar", onclick: function () { send(); } });
@@ -223,6 +234,8 @@
     if (!isMobile()) { panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
     var vv = window.visualViewport;
     if (!vv) { panel.style.removeProperty("--sheet-h"); return; }
+    // Se o visitante deu zoom manual, as medidas do viewport visual não valem para o layout: volta ao padrão (nunca trava o zoom).
+    if (vv.scale && vv.scale > 1.02) { panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
     var kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     if (kb > 80) { panel.style.bottom = kb + "px"; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? Math.round(vv.height) + "px" : Math.round(vv.height * 0.96) + "px"); setTimeout(scroll, 50); }
     else { panel.style.bottom = ""; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? "100%" : Math.round(vv.height * 0.82) + "px"); }
@@ -531,7 +544,19 @@
     badgeEl.textContent = String(state.unread);
     badgeEl.style.display = state.unread > 0 ? "inline-flex" : "none";
   }
-  function setTyping(on) { typingEl.classList.toggle("on", !!on); if (on) { msgsEl.appendChild(typingEl); scroll(); } }
+  // Indicador honesto enquanto a resposta é preparada (sem prometer etapas que podem não ocorrer).
+  var typingTimers = [];
+  function setTyping(on) {
+    typingTimers.forEach(clearTimeout); typingTimers = [];
+    var tl = typingEl.querySelector(".tl");
+    typingEl.classList.toggle("on", !!on);
+    if (on) {
+      if (tl) tl.textContent = "Preparando sua resposta…";
+      typingTimers.push(setTimeout(function () { if (tl) tl.textContent = "Só mais um instante…"; }, 6000));
+      typingTimers.push(setTimeout(function () { if (tl) tl.textContent = "Ainda preparando — obrigada pela paciência."; }, 14000));
+      msgsEl.appendChild(typingEl); scroll();
+    } else if (tl) tl.textContent = "";
+  }
   function setBusy(b) { state.sending = b; sendBtn.disabled = b; }
   function applyState(st) {
     if (!st) return;
@@ -637,19 +662,26 @@
     var text = ""; try { text = decodeURIComponent(url.slice(q + 6)); } catch (e) { text = ""; }
     var nome = el("input", { type: "text", maxlength: "40", placeholder: "Seu nome", value: action.nome ? String(action.nome) : "", "aria-label": "Seu nome" });
     var resumo = el("textarea", { rows: "6", maxlength: "1200", "aria-label": "Resumo da solicitação (você pode editar)" }); resumo.value = text;
-    resumo.style.cssText = "border:1px solid #CFE2E4;border-radius:8px;padding:8px 10px;font-size:13px;color:#0D3A40;font-family:inherit;resize:vertical";
+    resumo.style.cssText = "border:1px solid #CFE2E4;border-radius:8px;padding:8px 10px;font-size:13px;color:#0D3A40;font-family:inherit;resize:vertical;min-width:0;width:100%;box-sizing:border-box";
     var tel = el("input", { type: "tel", inputmode: "tel", maxlength: "20", placeholder: "Seu WhatsApp (opcional)", "aria-label": "Seu WhatsApp (opcional)" });
     var cons = el("input", { type: "checkbox" });
     var consRow = el("label", { style: "display:none" }, [cons, document.createTextNode("Autorizo a Vitre Decor a me contatar sobre este atendimento (opcional).")]);
     tel.addEventListener("input", function () { consRow.style.display = tel.value.replace(/\D/g, "").length >= 10 ? "flex" : "none"; });
     var form = el("div", { class: "form" });
-    var go = el("button", { class: "ok", type: "button", text: "Continuar pelo WhatsApp" });
-    go.addEventListener("click", function () {
-      var msg = String(resumo.value || "").trim(); var nm = String(nome.value || "").trim();
-      if (!msg) { resumo.focus(); return; }
-      if (nm && msg.toLowerCase().indexOf(nm.toLowerCase()) < 0) msg = "Olá! Sou " + nm + ".\n" + msg.replace(/^Olá!\s*/, "");
-      // abre NA HORA do clique (bloqueadores de pop-up do Safari); nada é enviado automaticamente
-      try { window.open(base + "?text=" + encodeURIComponent(msg.slice(0, 1500)), "_blank", "noopener,noreferrer"); } catch (e) {}
+    // Link nativo (<a target=_blank>) em vez de window.open: nunca é barrado como pop-up no Safari do iPhone e abre o app do WhatsApp.
+    // O href é recalculado a cada digitação e de novo no clique; nada é enviado automaticamente.
+    var go = el("a", { class: "ok", role: "button", href: base, target: "_blank", rel: "noopener noreferrer", text: "Continuar pelo WhatsApp" });
+    var buildMsg = function () {
+      var m = String(resumo.value || "").trim(); var n = String(nome.value || "").trim();
+      if (m && n && m.toLowerCase().indexOf(n.toLowerCase()) < 0) m = "Olá! Sou " + n + ".\n" + m.replace(/^Olá!\s*/, "");
+      return m;
+    };
+    var syncHref = function () { var m = buildMsg(); go.setAttribute("href", base + "?text=" + encodeURIComponent(m.slice(0, 1500))); };
+    resumo.addEventListener("input", syncHref); nome.addEventListener("input", syncHref); syncHref();
+    go.addEventListener("click", function (ev) {
+      var msg = buildMsg(); var nm = String(nome.value || "").trim();
+      if (!msg) { ev.preventDefault(); resumo.focus(); return; }
+      syncHref();
       try { api("/whatsapp-intent", { method: "POST", body: { nome: nm, resumo: msg, whatsapp: tel.value, consent: !!cons.checked }, keepalive: true }); } catch (e) {}
       form.remove(); if (anchorBtn) anchorBtn.removeAttribute("data-open");
       addSystem("Abrimos o WhatsApp com a sua mensagem. Revise e envie por lá. Se preferir, é só continuar por aqui.");

@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T13:48:12.054Z",
-  "passed": 55,
+  "when": "2026-12-09T14:53:04.845Z",
+  "passed": 57,
   "failed": 0,
-  "openaiFakeCalls": 116,
+  "openaiFakeCalls": 117,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -238,6 +238,14 @@
     },
     {
       "desc": "F2-WA. formulário do WhatsApp: resumo EDITADO pelo cliente vai ao ERP; clique ≠ envio; telefone só com autorização; sem e-mail; sem 2ª fila humana",
+      "ok": true
+    },
+    {
+      "desc": "IPH-1. saudação pura (\"Olá\") → pergunta o nome de novo SEM IA; \"Gabriel\" depois é nome; não insiste na 3ª; pedido de produto atende normal",
+      "ok": true
+    },
+    {
+      "desc": "IPH-2. personalização → \"Quero enviar\": botão do WhatsApp garantido pelo backend (sem IA), número Vitre, resumo do que já se sabe, ERP registra, sem e-mail/token na URL, carrinho intocado",
       "ok": true
     },
     {

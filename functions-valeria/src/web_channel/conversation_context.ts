@@ -22,6 +22,8 @@ export interface WebConversationState {
   recusados: string[];
   /** Nome que o visitante informou ("Como posso te chamar?"); null = não informado. */
   nomeCliente: string | null;
+  /** O visitante já falou em personalizar (imagem, nome/logo, sob medida): habilita o encaminhamento ao WhatsApp assim que ele decidir enviar. */
+  personalizacao?: boolean;
 }
 
 export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [], nomeCliente: null };
@@ -67,11 +69,32 @@ export function parseQuantity(text: string): number | null {
 }
 
 /** Novo estado a partir do anterior + mensagem atual do visitante. */
+
+// ── Saudação e intenções determinísticas (sem IA) ────────────────────────────────────────────
+const GREET_WORDS = new Set(["oi", "oii", "oiii", "ola", "olaa", "opa", "hey", "hello", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem", "certo", "como", "vai", "e", "ai", "td", "tdb", "voce", "voces", "salve", "eai", "hi"]);
+const GREET_HEAD = new Set(["oi", "oii", "oiii", "ola", "olaa", "opa", "hey", "hello", "bom", "boa", "tudo", "td", "tdb", "salve", "eai", "hi", "e", "como"]);
+/** Só cumprimento ("Olá", "Oi, bom dia!", "Tudo bem?"): nunca é nome nem pedido de produto. */
+export function isGreetingOnly(text: string): boolean {
+  const toks = normalizeText(text).split(" ").filter(Boolean);
+  if (!toks.length || toks.length > 6) return false;
+  if (!toks.every((t) => GREET_WORDS.has(t))) return false;
+  return GREET_HEAD.has(toks[0]);
+}
+/** Menção a personalização / imagem própria / sob medida. */
+export function isCustomIntent(text: string): boolean {
+  return /personaliz|outra imagem|minha (imagem|arte|foto|logo)|uma imagem (de|do|da)|imagem (de|do|da) [a-z]|gravar|gravacao|nome da (minha )?empresa|sob medida|logomarca|estampa|arte propria|colocar (uma )?(foto|imagem)/.test(normalizeText(text));
+}
+/** Decisão de enviar/continuar a personalização ("quero enviar", "vou mandar a imagem", "pode ser pelo whatsapp"). */
+export function isSendIntent(text: string): boolean {
+  return /\b(quero|vou|posso|prefiro|gostaria de|pode ser|bora)\b.{0,25}\b(enviar|mandar|anexar|passar)\b|\b(enviar|mandar) (a |minha |uma |essa |a minha )?(imagem|arte|foto|logo)|tenho (a |uma )?(imagem|arte|foto)|\bquero enviar\b|\bpelo whats/.test(normalizeText(text));
+}
+
 export function nextState(prev: WebConversationState, currentText: string): WebConversationState {
   const s: WebConversationState = { ...EMPTY_STATE, ...prev, ultimosProdutosIds: [...(prev.ultimosProdutosIds || [])], recusados: [...(prev.recusados || [])] };
   const budget = parseBudgetCents(currentText);
   if (budget) { s.orcamentoMaxCents = budget; s.orcamentoTexto = currentText.slice(0, 120); }
   else if (clearsBudget(currentText) || isNewNeed(currentText)) { s.orcamentoMaxCents = null; s.orcamentoTexto = null; }
+  if (isCustomIntent(currentText)) s.personalizacao = true;
   const q = parseQuantity(currentText);
   if (q) s.quantidade = q;
   else if (isNewNeed(currentText)) s.quantidade = null;
