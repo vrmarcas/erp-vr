@@ -339,6 +339,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       },
       // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
       reasoningEffort: "low",
+      reasoningEffortAfterTools: "minimal", // a redação final usa só os dados verificados das ferramentas: raciocínio mínimo (gargalo medido: 95% do turno é LLM)
       forceAnswerOnLastIteration: true,
       startedAt,
       logPrefix: "[web_vitre]",

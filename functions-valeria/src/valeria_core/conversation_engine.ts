@@ -133,6 +133,8 @@ export interface CoreTurnInput<C> {
   forceAnswerOnLastIteration?: boolean;
   /** Opcional — repassado ao provedor (modelos de raciocínio). */
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  /** Esforço de raciocínio nas chamadas que redigem a resposta DEPOIS de executar ferramentas (os dados já estão nos resultados): mais rápido. */
+  reasoningEffortAfterTools?: "minimal" | "low" | "medium" | "high";
   startedAt?: number;
   logPrefix?: string;
 }
@@ -184,7 +186,7 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
       toolChoice: noTools ? "none" : "auto",
       maxOutputTokens: Math.max(256, limits.maxOutputTokens),
       timeoutMs: computeCallTimeoutMs(startedAt, limits.maxWallClockMs),
-      ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+      ...((toolCalls.length > 0 ? input.reasoningEffortAfterTools ?? input.reasoningEffort : input.reasoningEffort) ? { reasoningEffort: (toolCalls.length > 0 ? input.reasoningEffortAfterTools ?? input.reasoningEffort : input.reasoningEffort)! } : {}),
     };
 
     const callT0 = Date.now();
