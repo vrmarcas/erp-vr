@@ -1,6 +1,6 @@
 # ValerIA Vitre: pacote de produção (2026-12-08)
 
-Branch `release/valeria-web-vitre-prod` @ `186cc74`. Nada foi publicado, enviado ao GitHub (push) ou integrado ao master.
+Branch `release/valeria-web-vitre-prod` (topo da branch). Nada foi publicado, enviado ao GitHub (push) ou integrado ao master.
 
 ## A. O pacote está pronto
 
@@ -20,7 +20,7 @@ O master local tem 5 commits ainda não publicados, de outra frente: `2a2c489`, 
 - **No Hosting**, só atuam em conversas `whatsapp_meta`. Produção tem 0 dessas (são 3 `whatsapp` e 23 `erp_web`).
 - **As Functions** deles (`vendedor*`, pré-orçamento) **não** estão no deploy seletivo.
 
-Os outros 38 commits são da ValerIA Web, do P0 Shopify e do App Review. A lista completa sai com `git log --no-merges 68f68b8..186cc74`.
+Os outros 38 commits são da ValerIA Web, do P0 Shopify e do App Review. A lista completa sai com `git log --no-merges 68f68b8..release/valeria-web-vitre-prod`.
 
 | Componente | O que publica |
 |---|---|
@@ -123,7 +123,7 @@ O texto está em [`scripts/vitre_web_chat/POLITICA_PRIVACIDADE_VALERIA_FINAL_PAR
 |---|---|---|---|
 | 1 | Estado de produção | Hosting `ef32d76618cd1902`; Rules `d892dbc6…` igual ao snapshot; `valeriaWebhookChatvolt` com a data de atualização anotada | Nada mudou desde 08/12 |
 | 2 | Backup | Anotar as duas versões acima e `git tag prod-antes-valeria-web 68f68b8` | Tag criada |
-| 3 | Revisão e integração | Na cópia go-live: conferir que os 3 arquivos modificados e as 3 páginas legais são idênticos aos do commit `b1f4375`/`619cb55`; descartá-los (já estão versionados); `git merge --ff-only release/valeria-web-vitre-prod`; `git push origin master` | master = `186cc74` = origin/master |
+| 3 | Revisão e integração | Na cópia go-live: conferir que os 3 arquivos modificados e as 3 páginas legais são idênticos aos do commit `b1f4375`/`619cb55`; descartá-los (já estão versionados); `git merge --ff-only release/valeria-web-vitre-prod`; `git push origin master` | master = topo do release = origin/master |
 | 4 | Cópia limpa | `git clone --branch master https://github.com/vrmarcas/erp-vr.git ~/deploy-erp-vr` + `npm ci` em `functions` e em `functions-valeria` | `git status` vazio |
 | 5 | Secret e config | Item D; depois `prod_web_config.js --project erp-vrmarcas init --apply` | Secret existe; config com `enabled:false` |
 | 6 | Rules | `firebase deploy --only firestore:rules --project erp-vrmarcas` | ERP abre e as abas carregam |
