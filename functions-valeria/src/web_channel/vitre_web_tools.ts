@@ -637,12 +637,44 @@ export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct
 
 const CART_TOOLS = ["propor_carrinho"];
 /** Ferramentas oferecidas ao modelo neste turno, de acordo com os recursos ligados (Fase 2). */
-export function schemasForFeatures(f: WebFeatures): LlmToolSchema[] {
+export interface IntentFlags { humano: boolean; whatsapp: boolean; contato: boolean; comparar: boolean; loja: boolean }
+/**
+ * Quais ferramentas "especiais" a mensagem pode exigir. CONSERVADOR: lista ampla de palavras; na dúvida a ferramenta fica disponível.
+ * Busca, detalhe, carrinho, complemento, upgrade e combinação ficam SEMPRE (são o núcleo da venda).
+ */
+export function intentToolFlags(text: string, opts: { personalizacao?: boolean } = {}): IntentFlags {
+  const t = normalizeText(text);
+  return {
+    humano: /pessoa|humano|atendente|vendedor|alguem|equipe|reclam|problema|defeit|quebr|danific|avaria|chegou|atras|devol|troca|reembols|cancel|insatisf|absurdo|pessim|raiva|ligar|telefone|falar com|conversar com|contato|erro|errad|cobrad|cobranca|golpe|pedido/.test(t),
+    whatsapp: !!opts.personalizacao || /whats|zap|personaliz|sob medida|logo|grav|imagem|foto|arte|estampa|projeto|medida diferente|tamanho diferente|orcamento|empresa|atacado|brinde|quantidade|enviar|mandar|anexar|nome d/.test(t),
+    contato: /@/.test(text) || /\d{4}[\s-]?\d{4}|contato|telefone|e ?mail|whats|zap|me ligar|me chamar/.test(t),
+    comparar: /compar|diferenc|melhor|qual (e|eh|dos|das|o|a)|entre (o|a|os|as)|versus|\bvs\b|\bou\b/.test(t),
+    loja: /troca|devol|garantia|pagamento|pagar|pix|parcel|cartao|boleto|cuidado|limp|risca|amarel|marca|colecao|material|acrilico|como funciona|embalagem|politica|desconto|promo|cupom|arrepend/.test(t),
+  };
+}
+const LEAN_GATED: Record<string, keyof IntentFlags> = { solicitar_atendimento_humano: "humano", encaminhar_whatsapp: "whatsapp", registrar_contato: "contato", comparar_produtos: "comparar", consultar_loja: "loja" };
+
+export function schemasForFeatures(f: WebFeatures, lean?: IntentFlags | null): LlmToolSchema[] {
   return VITRE_TOOL_SCHEMAS.filter((t) => {
+    if (lean) {
+      if (t.name === "mostrar_produtos") return false; // cartões saem pela citação do nome no texto
+      const g = LEAN_GATED[t.name]; if (g && !lean[g]) return false;
+    }
     if (CART_TOOLS.includes(t.name)) return f.cartAdd;
     if (t.name === "montar_combinacao") return f.combos;
     if (t.name === "sugerir_upgrade") return f.upsell;
     if (t.name === "consultar_loja") return f.knowledge;
     return true;
   });
+}
+
+/**
+ * Busca antecipada (backend): para pedido de compra claro roda a MESMA busca verificada que o modelo faria e entrega o resultado no
+ * contexto — a resposta sai numa chamada só. Só lista produtos reais disponíveis e dentro do orçamento; registra-os para os cartões.
+ */
+export function preSearchBlock(products: CatalogProduct[], query: string, ctx: VitreToolContext, limite = 4): { block: string; n: number } {
+  const found = searchProducts(products, query, { precoMaxCents: ctx.budgetCents ?? null, limite, somenteDisponiveis: true });
+  if (!found.length) return { block: "", n: 0 };
+  const lines = found.map((p) => { const x = summary(p, ctx); return `- ${x.nome} | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}`; });
+  return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento — use estes produtos; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
 }

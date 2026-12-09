@@ -9,6 +9,7 @@
  *    navegador do visitante (Ajax Cart API oficial, mesma origem), por clique dele.
  *  - Nada aqui toca credencial administrativa, token de carrinho ou dado pessoal.
  */
+import { normalizeText } from "./shopify_catalog";
 import * as crypto from "crypto";
 import type { CatalogProduct, CatalogVariant } from "./shopify_catalog";
 import { findProduct } from "./shopify_catalog";
@@ -162,23 +163,54 @@ export function safeProposal(raw: unknown): CartProposal | null {
 }
 
 // ── cross-sell e upsell com dados reais ────────────────────────────────────────────────────────
+// ── matriz de afinidade comercial (determinística, só título/ficha) ───────────────────────────────
+const TYPE_STOP = new Set(["de", "do", "da", "dos", "das", "em", "para", "com", "e", "acrilico", "vitre", "decor", "o", "a"]);
+/** Tipo de produto = palavra de categoria + o substantivo seguinte ("porta vinho", "porta toalha", "organizador maquiagem"). */
+export function typeKey(p: CatalogProduct): string {
+  const w = normalizeText(p.title).split(" ").filter((x) => x && !TYPE_STOP.has(x));
+  return w.slice(0, 2).join(" ");
+}
+const USAGE_GROUPS: Record<string, RegExp> = {
+  maquiagem: /maquiagem|make|pincel|batom|perfume|beleza|potes/,
+  vinho_bar: /vinho|\bgin\b|taca|drink|\bbar\b/,
+  cafe: /cafe|capsula|\bcha\b|acucar/,
+  mesa_posta: /talher|guardanapo|galheteiro|louca|servir|americano|mesa posta/,
+  banheiro: /toalha|papel higienico|lavabo|banheiro|sabonete|escova/,
+  decoracao: /quadro|oratorio|cachepot|vaso|decorat/,
+};
+export function usageGroups(p: CatalogProduct): Set<string> {
+  const t = normalizeText(p.title);
+  return new Set(Object.entries(USAGE_GROUPS).filter(([, re]) => re.test(t)).map(([g]) => g));
+}
+/** Complemento REAL: outro TIPO de produto, do mesmo universo de uso do que a pessoa escolheu (nunca um substituto), disponível e no orçamento. */
 export function crossSellCandidates(products: CatalogProduct[], base: CatalogProduct[], exclude: Set<string>, budgetCents: number | null, limit = 3): CatalogProduct[] {
   const baseIds = new Set(base.map((b) => b.productId));
-  const envs = new Set(base.flatMap((b) => b.environments));
-  const cats = new Set(base.map((b) => b.category));
+  const baseTypes = new Set(base.map(typeKey));
+  const baseGroups = new Set(base.flatMap((b) => [...usageGroups(b)]));
+  const basePrice = Math.max(0, ...base.map((b) => b.priceMinCents));
   return products
-    .filter((p) => p.available && !baseIds.has(p.productId) && !exclude.has(p.productId) && (!budgetCents || p.priceMinCents <= budgetCents))
-    .map((p) => ({ p, score: p.environments.filter((e) => envs.has(e)).length * 2 + (cats.has(p.category) ? 0 : 1) }))
-    .filter((x) => x.score >= 2)
+    .filter((p) => p.available && !baseIds.has(p.productId) && !exclude.has(p.productId) && !baseTypes.has(typeKey(p)) && p.priceMinCents <= Math.max(basePrice * 3, 30_000) && (!budgetCents || p.priceMinCents <= budgetCents))
+    .map((p) => {
+      const shared = [...usageGroups(p)].filter((g) => baseGroups.has(g)).length;
+      return { p, score: shared * 3 + (basePrice && p.priceMinCents <= basePrice ? 1 : 0) };
+    })
+    .filter((x) => x.score >= 3) // exige afinidade de uso; sem afinidade comprovada, nenhuma sugestão
     .sort((a, b) => b.score - a.score || a.p.priceMinCents - b.p.priceMinCents)
     .slice(0, Math.min(Math.max(limit, 1), 4))
     .map((x) => x.p);
 }
 
-/** Opções superiores da MESMA categoria (mais caras, disponíveis, dentro do teto do cliente). Nunca "só o mais caro". */
+/** Volume (cm³) da primeira medida da ficha ("30 x 10 x 17 cm"); null se não houver 3 números. */
+export function volumeCm3(p: CatalogProduct): number | null {
+  const n = (p.dimensions[0] ?? "").match(/\d+(?:[.,]\d+)?/g)?.map((x) => Number(x.replace(",", "."))) ?? [];
+  return n.length >= 3 && n.slice(0, 3).every((x) => x > 0) ? n[0] * n[1] * n[2] : null;
+}
+/** Opção realmente SUPERIOR: mesmo TIPO de produto, mais cara, disponível, dentro do teto e com ganho MEDIDO na ficha (≥ 15% de volume). Nunca "só o mais caro". */
 export function upgradeCandidates(products: CatalogProduct[], base: CatalogProduct, budgetCents: number | null, exclude: Set<string>, limit = 2): CatalogProduct[] {
+  const bv = volumeCm3(base);
   return products
-    .filter((p) => p.available && p.productId !== base.productId && !exclude.has(p.productId) && p.category === base.category && p.priceMinCents > base.priceMinCents && (!budgetCents || p.priceMinCents <= budgetCents))
+    .filter((p) => p.available && p.productId !== base.productId && !exclude.has(p.productId) && typeKey(p) === typeKey(base) && p.priceMinCents > base.priceMinCents && (!budgetCents || p.priceMinCents <= budgetCents))
+    .filter((p) => { const v = volumeCm3(p); return bv !== null && v !== null && v >= bv * 1.15; })
     .sort((a, b) => a.priceMinCents - b.priceMinCents)
     .slice(0, limit);
 }

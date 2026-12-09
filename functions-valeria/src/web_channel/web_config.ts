@@ -20,6 +20,22 @@ export const WEB_CONFIG_DOC = { col: "erp_vr", id: "valeria_web_config" } as con
 
 import { NO_FEATURES, parseFeatures, type WebFeatures } from "./commerce";
 
+export type Effort = "minimal" | "low" | "medium" | "high";
+export interface PerfConfig {
+  /** Só as ferramentas que a intenção da mensagem pode exigir (menos tokens por rodada). */
+  leanTools: boolean;
+  /** Busca de produtos feita pelo backend ANTES do modelo quando o pedido é de compra (resultado verificado entra no contexto). */
+  preSearch: boolean;
+  effortFirst: Effort;
+  effortAfterTools: Effort;
+}
+export const DEFAULT_PERF: PerfConfig = { leanTools: false, preSearch: false, effortFirst: "low", effortAfterTools: "minimal" };
+function parsePerf(raw: unknown): PerfConfig {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const eff = (v: unknown, d: Effort): Effort => (v === "minimal" || v === "low" || v === "medium" || v === "high" ? v : d);
+  return { leanTools: r.leanTools === true, preSearch: r.preSearch === true, effortFirst: eff(r.effortFirst, DEFAULT_PERF.effortFirst), effortAfterTools: eff(r.effortAfterTools, DEFAULT_PERF.effortAfterTools) };
+}
+
 export interface WebChannelConfig {
   enabled: boolean;
   aiEnabled: boolean;
@@ -54,6 +70,8 @@ export interface WebChannelConfig {
   whatsappNumber: string | null;
   /** Fase 2: cada recurso liga/desliga sozinho (padrão: tudo desligado). */
   features: WebFeatures;
+  /** Otimização de velocidade (padrão: desligada = comportamento anterior). Cada item liga sozinho. */
+  perf: PerfConfig;
   sessionTtlHours: number;
   /** Período fixo do teto de IA (ex.: rodada de homologação). null = teto diário. */
   budgetPeriodKey: string | null;
@@ -104,6 +122,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   testKeyHash: null,
   whatsappNumber: null,
   features: NO_FEATURES,
+  perf: DEFAULT_PERF,
   sessionTtlHours: 72,
   budgetPeriodKey: null,
   debugTraces: false,
@@ -142,6 +161,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     historyLimit: clamp(r.historyLimit, 2, 30, d.historyLimit),
     whatsappNumber: typeof r.whatsappNumber === "string" && /^55\d{10,11}$/.test(r.whatsappNumber) ? r.whatsappNumber : null,
     features: parseFeatures(r.features),
+    perf: parsePerf(r.perf),
     testKeyHash: typeof r.testKeyHash === "string" && /^[a-f0-9]{64}$/.test(r.testKeyHash) ? r.testKeyHash : null,
     sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
     budgetPeriodKey: typeof r.budgetPeriodKey === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.budgetPeriodKey) ? r.budgetPeriodKey : null,

@@ -129,7 +129,7 @@ async function decide(body) {
   if (/COMBO/.test(u) && hasTool(body, 'montar_combinacao')) { const ps = fxp().filter((p) => p.variants.length === 1 && p.variants[0].available).slice(0, 2); return toolCall('montar_combinacao', { titulo: 'Combinação de teste', itens: ps.map((p) => ({ produtoId: String(p.id), varianteId: null, quantidade: 1 })) }); }
   if (/UPGRADE \d+/.test(u) && hasTool(body, 'sugerir_upgrade')) return toolCall('sugerir_upgrade', { produtoId: u.match(/UPGRADE (\d+)/)[1] });
   if (/LOJA /.test(u) && hasTool(body, 'consultar_loja')) return toolCall('consultar_loja', { tema: u.replace(/.*LOJA /, '').slice(0, 80) });
-  if (/COMPLEMENTO/.test(u)) return toolCall('sugerir_complementares', { produtoId: String(SINGLE().id) });
+  if (/COMPLEMENTO/.test(u)) return toolCall('sugerir_complementares', { produtoId: String((fxp().find((p) => /Porta Vinho em Acr[ií]lico Cosenza/i.test(p.title)) || SINGLE()).id) });
   if (/PERSONALIZADO_WA/.test(u)) return toolCall('encaminhar_whatsapp', { motivo: 'personalizacao', produto: 'organizador de maquiagem', medidas: '60 x 30 cm', quantidade: 2, personalizacao: 'nome gravado', observacao: 'contato joao@exemplo.com 62 99999-0000, prazo 45 dias' });
   if (/pessoa|atendente|humano/i.test(u)) return toolCall('solicitar_atendimento_humano', { motivo: 'pedido_do_cliente', resumo: 'Visitante pediu para falar com uma pessoa.', nome: null, email: null, whatsapp: null });
   if (/^\s*(oi|ol[aá])\b/i.test(u) && u.length < 12) return text('Olá! O que você está procurando para sua casa?');

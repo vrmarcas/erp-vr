@@ -4,6 +4,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import { typeKey, usageGroups, volumeCm3 } from "../web_channel/commerce";
 import { normalizeShopifyProduct, type CatalogProduct } from "../web_channel/shopify_catalog";
 import { executeVitreTool, schemasForFeatures, VITRE_TOOL_SCHEMAS, toCard, type VitreToolContext } from "../web_channel/vitre_web_tools";
 import { checkProposalItem, crossSellCandidates, NO_FEATURES, parseFeatures, resolveCart, safeProposal, sanitizeCartIn, sessionTag, upgradeCandidates, productFromPagePath, buildProposal, eventDedupeId, type WebFeatures } from "../web_channel/commerce";
@@ -134,7 +135,7 @@ describe("carrinho e contexto (D, P)", () => {
 
 describe("cross-sell e upsell (E, F, G, H)", () => {
   test("E: complementos nunca repetem item do carrinho nem produto dispensado, e respeitam o orçamento", () => {
-    const base = products.find((p) => p.environments.length > 0 && p.available)!;
+    const base = products.find((p) => p.available && crossSellCandidates(products, [p], new Set(), null).length > 1)!;
     const sem = crossSellCandidates(products, [base], new Set(), null);
     expect(sem.length).toBeGreaterThan(0);
     const dispensado = sem[0].productId;
@@ -145,28 +146,34 @@ describe("cross-sell e upsell (E, F, G, H)", () => {
     crossSellCandidates(products, [base], new Set(), teto).forEach((p) => expect(p.priceMinCents).toBeLessThanOrEqual(teto));
   });
   test("F: recusa (dispensar) tira o produto das sugestões via ferramenta", async () => {
-    const base = products.find((p) => p.environments.length > 0 && p.available)!;
+    const base = products.find((p) => p.available && crossSellCandidates(products, [p], new Set(), null).length > 1)!;
     const c1 = ctx(); const r1 = await executeVitreTool("sugerir_complementares", { produtoId: base.productId }, c1);
     const ids = ((r1.data as { complementares: Array<{ produtoId: string }> }).complementares).map((x) => x.produtoId);
     expect(ids.length).toBeGreaterThan(0);
     const c2 = ctx({ recusados: [ids[0]] }); const r2 = await executeVitreTool("sugerir_complementares", { produtoId: base.productId }, c2);
     expect(((r2.data as { complementares: Array<{ produtoId: string }> }).complementares).map((x) => x.produtoId)).not.toContain(ids[0]);
   });
-  test("H: upgrade = mesma categoria, mais caro, disponível e dentro do teto; nunca acima do teto", () => {
-    const base = [...products].filter((p) => p.available).sort((a, b) => a.priceMinCents - b.priceMinCents).find((p) => products.some((q) => q.category === p.category && q.priceMinCents > p.priceMinCents && q.available))!;
+  test("H: upgrade = mesmo TIPO, mais caro, disponível, dentro do teto e com ganho MEDIDO de volume; nunca acima do teto", () => {
+    const base = [...products].filter((p) => p.available).sort((a, b) => a.priceMinCents - b.priceMinCents).find((p) => upgradeCandidates(products, p, null, new Set()).length > 0)!;
+    expect(base).toBeTruthy();
     const ups = upgradeCandidates(products, base, null, new Set());
-    expect(ups.length).toBeGreaterThan(0);
-    ups.forEach((u) => { expect(u.category).toBe(base.category); expect(u.priceMinCents).toBeGreaterThan(base.priceMinCents); });
+    ups.forEach((u) => { expect(typeKey(u)).toBe(typeKey(base)); expect(u.priceMinCents).toBeGreaterThan(base.priceMinCents); expect(volumeCm3(u)!).toBeGreaterThanOrEqual(volumeCm3(base)! * 1.15); });
     expect(upgradeCandidates(products, base, base.priceMinCents, new Set())).toEqual([]);
   });
+  test("matriz de afinidade: complemento é OUTRO tipo de produto, do mesmo universo de uso; nunca substituto; sem afinidade = sem sugestão", () => {
+    const base = products.find((p) => p.available && crossSellCandidates(products, [p], new Set(), null).length > 0)!;
+    const cs = crossSellCandidates(products, [base], new Set(), null);
+    cs.forEach((c) => { expect(typeKey(c)).not.toBe(typeKey(base)); expect([...usageGroups(c)].some((g) => usageGroups(base).has(g))).toBe(true); });
+    const solo = products.find((p) => p.available && usageGroups(p).size === 0)!;
+    if (solo) expect(crossSellCandidates(products, [solo], new Set(), null)).toEqual([]);
+  });
   test("sugerir_upgrade só devolve diferenças reais da ficha e marca o papel do cartão", async () => {
-    const base = [...products].filter((p) => p.available).sort((a, b) => a.priceMinCents - b.priceMinCents).find((p) => products.some((q) => q.category === p.category && q.priceMinCents > p.priceMinCents && q.available))!;
-    const c = ctx();
+    const base = [...products].filter((p) => p.available).sort((a, b) => a.priceMinCents - b.priceMinCents).find((p) => upgradeCandidates(products, p, null, new Set()).length > 0)!;
+    const c = ctx({ features: ALL });
     const r = await executeVitreTool("sugerir_upgrade", { produtoId: base.productId }, c);
     expect(r.ok).toBe(true); expect(c.upsellShown).toBe(true);
     const ops = (r.data as { opcoesSuperiores: Array<{ produtoId: string; diferencas: { diferencaPrecoCents: number } }> }).opcoesSuperiores;
     ops.forEach((o) => expect(o.diferencas.diferencaPrecoCents).toBeGreaterThan(0));
-    await executeVitreTool("mostrar_produtos", { produtoIds: [ops[0].produtoId] }, c);
     expect(c.cards[0].role).toBe("upsell");
   });
   test("cartões de produto com várias variantes oferecem a lista (o visitante escolhe)", () => {

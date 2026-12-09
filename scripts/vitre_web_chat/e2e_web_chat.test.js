@@ -634,9 +634,7 @@ async function atdIdDe(token) {
   });
 
   await test('F2-H. opção superior: mesma categoria, mais cara, dentro do teto; cartão marcado como "upsell"', async () => {
-    const { deriveCategory } = require('../../functions-valeria/lib/web_channel/shopify_catalog');
-    const av = shop.products.filter((p) => p.variants[0].available).sort((a, b) => Number(a.variants[0].price) - Number(b.variants[0].price));
-    const base = av.find((p) => av.some((q) => deriveCategory(q.title) === deriveCategory(p.title) && Number(q.variants[0].price) > Number(p.variants[0].price)));
+    const base = shop.products.find((p) => /Porta Vinho em Acr[ií]lico Cosenza/i.test(p.title)); // mesmo tipo + ganho MEDIDO de volume (Lyon 33×30×17 vs 9×30×17)
     assert(base, 'fixture sem par de upgrade');
     const t = await novaSessao();
     const r = await enviar(t, 'UPGRADE ' + base.id);
@@ -827,6 +825,41 @@ async function atdIdDe(token) {
     const d = (await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data();
     assert(d.encaminhadoWhatsapp && d.encaminhadoWhatsapp.motivo === 'personalizacao', 'ERP sem encaminhamento');
     assert(d.status !== 'aguardando_humano', 'abriu fila humana desnecessária');
+  });
+
+  await test('IPH-3. caminho rápido (sem IA): ver carrinho/subtotal, finalizar, remover e alterar (como PROPOSTA), apagar conversa; compra normal continua indo à IA', async () => {
+    const t = await novaSessao(); const line = { variantId: String(SINGLE.variants[0].id), quantity: 2 };
+    const n0 = oai.stats.calls;
+    const r1 = await enviar(t, 'O que tem no meu carrinho?', { cart: [line] });
+    assert(/No seu carrinho/.test(valeriaDe(r1).text) && /Subtotal: R\$/.test(valeriaDe(r1).text) && !(valeriaDe(r1).cards || []).length, 'cart_view: ' + valeriaDe(r1).text);
+    const r2 = await enviar(t, 'Quero finalizar a compra', { cart: [line] });
+    assert(/Finalizar minha compra/.test(valeriaDe(r2).text), valeriaDe(r2).text);
+    const palavra = SINGLE.title.split(' ').find((w) => w.length >= 5 && !/acr[ií]lico/i.test(w));
+    const r3 = await enviar(t, 'Tira o ' + palavra, { cart: [line] });
+    const p3 = valeriaDe(r3).cartProposal; assert(p3 && p3.kind === 'remove' && p3.items[0].quantity === 2, 'remove: ' + JSON.stringify(p3));
+    const r4 = await enviar(t, 'Mude para 3 unidades', { cart: [line] });
+    const p4 = valeriaDe(r4).cartProposal; assert(p4 && p4.kind === 'change' && p4.items[0].quantity === 3, 'change: ' + JSON.stringify(p4));
+    const r5 = await enviar(t, 'Quero apagar minha conversa');
+    assert(/Apagar esta conversa/.test(valeriaDe(r5).text), valeriaDe(r5).text);
+    eq(oai.stats.calls, n0, 'o caminho rápido gastou IA');
+    const d = (await db.collection('atendimentos').doc(await atdIdDe(t)).get()).data(); assert(d.status !== 'aguardando_humano', 'abriu fila humana');
+    const r6 = await enviar(t, 'Quero um porta vinho', { cart: [line] }); assert(oai.stats.calls > n0, 'pedido de compra deve ir à IA');
+    // ambíguo → fluxo inteligente (2 itens, "tira isso")
+    const n1 = oai.stats.calls; await enviar(t, 'Tira isso', { cart: [line, { variantId: String(MULTI.variants[0].id), quantity: 1 }] }); assert(oai.stats.calls > n1, 'ambíguo deve ir à IA');
+  });
+
+  await test('IPH-4. reservas interrompidas: antigas são reconciliadas (real quando há rastro, estimado sem prova); recente/em execução nunca é liberada', async () => {
+    const col = db.collection('valeria_channel_budget_reservations'); const old = Date.now() - 10 * 60_000;
+    await col.doc('web_vitre__ATDX__mstale').set({ channelId: 'web_vitre', dayKey: 'k', status: 'reserved', reservedUsd: 0.02, reservationKey: 'ATDX__mstale', createdAt: old });
+    await col.doc('web_vitre__ATDX__mtraced').set({ channelId: 'web_vitre', dayKey: 'k', status: 'reserved', reservedUsd: 0.02, reservationKey: 'ATDX__mtraced', createdAt: old });
+    await col.doc('web_vitre__ATDX__mfresh').set({ channelId: 'web_vitre', dayKey: 'k', status: 'reserved', reservedUsd: 0.02, reservationKey: 'ATDX__mfresh', createdAt: Date.now() });
+    await db.collection('valeria_web_turn_traces').add({ messageId: 'mtraced', stopReason: 'FINAL_TEXT', costUsd: 0.003, inputTokens: 100, outputTokens: 50, createdAt: old });
+    const t = await novaSessao(); await enviar(t, 'procuro uma bandeja');
+    const g = async (k) => (await col.doc('web_vitre__ATDX__' + k).get()).data();
+    const a = await g('mstale'), b = await g('mtraced'), c = await g('mfresh');
+    eq(a.status, 'committed'); eq(a.estimated, true); eq(a.actualCostUsd, 0.02);
+    eq(b.status, 'committed'); assert(!b.estimated && b.actualCostUsd === 0.003, 'custo real do rastro: ' + JSON.stringify(b));
+    eq(c.status, 'reserved', 'reserva recente (operação em execução) foi liberada');
   });
 
   await test('F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado', async () => {

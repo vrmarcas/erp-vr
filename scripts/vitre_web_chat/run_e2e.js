@@ -14,7 +14,7 @@ const ENV = path.join(ROOT, 'functions-valeria', '.env.local');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS || 900000);
 
 fs.writeFileSync(SECRET, 'VALERIA_VITRE_OPENAI_API_KEY=e2e-fake-openai-key-not-real\n');
-fs.writeFileSync(ENV, 'VALERIA_WEB_OPENAI_BASE_URL=http://127.0.0.1:18089/v1\nVALERIA_WEB_SHOPIFY_BASE_URL=http://127.0.0.1:18090\nVALERIA_WEB_CONFIG_CACHE_MS=0\n');
+fs.writeFileSync(ENV, 'VALERIA_WEB_OPENAI_BASE_URL=http://127.0.0.1:18089/v1\nVALERIA_WEB_SHOPIFY_BASE_URL=http://127.0.0.1:18090\nVALERIA_WEB_CONFIG_CACHE_MS=0\nVALERIA_BUDGET_SWEEP_MS=0\n');
 const cleanup = () => { for (const f of [SECRET, ENV]) { try { fs.unlinkSync(f); } catch (e) {} } };
 process.on('exit', cleanup);
 

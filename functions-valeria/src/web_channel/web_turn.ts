@@ -16,10 +16,11 @@
 import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { isGreetingOnly, isCustomIntent, isSendIntent } from "./conversation_context";
+import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
-import { reserveChannelBudget, reconcileChannelBudget, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
+import { reserveChannelBudget, reconcileChannelBudget, reconcileStaleReservations, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
 import { extractMentionedAmountsCents, guardCommercialOutput, numbersIn, stripUnverifiedMeasures, stripUnverifiedPriceSentences } from "../valeria_core/commercial_output_guard";
 import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConversationState } from "./conversation_context";
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
@@ -27,7 +28,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, buildWhatsappMessage, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, buildWhatsappMessage, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
@@ -121,6 +122,30 @@ export type WebTurnOutcome =
 
 function budgetCfg(cfg: WebChannelConfig): ChannelBudgetConfig {
   return { channelId: WEB_CHANNEL_ID, maxCostUsdPerDay: dailyBudgetUsd(cfg), perCallReserveUsd: cfg.perTurnReserveUsd, periodKey: cfg.budgetPeriodKey };
+}
+
+
+let lastBudgetSweep = 0;
+/** Varredura barata (no máx. 1×/min por instância) das reservas interrompidas; ver reconcileStaleReservations. */
+async function sweepStaleBudget(cfg: WebChannelConfig, nowMs: number): Promise<void> {
+  // Só no Emulator o E2E pode zerar o intervalo; em produção é sempre 60 s.
+  const every = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_BUDGET_SWEEP_MS !== undefined ? Math.max(0, Number(process.env.VALERIA_BUDGET_SWEEP_MS) || 0) : 60_000;
+  if (nowMs - lastBudgetSweep < every) return;
+  lastBudgetSweep = nowMs;
+  try {
+    await reconcileStaleReservations(budgetCfg(cfg), nowMs, {
+      ttlMs: 180_000,
+      resolveActual: async (key) => {
+        const messageId = key.split("__").pop() ?? "";
+        const q = await admin.firestore().collection(WEB_TURN_TRACES_COL).where("messageId", "==", messageId).limit(1).get();
+        if (q.empty) return null;
+        const t = q.docs[0].data() as { stopReason?: string; costUsd?: number; inputTokens?: number; outputTokens?: number };
+        // Erro de provedor/timeout: o provedor pode ter cobrado sem devolver uso — não há prova do consumo real.
+        if (t.stopReason === "PROVIDER_ERROR" || typeof t.costUsd !== "number") return null;
+        return { costUsd: t.costUsd, inputTokens: t.inputTokens ?? 0, outputTokens: t.outputTokens ?? 0 };
+      },
+    });
+  } catch (e) { console.warn("[web_turn] varredura de reservas falhou (não bloqueia):", (e as Error).message); }
 }
 
 export async function handleVisitorMessage(params: {
@@ -224,6 +249,7 @@ export async function handleVisitorMessage(params: {
   }
 
   const reservationKey = `${session.atendimentoId}__${rec.messageId}`;
+  await sweepStaleBudget(cfg, now());
   const budget = await reserveChannelBudget(budgetCfg(cfg), reservationKey, now());
   if (!budget.allowed) {
     await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_BUDGET, actorName: "Sistema", idempotencyKey: `budget_${rec.messageId}`, meta: { publicReason: "DAILY_BUDGET_EXHAUSTED" }, publicSystem: true, now: now() });
@@ -231,7 +257,11 @@ export async function handleVisitorMessage(params: {
   }
 
   const lock = await acquireTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, now());
-  if (!lock.acquired) return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
+  if (!lock.acquired) {
+    // Nenhuma chamada ao provedor foi feita: devolve a reserva (antes ela ficava presa).
+    await reconcileChannelBudget(budgetCfg(cfg), reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 }).catch(() => undefined);
+    return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
+  }
 
   try {
     return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [], pageVariantId: params.pageVariantId ?? null });
@@ -302,13 +332,35 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   // Intenção inequívoca de enviar a própria imagem/arte para personalização: botão do WhatsApp imediato, sem IA (sem espera).
   const sendNow = !!cfg.whatsappNumber && isSendIntent(p.text) && (!!state.personalizacao || isCustomIntent(p.text));
+  // Caminho rápido (sem IA) para intenções inequívocas: carrinho/subtotal, finalizar, remover/alterar (como PROPOSTA) e apagar conversa.
+  let fast: FastIntent | null = null;
+  let fastReply: string | null = null;
+  if (!sendNow && (feat.cartView || feat.cartAdd)) {
+    fast = detectFastIntent(p.text, { cart: cartResolved?.lines ?? [], cartEnabled: !!cartResolved });
+  } else if (!sendNow) {
+    fast = detectFastIntent(p.text, { cart: [], cartEnabled: false });
+  }
+  if (fast) {
+    if ((fast.type === "remove" || fast.type === "change") && feat.cartAdd) {
+      const r = await executeVitreTool("propor_carrinho", { acao: fast.type === "remove" ? "remover" : "alterar_quantidade", itens: [{ produtoId: fast.line.productId, varianteId: fast.line.variantId, quantidade: fast.type === "change" ? fast.quantity : fast.line.quantity }] }, ctx);
+      if (!r.ok || !ctx.proposal) fast = null;
+    } else if ((fast.type === "remove" || fast.type === "change")) fast = null;
+  }
+  if (fast) { fastReply = fastReplyText(fast, { lines: cartResolved?.lines ?? [], subtotalCents: cartResolved?.subtotalCents ?? 0 }); stopReason = `FAST_${fast.type.toUpperCase()}`; }
+
   if (sendNow) {
     await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: true });
     finalText = MSG_WA_CUSTOM_READY;
     stopReason = "WHATSAPP_DETERMINISTIC";
   }
 
-  if (inner && !sendNow) {
+  const leanFlags = cfg.perf.leanTools ? intentToolFlags(p.text, { personalizacao: !!state.personalizacao }) : null;
+  let preSearch = { block: "", n: 0 };
+  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && prods.length && p.text.length >= 8 && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
+    preSearch = preSearchBlock(prods, p.text, ctx);
+    marks.preSearchN = preSearch.n;
+  }
+  if (inner && !sendNow && !fastReply) {
     const sessionState = newCostGuardSessionState();
     // O cost guard checa ANTES de cada chamada: o pior caso do turno é o teto +
     // UMA chamada (≤ ~US$ 0,01 com os limites de tokens abaixo). Por isso o teto
@@ -325,11 +377,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       client,
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
-      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }),
+      systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block,
       history,
       currentUserMessage: { role: "user", text: p.text },
-      tools: schemasForFeatures(feat),
+      tools: schemasForFeatures(feat, leanFlags),
       toolExecutor: executeVitreTool,
       effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
       context: ctx,
@@ -338,8 +390,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         return st.modoAtendimento === "humano" ? { authorized: false, reason: "HUMAN_TOOK_OVER" } : { authorized: true };
       },
       // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
-      reasoningEffort: "low",
-      reasoningEffortAfterTools: "minimal", // a redação final usa só os dados verificados das ferramentas: raciocínio mínimo (gargalo medido: 95% do turno é LLM)
+      reasoningEffort: cfg.perf.effortFirst,
+      reasoningEffortAfterTools: cfg.perf.effortAfterTools, // a redação final usa só os dados verificados das ferramentas: raciocínio mínimo (gargalo medido: 95% do turno é LLM)
       forceAnswerOnLastIteration: true,
       startedAt,
       logPrefix: "[web_vitre]",
@@ -369,7 +421,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
 
-  if (!inner || sendNow) {
+  if (!inner || sendNow || fastReply) {
     // Sem provedor configurado (ou resposta determinística) (ex.: secret ausente) — nenhuma chamada feita: devolve a reserva inteira.
     await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 });
   }
@@ -381,7 +433,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   let replyText: string;
   let cards: ProductCard[] = ctx.cards;
-  if (finalText) {
+  if (fastReply) {
+    replyText = fastReply; cards = []; guardResult = "FAST";
+  } else if (finalText) {
     // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
     finalText = stripInternalMentions(finalText);
     const cap = stripFalseCapabilities(finalText);

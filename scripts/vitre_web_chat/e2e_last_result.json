@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T15:20:42.317Z",
-  "passed": 57,
+  "when": "2026-12-09T15:52:54.079Z",
+  "passed": 59,
   "failed": 0,
-  "openaiFakeCalls": 117,
+  "openaiFakeCalls": 125,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -246,6 +246,14 @@
     },
     {
       "desc": "IPH-2. personalização → \"Quero enviar\": botão do WhatsApp garantido pelo backend (sem IA), número Vitre, resumo do que já se sabe, ERP registra, sem e-mail/token na URL, carrinho intocado",
+      "ok": true
+    },
+    {
+      "desc": "IPH-3. caminho rápido (sem IA): ver carrinho/subtotal, finalizar, remover e alterar (como PROPOSTA), apagar conversa; compra normal continua indo à IA",
+      "ok": true
+    },
+    {
+      "desc": "IPH-4. reservas interrompidas: antigas são reconciliadas (real quando há rastro, estimado sem prova); recente/em execução nunca é liberada",
       "ok": true
     },
     {

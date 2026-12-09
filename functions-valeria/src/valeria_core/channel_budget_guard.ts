@@ -79,7 +79,7 @@ export async function reserveChannelBudget(config: ChannelBudgetConfig, reservat
       tx.set(aggRef, { channelId: config.channelId, dayKey, blockedCalls: (agg.blockedCalls ?? 0) + 1, maxCostUsdPerDay: config.maxCostUsdPerDay, updatedAt: now }, { merge: true });
       return { allowed: false, alreadyReserved: false, dayKey, reason: "DAILY_BUDGET_EXHAUSTED" };
     }
-    tx.set(resRef, { channelId: config.channelId, dayKey, status: "reserved", reservedUsd: config.perCallReserveUsd, createdAt: now });
+    tx.set(resRef, { channelId: config.channelId, dayKey, status: "reserved", reservedUsd: config.perCallReserveUsd, reservationKey, createdAt: now });
     tx.set(aggRef, {
       channelId: config.channelId, dayKey,
       costUsdReserved: next,
@@ -94,7 +94,7 @@ export async function reserveChannelBudget(config: ChannelBudgetConfig, reservat
 export async function reconcileChannelBudget(
   config: ChannelBudgetConfig,
   reservationKey: string,
-  actual: { costUsd: number; inputTokens: number; outputTokens: number }
+  actual: { costUsd: number; inputTokens: number; outputTokens: number; estimated?: boolean }
 ): Promise<void> {
   const db = admin.firestore();
   const resRef = db.collection(CHANNEL_BUDGET_RESERVATIONS_COL).doc(reservationId(config.channelId, reservationKey));
@@ -118,7 +118,7 @@ export async function reconcileChannelBudget(
       outputTokens: (agg.outputTokens ?? 0) + actual.outputTokens,
       updatedAt: Date.now(),
     }, { merge: true });
-    tx.set(resRef, { status: "committed", actualCostUsd: actual.costUsd, reconciledAt: Date.now() }, { merge: true });
+    tx.set(resRef, { status: "committed", actualCostUsd: actual.costUsd, ...(actual.estimated ? { estimated: true } : {}), reconciledAt: Date.now() }, { merge: true });
   });
 }
 
@@ -134,4 +134,33 @@ export async function getChannelBudgetStatus(config: ChannelBudgetConfig, now = 
     blockedCalls: d.blockedCalls ?? 0,
     maxCostUsdPerDay: config.maxCostUsdPerDay,
   };
+}
+
+/**
+ * Reservas INTERROMPIDAS (erro de provedor, timeout, queda da Function, turno recusado depois de reservar) ficavam "reserved" para sempre
+ * — o orçamento encolhia sem registro de consumo. Reconciliação segura:
+ *  - só toca reservas mais antigas que `ttlMs` (> tempo máximo de um turno), nunca uma operação ainda em execução;
+ *  - se o consumo real é conhecido (rastro do turno), registra o custo REAL;
+ *  - se NÃO é conhecido (ex.: timeout, que o provedor pode ter cobrado), registra o PIOR CASO como consumo estimado
+ *    (`estimated: true`): sai de "em andamento", entra no consumo — nunca libera orçamento sem prova.
+ */
+export async function reconcileStaleReservations(
+  config: ChannelBudgetConfig,
+  now: number,
+  opts: { ttlMs: number; limit?: number; resolveActual: (reservationKey: string) => Promise<{ costUsd: number; inputTokens: number; outputTokens: number } | null> }
+): Promise<number> {
+  const db = admin.firestore();
+  // Só igualdade de campo único (sem índice composto): filtra canal e idade em memória.
+  const q = await db.collection(CHANNEL_BUDGET_RESERVATIONS_COL).where("status", "==", "reserved").limit(200).get();
+  const stale = q.docs.filter((d) => { const x = d.data() as { channelId?: string; createdAt?: number }; return x.channelId === config.channelId && typeof x.createdAt === "number" && x.createdAt < now - opts.ttlMs; }).slice(0, opts.limit ?? 20);
+  let n = 0;
+  for (const d of stale) {
+    const data = d.data() as { reservedUsd?: number; reservationKey?: string };
+    const key = data.reservationKey ?? d.id.slice(config.channelId.length + 2);
+    let actual: { costUsd: number; inputTokens: number; outputTokens: number; estimated?: boolean } | null = null;
+    try { actual = await opts.resolveActual(key); } catch { actual = null; }
+    if (!actual) actual = { costUsd: typeof data.reservedUsd === "number" ? data.reservedUsd : 0, inputTokens: 0, outputTokens: 0, estimated: true };
+    try { await reconcileChannelBudget(config, key, actual); n++; } catch { /* tenta de novo na próxima varredura */ }
+  }
+  return n;
 }
