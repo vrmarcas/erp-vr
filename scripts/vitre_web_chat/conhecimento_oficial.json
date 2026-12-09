@@ -20,7 +20,7 @@
       "id": "parcelamento",
       "assunto": "Parcelamento",
       "titulo": "Parcelamento no cartão",
-      "texto": "Oferecemos pagamento em até 6x sem juros, respeitando o valor mínimo por parcela e as condições disponíveis no checkout. O número de parcelas de cada produto depende do valor da compra; a condição final aparece no checkout.",
+      "texto": "A Vitre Decor oferece pagamento em até 6x sem juros no cartão, respeitando o valor mínimo de R$ 70,00 por parcela e as condições disponíveis no checkout. O número de parcelas depende do valor da compra: até R$ 139,99 o pagamento é integral; a partir de R$ 140, 2x; R$ 210, 3x; R$ 280, 4x; R$ 350, 5x; R$ 420, 6x. O parcelamento vale sobre o valor total do carrinho. No Pix há 5% de desconto.",
       "palavrasChave": [
         "parcelar",
         "parcela",
@@ -30,7 +30,8 @@
         "vezes",
         "cartao"
       ],
-      "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto diz 12x"
+      "fonteExtra": "Divergência a corrigir na loja: FAQ da página de produto diz 12x",
+      "fonte": "Painel Yever (client.yever.com.br): máximo 6x, 1x pré-selecionada, parcela mínima R$ 70,00 — confirmado pelo Gabriel em 2026-12-09"
     },
     {
       "id": "pix",

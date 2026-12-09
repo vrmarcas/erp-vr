@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T22:09:14.112Z",
-  "passed": 65,
+  "when": "2026-12-09T23:06:27.183Z",
+  "passed": 66,
   "failed": 0,
-  "openaiFakeCalls": 148,
+  "openaiFakeCalls": 151,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -274,6 +274,10 @@
     },
     {
       "desc": "GIFT-2. variantes: não quer dar o nome; ignora o nome; orçamento na 1ª mensagem; sem orçamento; só número; produto específico; nova conversa",
+      "ok": true
+    },
+    {
+      "desc": "PARC-1. parcelamento oficial (até 6x, mínimo R$ 70): produto da página, item barato, carrinho — mesmos números do tema, sem IA",
       "ok": true
     },
     {

@@ -1,3 +1,4 @@
+import { INSTALLMENT_RULE_DEFAULT, parseInstallmentRule, type InstallmentRule } from "./installments";
 /**
  * web_channel/web_config.ts — configuração do canal web (chat do site Vitre).
  *
@@ -79,6 +80,8 @@ export interface WebChannelConfig {
   debugTraces: boolean;
   /** Só homologação: aceita /diag (números de layout do viewport; sem mensagens nem dados pessoais). */
   viewportDiag: boolean;
+  /** Regra oficial de parcelamento (Yever): máximo de parcelas e parcela mínima em centavos. */
+  installments: InstallmentRule;
   /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). null = NÃO configurado:
    *  nenhum horário é anunciado ao visitante e nenhuma disponibilidade é prometida. */
   teamHours: TeamHours | null;
@@ -129,6 +132,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   budgetPeriodKey: null,
   debugTraces: false,
   viewportDiag: false,
+  installments: INSTALLMENT_RULE_DEFAULT,
   teamHours: null,
 };
 
@@ -171,6 +175,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     teamHours: parseTeamHours(r.teamHours),
     debugTraces: r.debugTraces === true,
     viewportDiag: r.viewportDiag === true,
+    installments: parseInstallmentRule(r.installments),
   };
 }
 

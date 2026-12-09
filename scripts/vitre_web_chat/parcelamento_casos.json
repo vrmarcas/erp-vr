@@ -1,0 +1,15 @@
+{
+  "regra": { "maxParcelas": 6, "minParcelaCents": 7000, "fonte": "Yever (painel client.yever.com.br), confirmada pelo Gabriel em 2026-12-09" },
+  "casos": [
+    { "cents": 1300, "parcelas": 1 }, { "cents": 6499, "parcelas": 1 }, { "cents": 6500, "parcelas": 1 }, { "cents": 6999, "parcelas": 1 }, { "cents": 7000, "parcelas": 1 }, { "cents": 8000, "parcelas": 1 },
+    { "cents": 13999, "parcelas": 1 }, { "cents": 14000, "parcelas": 2, "parcelaCents": 7000 },
+    { "cents": 17500, "parcelas": 2, "parcelaCents": 8750 }, { "cents": 19800, "parcelas": 2, "parcelaCents": 9900 },
+    { "cents": 20999, "parcelas": 2, "parcelaCents": 10500 }, { "cents": 21000, "parcelas": 3, "parcelaCents": 7000 },
+    { "cents": 26500, "parcelas": 3, "parcelaCents": 8833 }, { "cents": 27999, "parcelas": 3, "parcelaCents": 9333 },
+    { "cents": 28000, "parcelas": 4, "parcelaCents": 7000 }, { "cents": 28500, "parcelas": 4, "parcelaCents": 7125 },
+    { "cents": 34999, "parcelas": 4, "parcelaCents": 8750 }, { "cents": 35000, "parcelas": 5, "parcelaCents": 7000 },
+    { "cents": 41999, "parcelas": 5, "parcelaCents": 8400 }, { "cents": 42000, "parcelas": 6, "parcelaCents": 7000 },
+    { "cents": 55000, "parcelas": 6, "parcelaCents": 9167 }, { "cents": 120000, "parcelas": 6, "parcelaCents": 20000 },
+    { "cents": 1020000, "parcelas": 6, "parcelaCents": 170000 }
+  ]
+}

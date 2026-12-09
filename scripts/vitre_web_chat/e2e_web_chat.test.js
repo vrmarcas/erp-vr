@@ -921,6 +921,30 @@ async function atdIdDe(token) {
     const g = await novaSessao(); const rg = await enviar(g, 'Preciso de um presente para minha irmã'); assert(/como posso te chamar/i.test(valeriaDe(rg).text), valeriaDe(rg).text);
   });
 
+  await test('PARC-1. parcelamento oficial (até 6x, mínimo R$ 70): produto da página, item barato, carrinho — mesmos números do tema, sem IA', async () => {
+    const VP = require('../../theme-vitre/vitre-parcelas.js');
+    const cents = (p) => Math.round(Number(p.variants[0].price) * 100);
+    const t = await novaSessao(); await enviar(t, 'Oi'); await enviar(t, 'Gabriel'); const n0 = oai.stats.calls;
+    const r1 = await enviar(t, 'Em quantas vezes consigo pagar esse?', { pagePath: '/products/' + SINGLE.handle });
+    const x1 = valeriaDe(r1).text; const pl = VP.plano(cents(SINGLE));
+    assert(pl.parcelavel ? x1.includes('até ' + pl.parcelas + 'x de ' + VP.brl(pl.parcelaCents)) : /pago integralmente/.test(x1), 'produto: ' + x1);
+    assert(x1.includes(VP.brl(Math.round(cents(SINGLE) * 0.95))), 'sem Pix 5%: ' + x1); eq(oai.stats.calls, n0, 'parcelamento gastou IA');
+    const barato = shop.products.filter((p) => p.variants[0].available).sort((a, b) => cents(a) - cents(b))[0];
+    assert(cents(barato) < 14000, 'catálogo de teste sem item barato');
+    const q = Math.ceil(14000 / cents(barato));
+    const t2 = await novaSessao(); await enviar(t2, 'Oi'); await enviar(t2, 'Ana'); const n1 = oai.stats.calls;
+    const r2 = await enviar(t2, 'Esse eu consigo parcelar?', { pagePath: '/products/' + barato.handle });
+    assert(/Individualmente/.test(valeriaDe(r2).text) && /pago integralmente/.test(valeriaDe(r2).text) && !/\b\dx de/.test(valeriaDe(r2).text), 'barato: ' + valeriaDe(r2).text);
+    const r3 = await enviar(t2, 'E se eu parcelar o meu carrinho todo?', { pagePath: '/products/' + barato.handle, cart: [{ variantId: String(barato.variants[0].id), quantity: q }] });
+    const plc = VP.plano(cents(barato) * q);
+    assert(valeriaDe(r3).text.includes('até ' + plc.parcelas + 'x de ' + VP.brl(plc.parcelaCents)), 'carrinho: ' + JSON.stringify(plc) + ' ' + valeriaDe(r3).text);
+    eq(oai.stats.calls, n1, 'parcelamento gastou IA');
+    // pergunta mista (parcela + outro assunto) vai à IA com os números do backend no contexto
+    await enviar(t2, 'Em quantas vezes sai esse e qual a cor dele?', { pagePath: '/products/' + SINGLE.handle });
+    const sys = JSON.stringify(lastReq().messages.filter((m) => m.role === 'system'));
+    assert(/PARCELAMENTO CALCULADO PELO BACKEND/.test(sys), 'mista sem bloco');
+  });
+
   await test('IPH-8. diagnóstico de viewport: desligado = 404; ligado só guarda números/tags (sem texto de mensagem)', async () => {
     const t = await novaSessao(); await enviar(t, 'Oi');
     const off = await call('/diag', { method: 'POST', token: t, body: { rows: [{ ev: 'focus', vvh: 500 }] } }); eq(off.status, 404);

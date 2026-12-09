@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.3-fase2";
+  var VERSION = "1.5.4-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -94,7 +94,7 @@
     ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
     ".panel.open.pop{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
     // Teclado aberto: o painel preenche a área visual (sem padding de área segura, que só vale com o teclado fechado).
-    ".panel.kb{top:var(--kb-top,0px) !important;bottom:auto !important;height:var(--kb-h,100%) !important;max-height:var(--kb-h,100%);padding-bottom:0 !important;border-radius:0;animation:none}.panel.kb .grab{display:none}.panel.kb .bar{display:none}",
+    ".panel.kb{top:var(--kb-top,0px) !important;bottom:auto !important;height:var(--kb-h,100%) !important;max-height:var(--kb-h,100%);padding-bottom:0 !important;border-radius:0;animation:none}.panel.kb .grab{display:none}.panel.kb .bar{display:none}.panel.kb{box-shadow:0 160px 0 0 #fff}",
     ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
     ".comp{padding-bottom:10px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
     "@supports (height:1dvh){@media (max-width:640px){.panel{height:var(--sheet-h,82dvh)}.panel.full{height:100dvh}}}",
