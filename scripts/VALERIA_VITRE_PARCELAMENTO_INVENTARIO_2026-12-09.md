@@ -28,3 +28,18 @@ O carrinho e o checkout continuam sendo a fonte definitiva.
 - Base de conhecimento (homologação): "Oferecemos pagamento em até 6x sem juros, respeitando o valor mínimo por parcela e as condições disponíveis no checkout."
 - A trava comercial já bloqueia valores de parcela não verificados (ex.: "6x de R$ 47,50"); teste automatizado cobre isso.
 - Parcela por produto só depois que o mínimo for confirmado (cálculo determinístico, nunca pela IA).
+
+---
+## ATUALIZAÇÃO — regra oficial confirmada e aplicada (2026-12-09, noite)
+Regra Yever (painel client.yever.com.br, confirmada pelo Gabriel): máximo 6x, 1x pré-selecionada, parcela mínima R$ 70,00. Pix 5%.
+Fórmula: parcelas = max(1, min(6, piso(preço_em_centavos / 7000))). Abaixo de R$ 140 a linha de parcelamento fica oculta.
+
+Fonte única:
+- Tema: `snippets/vitre-parcelas.liquid` (vp_max = 6, vp_min = 7000) + `snippets/vitre-parcelas-js.liquid` (troca de variante/quantidade; renderizado 1x em layout/theme.liquid). Cópias versionadas em `theme-vitre/`.
+- Backend ValerIA: `functions-valeria/src/web_channel/installments.ts`, parâmetros em `erp_vr/valeria_web_config.installments` (homolog: {maxParcelas:6, minParcelaCents:7000}).
+- Casos compartilhados: `scripts/vitre_web_chat/parcelamento_casos.json` (testados contra o backend E contra o JS do tema).
+
+Componentes migrados para o snippet (tema de TESTE 163138142399, não publicado):
+card-product-miniatura (era ÷6), card-product (era ÷6), card-product-custom (coleções, home, busca, relacionados; era ÷N da configuração), main-product (era ÷N; Lyon usava 3), custom-featured-products (era ÷6), audacia (era ÷3), bloco "Parcelamento" dos templates Ancona/Carrinho/Monza/Lyon (era ÷3), CTA das seções Ancona/Carrinho/Lyon/Monza (texto fixo → preço e parcela dinâmicos do produto), textos do Carrinho (hero e FAQ: valor fixo de parcela removido).
+Textos genéricos mantidos (condição da loja, "até"): "Até 6x sem juros", "Parcele em até 6x sem juros", FAQ "até 6x sem juros no cartão".
+Não alterado: TagPix (o app tem configurações próprias parcelas_sem_juros/taxa_juros nos templates JSON — não exibe parcelas no site; não mexido), Yever, preços, promoções.

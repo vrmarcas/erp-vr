@@ -1,0 +1,17 @@
+{%- comment -%}
+  Vitre Decor — REGRA OFICIAL DE PARCELAMENTO (checkout Yever): até 6x sem juros, parcela mínima R$ 70,00.
+  FONTE ÚNICA DO TEMA: para mudar a regra, altere SÓ vp_max e vp_min abaixo. O JS (assets/vitre-parcelas.js) lê os
+  mesmos valores dos atributos data-vp-max/data-vp-min deste elemento (troca de variante/quantidade sem recarregar).
+  Mesmo cálculo do backend da ValerIA (installments.ts), validado pelos mesmos casos (parcelamento_casos.json).
+  Uso: render 'vitre-parcelas', price: variante.price, class: 'classe', prefix: 'ou ', suffix: ' sem juros'
+  Abaixo de 2 parcelas (preço < 2 × mínimo) a linha fica OCULTA (pagamento integral) — sem "1x" e sem mensagem negativa.
+{%- endcomment -%}
+{%- assign vp_max = 6 -%}
+{%- assign vp_min = 7000 -%}
+{%- assign vp_price = price | default: 0 | plus: 0 -%}
+{%- assign vp_n = vp_price | divided_by: vp_min -%}
+{%- if vp_n > vp_max -%}{%- assign vp_n = vp_max -%}{%- endif -%}
+{%- if vp_n < 1 -%}{%- assign vp_n = 1 -%}{%- endif -%}
+{%- assign vp_parcela = vp_price | times: 1.0 | divided_by: vp_n | round -%}
+{%- assign vp_suffix = suffix | default: ' sem juros' -%}
+<span class="vitre-parcelas {{ class }}" data-vitre-parcelas data-vp-max="{{ vp_max }}" data-vp-min="{{ vp_min }}" data-price-cents="{{ vp_price }}"{% if scope %} data-vp-scope="{{ scope }}"{% endif %}{% if vp_n < 2 %} hidden style="display:none"{% endif %}>{{ prefix }}<span data-vp-n>{{ vp_n }}x</span> de <span data-vp-v>{{ vp_parcela | money }}</span>{{ vp_suffix }}</span>
