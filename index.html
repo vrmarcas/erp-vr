@@ -5449,7 +5449,6 @@ function _authFirebaseError(code){
             </div>
             <div id="atdTesteBanner" style="display:none" class="atd-teste-banner">🧪 CONVERSA DE HOMOLOGAÇÃO — não é um cliente real</div>
             <div id="atdHandoffBanner" style="display:none;background:#FEE2E2;color:#991B1B;font-weight:700;font-size:12px;padding:8px 12px;text-align:center">⚠️ Precisa de atendimento humano</div>
-            <div id="atdFotosValeriaBox" style="display:none"></div>
             <div id="atdPagamentoBanner" style="display:none;background:#FEF3C7;color:#92400E;font-weight:700;font-size:12px;padding:8px 12px;text-align:center">⏳ Aguardando confirmação de pagamento</div>
             <div class="atd-thread-msgs" id="atdThreadMsgs"></div>
             <!-- Fase E.2.48C — preview do anexo selecionado, antes do envio (nunca envia sozinho). -->
@@ -32246,17 +32245,6 @@ var _VALERIA_FOTOS_APP_NAME = 'valeriaFotosHomolog';
 // endpoint, nunca pede um segundo login para a mesma sessão/projeto).
 function _valeriaFotosApp() {
   if (typeof _HOMOLOG_HOSTING_MODE !== 'undefined' && _HOMOLOG_HOSTING_MODE) return firebase.app();
-  // RODADA "validar o painel real no navegador, com Firebase Emulator"
-  // (2026-12-04) — em _HOMOLOG_MODE (Emulator Suite local), não existe um
-  // segundo projeto real: tudo (painel + Functions metahomolog) roda no
-  // MESMO projeto demo- local, já conectado aos emuladores nas linhas
-  // acima (_HOMOLOG_EMULATORS_CONNECTED). Reusar o app principal evita
-  // pedir um segundo login contra um projeto real que não existe aqui —
-  // mesmo princípio e mesma condição (_HOMOLOG_MODE, nunca alcançável fora
-  // de localhost+?emulator=1) já usada no branch _HOMOLOG_HOSTING_MODE
-  // acima. Nunca usado fora do Emulator: fail-closed por construção, pois
-  // _HOMOLOG_MODE só é true com o guard de _homologComputeMode.
-  if (typeof _HOMOLOG_MODE !== 'undefined' && _HOMOLOG_MODE) return firebase.app();
   var existing = firebase.apps.find(function (a) { return a.name === _VALERIA_FOTOS_APP_NAME; });
   return existing || firebase.initializeApp(_VALERIA_FOTOS_HOMOLOG_CONFIG, _VALERIA_FOTOS_APP_NAME);
 }
@@ -39157,27 +39145,10 @@ function atdRenderThreadHeader(atd){
 
   var podeAgir = atdSouMaster() || (typeof _currentSession!=='undefined' && _currentSession && _currentSession.funcao==='comercial');
   var resolvido = atd.status==='resolvido';
-  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
-  // canal whatsapp_meta tem callables próprios (vendedor*AtendimentoMeta,
-  // ver atdAssumir/atdResolver/atdEnviar) e NUNCA tem "Devolver"/"Limpar
-  // Teste" equivalentes publicados em homolog — exibir esses dois botões
-  // para um atendimento Meta reproduziria o mesmo "Erro: internal" já
-  // diagnosticado (callable inexistente), nunca um risco de dado, mas uma
-  // ação sempre fadada a falhar; por isso ficam escondidos para este canal.
-  var ehCanalMeta = atd.channel==='whatsapp_meta';
-  // Rodada "finalizar interface do ERP" (2026-12-04) — fotografias
-  // recebidas pela Valéria passam a aparecer DIRETAMENTE na conversa do
-  // atendimento Meta, reaproveitando a mesma ponte autenticada já usada
-  // pelo modal de Orçamento (orcEnvPatchFotosValeria/orcEnvVerFotoValeria,
-  // ver _valeriaFotosAuthReady acima) — nunca um mecanismo novo, nunca
-  // torna o Storage público, nunca expõe token/URL permanente.
-  var fotosBox = document.getElementById('atdFotosValeriaBox');
-  if(ehCanalMeta && fotosBox){ atdPatchFotosValeria(atd); }
-  else if(fotosBox){ fotosBox.style.display='none'; fotosBox.innerHTML=''; }
   document.getElementById('atdBtnAssumir').style.display = (podeAgir && atd.modoAtendimento!=='humano' && !resolvido) ? '' : 'none';
-  document.getElementById('atdBtnDevolver').style.display = (podeAgir && atd.modoAtendimento==='humano' && !resolvido && !ehCanalMeta) ? '' : 'none';
+  document.getElementById('atdBtnDevolver').style.display = (podeAgir && atd.modoAtendimento==='humano' && !resolvido) ? '' : 'none';
   document.getElementById('atdBtnResolver').style.display = (podeAgir && !resolvido) ? '' : 'none';
-  document.getElementById('atdBtnLimparTeste').style.display = (atdSouMaster() && atd.isTeste && !ehCanalMeta) ? '' : 'none';
+  document.getElementById('atdBtnLimparTeste').style.display = (atdSouMaster() && atd.isTeste) ? '' : 'none';
 
   // Sprint P1.3 — fluxo Pix Valéria: orçamento vinculado a este atendimento,
   // ainda não pago. _ORC_ENVIADOS_DATA já é mantido ao vivo (_cloudWatch),
@@ -39207,10 +39178,6 @@ function atdRenderThreadHeader(atd){
         ? 'Cliente aguardando — assuma este atendimento para responder…'
         : 'Atendimento conduzido pela ValerIA (assistente virtual) — assuma para responder…';
       input.disabled = true;
-    } else if(ehCanalMeta){
-      // Canal Meta real: nunca "não conectado" — só ainda não assumido.
-      input.placeholder = 'Assuma o atendimento para responder ao cliente…';
-      input.disabled = true;
     } else if(atd.isTeste && atdSouMaster()){
       input.placeholder = 'Simular mensagem do cliente…';
       input.disabled = false;
@@ -39219,48 +39186,6 @@ function atdRenderThreadHeader(atd){
       input.disabled = true;
     }
   }
-}
-
-// atdPatchFotosValeria — carrega e exibe, dentro da própria conversa do
-// atendimento Meta, as fotografias recebidas pela Valéria. Mesmo padrão
-// de descarte por dataset usado em orcEnvPatchFotosValeria: se o vendedor
-// trocar de atendimento antes da resposta chegar, o resultado antigo é
-// descartado (nunca pinta a caixa errada). Loading/erro são estados
-// visuais explícitos — nunca falha silenciosamente sem feedback.
-function atdPatchFotosValeria(atd){
-  var box = document.getElementById('atdFotosValeriaBox');
-  if(!box) return;
-  var atdId = atd.id;
-  box.dataset.atdId = atdId;
-  box.style.display = '';
-  box.innerHTML = '<div style="padding:8px 12px;font-size:11px;color:var(--muted)">Carregando fotografias…</div>';
-  _valeriaFotosAuthReady()
-    .then(function (auth) {
-      return auth.app.functions('us-central1').httpsCallable('vendedorListarFotosAtendimento')({ atendimentoId: atdId });
-    })
-    .then(function (res) {
-      box = document.getElementById('atdFotosValeriaBox');
-      if (!box || box.dataset.atdId !== atdId) return; // atendimento já trocou — descarta.
-      var fotos = (res.data && res.data.fotos) || [];
-      if (!fotos.length) { box.style.display='none'; box.innerHTML=''; return; }
-      var html = '<div style="padding:8px 12px;background:var(--bg2)">'
-        + '<div style="font-size:9px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">📷 Fotografias recebidas ('+fotos.length+')</div>'
-        + '<div style="display:flex;gap:8px;flex-wrap:wrap">';
-      fotos.forEach(function (f) {
-        html += '<div onclick="orcEnvVerFotoValeria(\'' + _fotosValeriaEsc(f.externalMessageId) + '\')" '
-          + 'style="cursor:pointer;width:72px;height:72px;border-radius:8px;background:var(--bg,#fff);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:22px" '
-          + 'title="Ver foto ampliada'+(f.caption?(' — '+_fotosValeriaEsc(f.caption)):'')+'">🖼️</div>';
-      });
-      html += '</div></div>';
-      box.innerHTML = html;
-    })
-    .catch(function (e) {
-      box = document.getElementById('atdFotosValeriaBox');
-      if (!box || box.dataset.atdId !== atdId) return;
-      // Falha esperada (login dedicado pendente/cancelado, sem claim
-      // comercial) — mostra o estado de erro, nunca quebra a thread.
-      box.innerHTML = '<div style="padding:8px 12px;font-size:11px;color:#B91C1C">Não foi possível carregar as fotografias'+(e&&e.message?(': '+_fotosValeriaEsc(e.message)):'')+'.</div>';
-    });
 }
 
 function atdMsgListenerInit(atendimentoId){
@@ -39446,21 +39371,9 @@ function atdEnviar(){
   var btn = document.getElementById('atdBtnEnviar');
   ATD_SENDING = true; if(btn){ btn.disabled = true; btn.textContent = 'Enviando…'; } input.disabled = true;
   var requestId = atdGerarRequestId();
-  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
-  // canal whatsapp_meta em modo humano usa vendedorEnviarMensagemHumanaMeta
-  // (envio real pela mesma Meta Cloud API, token só no servidor). O MESMO
-  // requestId já gerado acima serve de clientMessageId — preservado entre
-  // um clique duplo/retry do mesmo compose, nunca um valor novo por
-  // tentativa (é isso que torna o envio idempotente contra duplo clique).
-  var ehCanalMetaEnvio = atd.channel==='whatsapp_meta';
-  var usaMetaHomolog = atd.modoAtendimento==='humano' && ehCanalMetaEnvio;
-  var fnName = atd.modoAtendimento!=='humano' ? 'atdSimularMensagemCliente' : (ehCanalMetaEnvio ? 'vendedorEnviarMensagemHumanaMeta' : 'atdEnviarMensagemHumano');
-  var payload = usaMetaHomolog
-    ? { atendimentoId: ATD_SELECTED_ID, text: texto, clientMessageId: requestId }
-    : { atendimentoId: ATD_SELECTED_ID, texto: texto, requestId: requestId };
-  var chamadaEnvio = usaMetaHomolog ? atdCallMetaHomologFn(fnName, payload) : firebase.functions().httpsCallable(fnName)(payload);
+  var fnName = atd.modoAtendimento==='humano' ? 'atdEnviarMensagemHumano' : 'atdSimularMensagemCliente';
 
-  chamadaEnvio
+  firebase.functions().httpsCallable(fnName)({ atendimentoId: ATD_SELECTED_ID, texto: texto, requestId: requestId })
     .then(function(res){
       input.value = '';
       if(res.data && res.data.ok===false){
@@ -39605,34 +39518,9 @@ function atdErroAmigavelAnexo(errorCode){
   return ATD_ERRO_ANEXO_MAPA[errorCode] || ATD_ERRO_ANEXO_FALLBACK;
 }
 
-/**
- * Chama um callable que só existe no projeto erp-vrmarcas-homolog
- * (codebase metahomolog — vendedorAssumirAtendimentoMeta/
- * vendedorResolverAtendimentoMeta/vendedorEnviarMensagemHumanaMeta),
- * reaproveitando EXATAMENTE a mesma ponte de app secundário + login
- * dedicado já usada por vendedorListarFotosAtendimento/
- * vendedorVisualizarFotoAtendimento (ver _valeriaFotosAuthReady acima) —
- * nunca firebase.functions() do app principal, que no painel em produção
- * (ou no Emulator local) nunca resolveria para este projeto.
- */
-function atdCallMetaHomologFn(fnName, payload){
-  return _valeriaFotosAuthReady().then(function(auth){
-    return auth.app.functions('us-central1').httpsCallable(fnName)(payload);
-  });
-}
-
 function atdAssumir(){
   if(!ATD_SELECTED_ID || ATD_BUSY) return; ATD_BUSY = true;
-  var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
-  // Rodada "concluir a integração do painel Meta com o ERP" (2026-12-04) —
-  // atendimentos do canal whatsapp_meta usam um callable próprio, que
-  // escreve na fonte de verdade real (valeria_meta_homolog_conversas),
-  // nunca o atd* antigo (nunca publicado em homolog, nunca tocaria essa
-  // fonte mesmo se existisse).
-  var chamada = (atd && atd.channel==='whatsapp_meta')
-    ? atdCallMetaHomologFn('vendedorAssumirAtendimentoMeta', { atendimentoId: ATD_SELECTED_ID })
-    : firebase.functions().httpsCallable('atdAssumirAtendimento')({ atendimentoId: ATD_SELECTED_ID });
-  chamada
+  firebase.functions().httpsCallable('atdAssumirAtendimento')({ atendimentoId: ATD_SELECTED_ID })
     .then(function(){ showToast('Você assumiu o atendimento.','ok'); })
     .catch(function(e){ showToast('Erro: '+atdErroAmigavel(e),'err'); })
     .finally(function(){ ATD_BUSY = false; });
@@ -39650,11 +39538,7 @@ function atdResolver(){
   if(!ATD_SELECTED_ID || ATD_BUSY) return;
   if(!_e2eDlgConfirm('Marcar este atendimento como resolvido?')) return;
   ATD_BUSY = true;
-  var atd = ATD_CACHE.find(function(a){ return a.id===ATD_SELECTED_ID; });
-  var chamada = (atd && atd.channel==='whatsapp_meta')
-    ? atdCallMetaHomologFn('vendedorResolverAtendimentoMeta', { atendimentoId: ATD_SELECTED_ID })
-    : firebase.functions().httpsCallable('atdResolverAtendimento')({ atendimentoId: ATD_SELECTED_ID });
-  chamada
+  firebase.functions().httpsCallable('atdResolverAtendimento')({ atendimentoId: ATD_SELECTED_ID })
     .then(function(){ showToast('Atendimento resolvido.','ok'); })
     .catch(function(e){ showToast('Erro: '+atdErroAmigavel(e),'err'); })
     .finally(function(){ ATD_BUSY = false; });
