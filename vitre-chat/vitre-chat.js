@@ -717,7 +717,8 @@
       state.token = null; state.started = false; state.ids = {}; state.lastTs = 0; stopPolling();
       while (msgsEl.firstChild) msgsEl.removeChild(msgsEl.firstChild);
       msgsEl.appendChild(typingEl);
-      addSystem("Conversa apagada.");
+      addSystem("Conversa apagada. Se quiser, é só escrever para começarmos outra.");
+      start(); // nova sessão limpa: o campo de mensagem volta a funcionar
     });
   }
 

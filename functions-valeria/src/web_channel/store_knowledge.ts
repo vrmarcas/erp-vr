@@ -120,6 +120,26 @@ export function searchKnowledge(passages: KnowledgePassage[], query: string, lim
   return scored.slice(0, Math.min(Math.max(limit, 1), 3)).map((x) => x.p);
 }
 
+
+/**
+ * Base curada e administrável (sem painel novo): documento `erp_vr/valeria_web_knowledge` com
+ * { entries: [{ id, titulo, texto, confirmadoEm: <ms>, confirmadoPor }] }. Só entram entradas COM confirmadoEm
+ * (confirmação humana). Passa pelo mesmo saneamento do conteúdo da loja (sem URL, e-mail, transportadora, prazo em dias).
+ * Condições dinâmicas (promoção, desconto do Pix, parcelas) NÃO devem ser escritas aqui: a loja é a fonte.
+ */
+export async function loadCuratedKnowledge(storeBaseUrl: string): Promise<KnowledgePassage[]> {
+  try {
+    const snap = await admin.firestore().collection("erp_vr").doc("valeria_web_knowledge").get();
+    const entries = (snap.data()?.entries ?? []) as Array<{ titulo?: unknown; texto?: unknown; confirmadoEm?: unknown }>;
+    const out: KnowledgePassage[] = [];
+    for (const e of entries.slice(0, 40)) {
+      if (typeof e.titulo !== "string" || typeof e.texto !== "string" || typeof e.confirmadoEm !== "number") continue;
+      out.push(...chunkText("page", e.titulo.slice(0, 100), storeBaseUrl, e.texto.slice(0, 2000)));
+    }
+    return out;
+  } catch { return []; }
+}
+
 // ── cache (Firestore) ────────────────────────────────────────────────────────────────────────
 export const KNOWLEDGE_CACHE = { col: "vitre_store_knowledge_cache", id: "current" };
 const KNOWLEDGE_MAX_AGE_MS = 12 * 3600_000;
@@ -130,7 +150,7 @@ export async function refreshKnowledge(storeBaseUrl: string, fetchBase: string, 
   const passages = await fetchStoreKnowledge(storeBaseUrl, fetchBase, fetchText);
   if (passages.length) {
     await admin.firestore().collection(KNOWLEDGE_CACHE.col).doc(KNOWLEDGE_CACHE.id).set({ passages, fetchedAt: Date.now(), source: storeBaseUrl, count: passages.length });
-    mem = { at: Date.now(), passages };
+    mem = { at: Date.now(), passages: [...passages, ...(await loadCuratedKnowledge(storeBaseUrl))] };
   }
   return passages;
 }
@@ -138,12 +158,13 @@ export async function refreshKnowledge(storeBaseUrl: string, fetchBase: string, 
 /** Cache em memória → Firestore → (se velho/ausente) rebusca. Falha nunca derruba o atendimento: devolve o que houver. */
 export async function getKnowledge(storeBaseUrl: string, fetchBase: string, fetchText: TextFetch, now = Date.now()): Promise<KnowledgePassage[]> {
   if (mem && now - mem.at < 30 * 60_000) return mem.passages;
+  const curated = await loadCuratedKnowledge(storeBaseUrl);
   try {
     const snap = await admin.firestore().collection(KNOWLEDGE_CACHE.col).doc(KNOWLEDGE_CACHE.id).get();
     const d = snap.data() as { passages?: KnowledgePassage[]; fetchedAt?: number } | undefined;
-    if (d?.passages?.length && d.fetchedAt && now - d.fetchedAt < KNOWLEDGE_MAX_AGE_MS) { mem = { at: now, passages: d.passages }; return d.passages; }
+    if (d?.passages?.length && d.fetchedAt && now - d.fetchedAt < KNOWLEDGE_MAX_AGE_MS) { const all = [...d.passages, ...curated]; mem = { at: now, passages: all }; return all; }
     const fresh = await refreshKnowledge(storeBaseUrl, fetchBase, fetchText);
-    if (fresh.length) return fresh;
-    return d?.passages ?? [];
-  } catch { return mem?.passages ?? []; }
+    if (fresh.length) { const all = [...fresh, ...curated]; mem = { at: now, passages: all }; return all; }
+    return [...(d?.passages ?? []), ...curated];
+  } catch { return mem?.passages ?? curated; }
 }
