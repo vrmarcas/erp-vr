@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T16:31:59.004Z",
-  "passed": 59,
+  "when": "2026-12-09T19:40:43.464Z",
+  "passed": 61,
   "failed": 0,
-  "openaiFakeCalls": 125,
+  "openaiFakeCalls": 131,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -242,6 +242,14 @@
     },
     {
       "desc": "IPH-1. saudação pura (\"Olá\") → pergunta o nome de novo SEM IA; \"Gabriel\" depois é nome; não insiste na 3ª; pedido de produto atende normal",
+      "ok": true
+    },
+    {
+      "desc": "IPH-5. presente genérico: qualifica ANTES (sem IA, sem restringir faixa); com orçamento/ocasião segue à IA",
+      "ok": true
+    },
+    {
+      "desc": "IPH-6. abertura contextual no produto (sem IA) e complemento sem afinidade vira pergunta de ambiente",
       "ok": true
     },
     {

@@ -178,7 +178,7 @@ async function atdIdDe(token) {
     eq(v.action.label, 'Solicitar orçamento pelo WhatsApp');
     assert(v.action.url.startsWith('https://wa.me/5562900000000?text='), 'número fora da config: ' + v.action.url);
     const msg = decodeURIComponent(v.action.url.split('?text=')[1]);
-    for (const k of ['Vim pelo atendimento da ValerIA', 'Produto: organizador de maquiagem.', 'Medidas desejadas: 60 x 30 cm.', 'Quantidade: 2 unidades.', 'Personalização: nome gravado.']) assert(msg.includes(k), 'faltou: ' + k + ' em ' + msg);
+    for (const k of ['Vim pelo atendimento da ValerIA', '*Produto:* organizador de maquiagem.', '*Medidas:* 60 x 30 cm.', '*Quantidade:* 2 unidades.', '*Personalização:* nome gravado.']) assert(msg.includes(k), 'faltou: ' + k + ' em ' + msg);
     assert(!/@|99999|45 dias|Observa/.test(msg), 'dado pessoal ou inventado na URL: ' + msg);
     assert(!msg.includes(t) && !/vws_|web_vitre_/.test(msg), 'identificador privado na URL');
     assert(/WhatsApp/i.test(v.text) && !/wa\.me|\d{8,}/.test(v.text), 'texto deve explicar o botão sem número/link');
@@ -804,9 +804,26 @@ async function atdIdDe(token) {
     const B = await novaSessao();
     await enviar(B, 'Bom dia'); const rb = await enviar(B, 'Tudo bem?');
     assert(!/Como posso te chamar/.test(valeriaDe(rb).text), 'insistiu no nome: ' + valeriaDe(rb).text);
-    const C = await novaSessao(); const rc = await enviar(C, 'Quero dar um presente');
+    const C = await novaSessao(); const rc = await enviar(C, 'Quero um porta vinho');
     assert(oai.stats.calls > n0, 'pedido de produto deve ir à IA'); assert(!/Visitante|Prazer/.test(valeriaDe(rc).text));
     assert((await db.collection('atendimentos').doc(await atdIdDe(C)).get()).data().nome.startsWith('Visitante'), 'pedido virou nome');
+  });
+
+  await test('IPH-5. presente genérico: qualifica ANTES (sem IA, sem restringir faixa); com orçamento/ocasião segue à IA', async () => {
+    const t = await novaSessao(); const n0 = oai.stats.calls;
+    const r = await enviar(t, 'Quero dar um presente');
+    eq(oai.stats.calls, n0, 'qualificação gastou IA'); assert(/faixa de valor/.test(valeriaDe(r).text) && !(valeriaDe(r).cards || []).length, valeriaDe(r).text);
+    assert(!/equipe|pessoa/i.test(valeriaDe(r).text), 'ofereceu humano');
+    const r2 = await enviar(t, 'Quero gastar até R$ 500'); assert(oai.stats.calls > n0, 'com orçamento deve ir à IA');
+    const t2 = await novaSessao(); const n1 = oai.stats.calls; await enviar(t2, 'Quero dar um presente para minha mãe, até R$ 300'); assert(oai.stats.calls > n1, 'já qualificado deve ir à IA');
+  });
+
+  await test('IPH-6. abertura contextual no produto (sem IA) e complemento sem afinidade vira pergunta de ambiente', async () => {
+    const n0 = oai.stats.calls;
+    const s1 = await call('/session', { method: 'POST', body: { pagePath: '/products/' + SINGLE.handle } });
+    assert(/Quer saber mais sobre/.test(s1.json.disclosure) && s1.json.disclosure.includes(SINGLE.title.split(' | ')[0].replace(/\s+(?:em|de)\s+Acr[ií]lico/i, '').trim()), s1.json.disclosure);
+    const s2 = await call('/session', { method: 'POST', body: { pagePath: '/products/inexistente-xyz' } }); assert(/Como posso te chamar/.test(s2.json.disclosure) && !/Quer saber mais sobre/.test(s2.json.disclosure));
+    eq(oai.stats.calls, n0, 'abertura gastou IA');
   });
 
   await test('IPH-2. personalização → "Quero enviar": botão do WhatsApp garantido pelo backend (sem IA), número Vitre, resumo do que já se sabe, ERP registra, sem e-mail/token na URL, carrinho intocado', async () => {

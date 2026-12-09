@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.4.0-fase2 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.0-fase2 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -26,6 +26,9 @@
   var STORE_ORIGIN = location.origin;
   var LS_KEY = "vitre_valeria_session_v1";
   var SS_STATUS = "vitre_valeria_status_v1";
+  var LS_LAST = "vitre_valeria_last_v1";   // última atividade (continuidade entre visitas)
+  var SS_VISIT = "vitre_valeria_visit_v1"; // visita atual (aba) já decidiu continuar
+  var VISIT_GAP_MS = 30 * 60 * 1000;
 
   var state = {
     token: null, open: false, sending: false, lastTs: 0, ids: {}, pollTimer: null,
@@ -84,8 +87,11 @@
     "@media (max-width:640px){.launcher{" + POSITION + ":14px;padding:10px 14px 10px 10px;max-width:calc(100vw - 28px);min-height:48px}.launcher .lbl{white-space:normal;text-align:left;line-height:1.15;max-width:150px;font-size:13px}.launcher .lblL{display:block}.launcher .lblS{display:none}.launcher .dot{width:30px;height:30px;font-size:14px;flex:none}",
     ".root.is-open .launcher{display:none}",
     ".launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
+    ".launcher.compact .lbl{display:none !important}.launcher.compact{padding:9px;gap:0;min-height:0}",
     ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
     ".panel.open{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
+    // Teclado aberto: o painel preenche a área visual (sem padding de área segura, que só vale com o teclado fechado).
+    ".panel.kb{top:var(--kb-top,0px) !important;bottom:auto !important;height:var(--kb-h,100%) !important;max-height:var(--kb-h,100%);padding-bottom:0 !important;border-radius:0;animation:none}.panel.kb .grab{display:none}",
     ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
     ".comp{padding-bottom:10px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
     "@supports (height:1dvh){@media (max-width:640px){.panel{height:var(--sheet-h,82dvh)}.panel.full{height:100dvh}}}",
@@ -184,12 +190,14 @@
     menuEl = el("div", { class: "menu", role: "menu" }, [
       el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); showHandoffForm(); } }),
       el("button", { type: "button", text: "Meu carrinho", "data-cartview": "1", onclick: function () { menuEl.classList.remove("on"); showCart(); } }),
+      el("button", { type: "button", text: "Iniciar nova conversa", "data-newconv": "1", onclick: function () { menuEl.classList.remove("on"); newConversation(); } }),
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
     ]);
     msgsEl = el("div", { class: "msgs", role: "log", "aria-live": "polite" });
     typingEl = el("div", { class: "typing", role: "status", "aria-live": "polite", "aria-label": "ValerIA está preparando a resposta" }, [el("i"), el("i"), el("i"), el("span", { class: "tl", text: "" })]);
     input = el("textarea", { rows: "1", maxlength: "600", placeholder: "Escreva sua mensagem…", "aria-label": "Mensagem" });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+    wireKeyboard();
     sendBtn = el("button", { type: "button", text: "Enviar", onclick: function () { send(); } });
     chipsEl = el("div", { class: "bar" }, chipsForPage().map(chip));    panel = el("div", { class: "panel", role: "dialog", "aria-label": "Chat Vitre Decor" }, [
       el("div", { class: "grab", "aria-hidden": "true" }),
@@ -223,7 +231,7 @@
   function isMobile() { return window.innerWidth <= 640; }
   function chipsForPage() {
     var p = location.pathname || "";
-    if (/\/products\//.test(p)) return ["Qual o tamanho desse?", "O que combina com ele?", "Tem opção mais barata?"];
+    if (/\/products\//.test(p)) return ["Quais são as medidas?", "O que combina com essa peça?", "Como posso utilizar este produto?", "Tem opções semelhantes?"];
     if (/\/collections\//.test(p)) return ["Qual é o mais barato?", "O que é mais vendido?", "Presentes até R$ 300"];
     if (/^\/cart/.test(p)) return ["O que combina com meu carrinho?", "Presentes até R$ 300"];
     return ["Organização de maquiagem", "Mesa posta e cozinha", "Presentes até R$ 300", "Organização da casa"];
@@ -231,14 +239,34 @@
   // Painel inferior: altura ~82% da área visível; com o teclado aberto prioriza o campo de mensagem (visualViewport).
   function layoutPanel() {
     if (!panel) return;
-    if (!isMobile()) { panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
+    if (!isMobile()) { panel.classList.remove("kb"); panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
     var vv = window.visualViewport;
-    if (!vv) { panel.style.removeProperty("--sheet-h"); return; }
-    // Se o visitante deu zoom manual, as medidas do viewport visual não valem para o layout: volta ao padrão (nunca trava o zoom).
-    if (vv.scale && vv.scale > 1.02) { panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
-    var kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-    if (kb > 80) { panel.style.bottom = kb + "px"; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? Math.round(vv.height) + "px" : Math.round(vv.height * 0.96) + "px"); setTimeout(scroll, 50); }
-    else { panel.style.bottom = ""; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? "100%" : Math.round(vv.height * 0.82) + "px"); }
+    if (!vv) { panel.classList.remove("kb"); panel.style.removeProperty("--sheet-h"); return; }
+    // Zoom manual do visitante: as medidas do viewport visual não valem para o layout — volta ao padrão (o zoom nunca é travado).
+    if (vv.scale && vv.scale > 1.02) { panel.classList.remove("kb"); panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
+    var typing = false; try { typing = !!shadow && shadow.activeElement === input; } catch (e) {}
+    var kb = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+    // Teclado aberto = o viewport VISUAL encolheu (ou o campo está focado e o visual é bem menor que o layout). Nesse modo o painel ocupa EXATAMENTE
+    // a área visual (top = offsetTop, height = vv.height): a base fica rente ao teclado, sem faixa da loja embaixo e sem depender de innerHeight/dvh.
+    var kbOpen = kb > 80 || (typing && vv.height < window.innerHeight * 0.85);
+    if (kbOpen) {
+      panel.classList.add("kb");
+      panel.style.setProperty("--kb-top", Math.max(0, Math.round(vv.offsetTop)) + "px");
+      panel.style.setProperty("--kb-h", Math.round(vv.height) + "px");
+      panel.style.bottom = "";
+      setTimeout(scroll, 50);
+    } else {
+      panel.classList.remove("kb");
+      panel.style.bottom = "";
+      panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? "100%" : Math.round(vv.height * 0.82) + "px");
+    }
+  }
+  // O iOS anima o teclado: reavalia em instantes (os eventos do visualViewport às vezes chegam antes do fim da animação) e restaura a rolagem da loja.
+  var scrollBeforeKb = null;
+  function settleLayout() { [0, 120, 320, 650].forEach(function (ms) { setTimeout(layoutPanel, ms); }); }
+  function wireKeyboard() {
+    input.addEventListener("focus", function () { if (isMobile()) { scrollBeforeKb = window.scrollY; settleLayout(); } });
+    input.addEventListener("blur", function () { settleLayout(); if (scrollBeforeKb !== null) { var y = scrollBeforeKb; scrollBeforeKb = null; setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 350); } });
   }
   // O botão sobe sozinho quando há barra fixa de compra (ex.: "Adicionar ao carrinho") no rodapé da loja.
   function liftAboveStoreBars() {
@@ -268,22 +296,40 @@
   // Nunca cobre controles de compra: se o botão da ValerIA sobrepuser "Adicionar ao carrinho", "Comprar agora",
   // seletor de variante ou "Finalizar compra" da loja, ele se recolhe até a rolagem liberar o espaço.
   var BUY_SEL = 'button[name="add"],form[action*="/cart/add"] [type="submit"],.product-form__submit,[data-add-to-cart],.shopify-payment-button button,variant-selects,variant-radios,fieldset.product-form__input,a[href*="/checkout"],button[name="checkout"]';
+  // Preço, preço promocional, desconto no Pix, parcelamento, quantidade e variantes também são protegidos (a leitura deles ajuda a vender).
+  var INFO_SEL = '.price,.price__container,.product__pix,.product__installments,[class*="price-item"],[class*="pix"],[class*="installment"],[class*="parcel"],quantity-input,.quantity,.product-form__quantity';
+  // Retângulo "justo" do conteúdo (texto) — o bloco inteiro costuma ocupar a largura toda e geraria falso positivo.
+  function tightRect(n) {
+    try { var rg = document.createRange(); rg.selectNodeContents(n); var r = rg.getBoundingClientRect(); if (r.width > 4 && r.height > 4) return r; } catch (e) {}
+    return n.getBoundingClientRect();
+  }
+  function overlaps(r, lr) { return r.width >= 8 && r.height >= 8 && r.bottom >= 0 && r.top <= window.innerHeight && r.left < lr.right + 6 && r.right > lr.left - 6 && r.top < lr.bottom + 6 && r.bottom > lr.top - 6; }
+  var lmode = "normal", pendMode = "normal", pendAt = 0;
+  // Modo do botão: normal (com texto) → compacto (só o ícone, mesmo canto) → recolhido. Troca só depois de ~450 ms estável (sem pular durante a rolagem).
   function avoidBuyControls() {
     if (!launcherEl || state.open) return;
-    var lr = launcherEl.getBoundingClientRect(); var hit = false;
-    try {
-      document.querySelectorAll(BUY_SEL).forEach(function (n) {
-        if (hit || (host && host.contains(n))) return;
-        var r = n.getBoundingClientRect();
-        if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight) return;
-        if (r.left < lr.right + 6 && r.right > lr.left - 6 && r.top < lr.bottom + 6 && r.bottom > lr.top - 6) hit = true;
-      });
-    } catch (e) {}
-    launcherEl.classList.toggle("away", hit);
+    function hitAt(compact) {
+      launcherEl.classList.toggle("compact", compact); launcherEl.classList.remove("away");
+      var lr = launcherEl.getBoundingClientRect(), hit = false;
+      try {
+        document.querySelectorAll(BUY_SEL).forEach(function (n) { if (hit || (host && host.contains(n))) return; if (overlaps(n.getBoundingClientRect(), lr)) hit = true; });
+        if (!hit) document.querySelectorAll(INFO_SEL).forEach(function (n) { if (hit || (host && host.contains(n))) return; if (overlaps(tightRect(n), lr)) hit = true; });
+      } catch (e) {}
+      return hit;
+    }
+    var want = "normal";
+    if (hitAt(false)) want = hitAt(true) ? "away" : "compact";
+    // devolve ao modo vigente enquanto aguarda a estabilidade
+    var apply = function (m) { launcherEl.classList.toggle("compact", m === "compact"); launcherEl.classList.toggle("away", m === "away"); lmode = m; };
+    if (want === lmode) { apply(lmode); pendMode = want; return; }
+    apply(lmode);
+    var now = Date.now();
+    if (pendMode !== want) { pendMode = want; pendAt = now; return; }
+    if (now - pendAt >= 450) apply(want);
   }
   var launcherEl = null;
   function setupMobile() {
-    var t = null; var later = function () { if (t) return; t = setTimeout(function () { t = null; liftAboveStoreBars(); }, 200); };
+    var t = null; var later = function () { if (t) return; t = setTimeout(function () { t = null; liftAboveStoreBars(); setTimeout(avoidBuyControls, 500); }, 200); };
     window.addEventListener("scroll", later, { passive: true }); window.addEventListener("resize", function () { later(); layoutPanel(); });
     if (window.visualViewport) { window.visualViewport.addEventListener("resize", layoutPanel); window.visualViewport.addEventListener("scroll", layoutPanel); }
     setInterval(liftAboveStoreBars, 2500); setTimeout(liftAboveStoreBars, 400);
@@ -580,7 +626,7 @@
     state.started = true;
     try { state.token = localStorage.getItem(LS_KEY); } catch (e) { state.token = null; }
     setTyping(true);
-    api("/session", { method: "POST", body: {} }).then(function (r) {
+    api("/session", { method: "POST", body: { pagePath: location.pathname } }).then(function (r) {
       setTyping(false);
       if (!r.ok) { addSystem(r.code === "CHANNEL_DISABLED" ? "O chat está indisponível no momento. Você pode falar com a gente pelo WhatsApp da loja." : "Não consegui abrir o chat agora. Tente novamente em instantes."); state.started = false; return; }
       if (r.token) { state.token = r.token; try { localStorage.setItem(LS_KEY, r.token); } catch (e) {} }
@@ -593,6 +639,8 @@
       if ((r.messages || []).length) chipsEl.style.display = "none";
       applyState(r.state);
       startPolling();
+      maybeAskContinue(r);
+      touchVisit();
     }).catch(function () { setTyping(false); state.started = false; addSystem("Sem conexão no momento. Tente novamente em instantes."); });
   }
 
@@ -602,6 +650,7 @@
     if (text.length > 600) text = text.slice(0, 600);
     input.value = "";
     chipsEl.style.display = "none";
+    touchVisit();
     var cid = rid();
     var local = { id: "local_" + cid, from: "visitor", text: text, createdAt: 0 };
     // Achado na homologação real: o poll podia trazer a cópia do servidor (v_<cid>) antes da
@@ -739,6 +788,44 @@
     ]);
     msgsEl.insertBefore(form, typingEl);
     scroll();
+  }
+
+
+  // ── continuidade: continuar de onde parou OU iniciar nova conversa (diferente de APAGAR os dados) ─────────────────
+  function touchVisit() { try { localStorage.setItem(LS_LAST, String(Date.now())); } catch (e) {} }
+  function humanInProgress() { return !!(state.aguardandoHumano || state.modo === "humano"); }
+  function maybeAskContinue(r) {
+    // Só quando HÁ conversa anterior e é uma NOVA visita (aba nova ou ausência > 30 min); nunca ao navegar, minimizar ou reabrir na mesma jornada.
+    var had = (r.messages || []).some(function (m) { return m && m.from === "visitor"; });
+    var last = 0; try { last = Number(localStorage.getItem(LS_LAST) || 0); } catch (e) {}
+    var seen = false; try { seen = !!sessionStorage.getItem(SS_VISIT); } catch (e) {}
+    var fresh = !seen || (last && Date.now() - last > VISIT_GAP_MS);
+    try { sessionStorage.setItem(SS_VISIT, "1"); } catch (e) {}
+    if (!r.resumed || !had || !fresh) return;
+    var nome = r.visitorName && /^[A-Za-zÀ-ÿ' -]{2,30}$/.test(r.visitorName) ? ", " + r.visitorName : "";
+    var human = humanInProgress();
+    var acts = [el("button", { type: "button", class: "go", text: "Continuar atendimento", onclick: function () { box.remove(); scroll(); } })];
+    if (!human) acts.push(el("button", { type: "button", class: "sec", text: "Iniciar nova conversa", onclick: function () { box.remove(); newConversation(true); } }));
+    var box = el("div", { class: "box" }, [
+      el("div", { text: "Que bom ter você de volta" + nome + "! 🤍 Quer continuar de onde paramos ou posso te ajudar a encontrar algo novo?" }),
+      human ? el("div", { class: "sub", text: "Você tem um atendimento com a equipe em andamento — por isso a opção é continuar por aqui." }) : null,
+      el("div", { class: "acts" }, acts),
+    ]);
+    msgsEl.insertBefore(box, typingEl); scroll();
+  }
+  var lastRestart = 0;
+  function newConversation(silent) {
+    if (humanInProgress()) { addSystem("Há um atendimento com a equipe em andamento. Continue por aqui para não perder o retorno deles."); return; }
+    if (Date.now() - lastRestart < 8000) return;
+    lastRestart = Date.now();
+    // Nova SESSÃO: não apaga nada (a conversa anterior fica guardada), não mexe no carrinho da loja e não mistura os contextos.
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    stopPolling();
+    state.token = null; state.started = false; state.ids = {}; state.lastTs = 0; state.tag = null;
+    while (msgsEl.firstChild) msgsEl.removeChild(msgsEl.firstChild);
+    msgsEl.appendChild(typingEl);
+    chipsEl.style.display = "";
+    start();
   }
 
   function forget() {
