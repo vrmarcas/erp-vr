@@ -94,18 +94,24 @@ function numerosDoVisitante(v: string, ctx: VitreToolContext): boolean {
   return nums.every((n) => texto.includes(n) || texto.includes(n.replace(".", ",")) || texto.includes(n.replace(",", ".")));
 }
 
-export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null }): string {
+export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null; finalidade?: string | null; cidade?: string | null }): string {
+  // Mensagem escrita COMO O CLIENTE (1ª pessoa), em parágrafos; campos vazios não aparecem; nada de "observações internas" (isso fica no ERP).
   const quem = w.nome ? `Olá! Sou ${w.nome}. ` : "Olá! ";
-  const linhas = [w.motivo === "pedido_do_cliente"
+  const abertura = w.motivo === "pedido_do_cliente"
     ? `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de continuar meu atendimento por aqui.`
-    : `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado.`];
-  if (w.produto) linhas.push(`Produto: ${w.produto}.`);
-  if (w.medidas) linhas.push(`Medidas desejadas: ${w.medidas}.`);
-  if (w.quantidade) linhas.push(`Quantidade: ${w.quantidade} ${w.quantidade === 1 ? "unidade" : "unidades"}.`);
-  if (w.personalizacao) linhas.push(`Personalização: ${w.personalizacao}.`);
-  if (w.observacao) linhas.push(`Observações: ${w.observacao}.`);
-  if (w.motivo !== "pedido_do_cliente") linhas.push("Gostaria de verificar a viabilidade e receber um orçamento.");
-  return linhas.join("\n").replace(/\.\./g, ".");
+    : `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado.`;
+  const fim = (t: string) => t.replace(/[\s.!?]+$/, "") + ".";
+  const blocos = [abertura];
+  if (w.produto) blocos.push(`*Produto:* ${fim(w.produto)}`);
+  if (w.personalizacao) blocos.push(`*Personalização:* ${fim(w.personalizacao)}`);
+  const extras: string[] = [];
+  if (w.medidas) extras.push(`*Medidas:* ${fim(w.medidas)}`);
+  if (w.quantidade) extras.push(`*Quantidade:* ${w.quantidade} ${w.quantidade === 1 ? "unidade" : "unidades"}.`);
+  if (w.finalidade) extras.push(`*Finalidade:* ${fim(w.finalidade)}`);
+  if (w.cidade) extras.push(`*Cidade:* ${fim(w.cidade)}`);
+  if (extras.length) blocos.push(extras.join("\n"));
+  if (w.motivo !== "pedido_do_cliente") blocos.push("Gostaria de verificar a viabilidade e receber um orçamento.");
+  return blocos.join("\n\n");
 }
 
 const HANDOFF_MOTIVOS = ["pedido_personalizado", "pedido_do_cliente", "pos_venda", "duvida_sem_dado", "insatisfacao", "outro"] as const;
@@ -250,10 +256,12 @@ export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
         produto: { type: ["string", "null"], description: "O que o visitante quer (ex.: organizador de maquiagem)." },
         medidas: { type: ["string", "null"], description: "Medidas que o visitante escreveu (ex.: 60 x 30 cm)." },
         quantidade: { type: ["integer", "null"] },
-        personalizacao: { type: ["string", "null"], description: "Personalização pedida (ex.: nome gravado)." },
-        observacao: { type: ["string", "null"], description: "Outro detalhe que o visitante disse (até 200 caracteres)." },
+        personalizacao: { type: ["string", "null"], description: "O pedido do visitante escrito em PRIMEIRA PESSOA, como ele diria (ex.: Gostaria de aumentar as medidas para comportar mais bonés)." },
+        finalidade: { type: ["string", "null"], description: "Para que vai usar, só se o visitante disse." },
+        cidade: { type: ["string", "null"], description: "Cidade, só se o visitante disse." },
+        observacao: { type: ["string", "null"], description: "Nota INTERNA para a equipe (não vai na mensagem do cliente)." },
       },
-      required: ["motivo", "produto", "medidas", "quantidade", "personalizacao", "observacao"],
+      required: ["motivo", "produto", "medidas", "quantidade", "personalizacao", "finalidade", "cidade", "observacao"],
     },
   },
   {
@@ -414,7 +422,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
     }
 
     if (name === "encaminhar_whatsapp") {
-      const o = obj(rawArgs, ["motivo", "produto", "medidas", "quantidade", "personalizacao", "observacao"]);
+      const o = obj(rawArgs, ["motivo", "produto", "medidas", "quantidade", "personalizacao", "finalidade", "cidade", "observacao"]);
       const motivo = str(o.motivo, "motivo", 40);
       if (!(WHATSAPP_MOTIVOS as readonly string[]).includes(motivo)) return fail("VALIDATION_ERROR", "motivo inválido");
       if (!ctx.whatsappNumber || !ctx.performWhatsappForward) return fail("WHATSAPP_UNAVAILABLE", "WhatsApp comercial não configurado — use solicitar_atendimento_humano");
@@ -426,8 +434,10 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const personalizacao = semDadosPessoais(optStr(o.personalizacao, 150));
       let observacao = semDadosPessoais(optStr(o.observacao, 200));
       if (observacao && !numerosDoVisitante(observacao, ctx)) observacao = null;
+      let finalidade = semDadosPessoais(optStr(o.finalidade, 100)); if (finalidade && !writtenByVisitor(finalidade, ctx) && !numerosDoVisitante(finalidade, ctx)) finalidade = null;
+      const cidade = semDadosPessoais(optStr(o.cidade, 60)); const cidadeOk = cidade && writtenByVisitor(cidade, ctx) ? cidade : null;
       const base = { motivo, produto, medidas, quantidade, personalizacao, observacao };
-      const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: ctx.nomeCliente ?? null }))}`;
+      const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, finalidade, cidade: cidadeOk, nome: ctx.nomeCliente ?? null }))}`;
       const w: WhatsappForward = { ...base, url, label: motivo === "pedido_do_cliente" ? WHATSAPP_BUTTON_LABEL_CONTATO : WHATSAPP_BUTTON_LABEL };
       if (!ctx.whatsapp) await ctx.performWhatsappForward(w);
       ctx.whatsapp = w;

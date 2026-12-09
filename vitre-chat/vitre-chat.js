@@ -673,7 +673,7 @@
     var go = el("a", { class: "ok", role: "button", href: base, target: "_blank", rel: "noopener noreferrer", text: "Continuar pelo WhatsApp" });
     var buildMsg = function () {
       var m = String(resumo.value || "").trim(); var n = String(nome.value || "").trim();
-      if (m && n && m.toLowerCase().indexOf(n.toLowerCase()) < 0) m = "Olá! Sou " + n + ".\n" + m.replace(/^Olá!\s*/, "");
+      if (m && n && m.toLowerCase().indexOf(n.toLowerCase()) < 0) m = "Olá! Sou " + n + ". " + m.replace(/^Olá!\s*/, "");
       return m;
     };
     var syncHref = function () { var m = buildMsg(); go.setAttribute("href", base + "?text=" + encodeURIComponent(m.slice(0, 1500))); };

@@ -540,11 +540,19 @@ describe("encaminhamento ao WhatsApp", () => {
     expect(parseWebConfig({ whatsappNumber: "5562900000000" }).whatsappNumber).toBe("5562900000000");
     for (const bad of ["+5562900000000", "62900000000", "5562abc", "15550000000"]) expect(parseWebConfig({ whatsappNumber: bad }).whatsappNumber).toBeNull();
   });
+  test("padrão da mensagem: 1ª pessoa, parágrafos, títulos em negrito, sem observações internas nem campos vazios", () => {
+    const m = buildWhatsappMessage({ motivo: "personalizacao", produto: "Organizador de Bonés em Acrílico Asti", medidas: null, quantidade: null, personalizacao: "Gostaria de aumentar as medidas do organizador para comportar mais bonés", observacao: "Cliente interessado em peça sob medida (INTERNO)", nome: "Gabriel" });
+    expect(m).toBe("Olá! Sou Gabriel. Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado.\n\n*Produto:* Organizador de Bonés em Acrílico Asti.\n\n*Personalização:* Gostaria de aumentar as medidas do organizador para comportar mais bonés.\n\nGostaria de verificar a viabilidade e receber um orçamento.");
+    expect(m).not.toMatch(/Observa|INTERNO|Medidas|Quantidade/);
+    const x = buildWhatsappMessage({ motivo: "personalizacao", produto: "Asti", medidas: "60 × 30 cm", quantidade: 2, personalizacao: "Quero maior", observacao: null, finalidade: "Organização de perfumes", cidade: "Goiânia" });
+    expect(x).toContain("*Medidas:* 60 × 30 cm.\n*Quantidade:* 2 unidades.\n*Finalidade:* Organização de perfumes.\n*Cidade:* Goiânia.");
+    expect(decodeURIComponent(encodeURIComponent(x))).toBe(x);
+  });
   test("mensagem só com campos informados", () => {
     const m = buildWhatsappMessage({ motivo: "personalizacao", produto: "organizador", medidas: null, quantidade: 2, personalizacao: null, observacao: null });
     expect(m).toContain("orçamento personalizado");
-    expect(m).toContain("Produto: organizador.");
-    expect(m).toContain("Quantidade: 2 unidades.");
+    expect(m).toContain("*Produto:* organizador.");
+    expect(m).toContain("*Quantidade:* 2 unidades.");
     expect(m).not.toContain("Medidas");
     expect(m).not.toContain("Personalização");
     const c = buildWhatsappMessage({ motivo: "pedido_do_cliente", produto: null, medidas: null, quantidade: null, personalizacao: null, observacao: null });

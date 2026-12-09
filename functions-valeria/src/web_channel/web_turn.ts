@@ -76,8 +76,10 @@ export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: str
   const nomeProd = (l: { title: string; variantTitle: string | null }) => `${l.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "")}${l.variantTitle && l.variantTitle !== "Default Title" ? ` (variante ${l.variantTitle})` : ""}`;
   const produto = semDadosPessoais((a.cartLines.length ? a.cartLines.map(nomeProd).join("; ") : a.lastProductTitle) ?? null)?.slice(0, 120) ?? null;
   const quantidade = a.cartLines.length === 1 && a.cartLines[0].quantity > 0 && a.cartLines[0].quantity <= 100000 ? a.cartLines[0].quantity : null;
-  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) && !/^(quero|vou) enviar\.?$/i.test(t.trim())).map((t) => t.trim().replace(/\s+/g, " ")).filter((t) => t.length >= 6))).slice(0, 3).reverse();
-  const personalizacao = semDadosPessoais(falas.length ? "o cliente disse: " + falas.join(" / ") : null)?.slice(0, 150) ?? null;
+  // 1ª pessoa: usa as PRÓPRIAS palavras do cliente sobre a personalização (sem "tem como…?" nem o "quero enviar").
+  const limpa = (t: string) => t.trim().replace(/\s+/g, " ").replace(/[,;]?\s*(?:tem|d[aá]) como (?:personalizar|fazer|trocar)\??/i, "").replace(/\?+$/, "").replace(/^(outro|outra)[,:]?\s*/i, "").trim();
+  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) && !/^(quero|vou) enviar\.?$/i.test(t.trim())).map(limpa).filter((t) => t.length >= 6))).slice(0, 2).reverse();
+  const personalizacao = semDadosPessoais(falas.length ? falas.join(". ").replace(/^./, (c) => c.toUpperCase()) : "Gostaria de personalizar este produto")?.slice(0, 160) ?? null;
   const base = { motivo: "personalizacao" as const, produto, medidas: null, quantidade, personalizacao, observacao: a.sendImage ? "Cliente quer enviar a própria imagem pelo WhatsApp" : null };
   const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome }))}`;
   const w = { ...base, url, label: a.sendImage ? "Enviar minha imagem pelo WhatsApp" : WHATSAPP_BUTTON_LABEL };
