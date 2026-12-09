@@ -548,8 +548,8 @@ async function atdIdDe(token) {
   // ════════════════════════════════════════════════════════════════════════════════════
   // FASE 2 — carrinho, cross/upsell, combinações, métricas (recursos ligados por flag)
   // ════════════════════════════════════════════════════════════════════════════════════
-  const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true };
-  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false };
+  const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true };
+  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false };
   const lastReq = () => oai.stats.requests[oai.stats.requests.length - 1];
   const SINGLE = shop.products.find((p) => p.variants.length === 1 && p.variants[0].available);
   const MULTI = shop.products.find((p) => p.variants.length > 1);
@@ -792,6 +792,29 @@ async function atdIdDe(token) {
     await call('/forget', { method: 'POST', token: t, body: {} });
     d = (await db.collection('atendimentos').doc(id).get()).data();
     assert(d.encaminhadoWhatsapp === undefined && !d.telefoneE164, 'exclusão não limpou');
+  });
+
+
+  await test('F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado', async () => {
+    const t = await novaSessao();
+    const r1 = await enviar(t, 'LOJA troca e devolução');
+    const x1 = valeriaDe(r1).text; assert(/7 dias/.test(x1), 'troca: ' + x1);
+    const tool1 = JSON.stringify(lastReq().messages.filter((m) => m.role === 'tool').pop().content);
+    assert(!/Correios|5 a 15|SEDEX|PAC/i.test(tool1), 'prazo/transportadora vazou ao modelo: ' + tool1);
+    const r2 = await enviar(t, 'LOJA como limpar acrílico');
+    assert(/pano macio|sabão neutro/i.test(valeriaDe(r2).text), 'cuidados: ' + valeriaDe(r2).text);
+    const tool2 = JSON.stringify(lastReq().messages.filter((m) => m.role === 'tool').pop().content);
+    assert(!/evil\.example|https?:\/\//.test(tool2), 'link da página foi ao modelo');
+    const r3 = await enviar(t, 'LOJA coleção organização de maquiagem');
+    assert(/penteadeira|coleção/i.test(valeriaDe(r3).text), 'coleção: ' + valeriaDe(r3).text);
+    const r4 = await enviar(t, 'LOJA política de frete e prazo de entrega');
+    assert(/não tenho essa informação/i.test(valeriaDe(r4).text), 'frete não deveria ser respondido: ' + valeriaDe(r4).text);
+    const cache = (await db.collection('vitre_store_knowledge_cache').doc('current').get()).data();
+    assert(cache && cache.count >= 3 && !JSON.stringify(cache.passages).match(/Correios|SEDEX|evil\.example/), 'cache de conhecimento');
+    // recurso desligado: ferramenta some
+    await setCfg({ features: { ...F_ALL, knowledge: false } });
+    const t2 = await novaSessao(); await enviar(t2, 'LOJA troca'); assert(!lastReq().tools.includes('consultar_loja'), 'ferramenta exposta com recurso desligado');
+    await setCfg({ features: F_ALL });
   });
 
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);

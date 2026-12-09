@@ -27,6 +27,7 @@ import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
 import { autoCardsFromText, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { getKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
@@ -74,6 +75,8 @@ export function msgHandoff(cfg: WebChannelConfig, now = Date.now()): string {
 }
 
 export interface WebTurnDeps {
+  /** Fonte do conhecimento institucional (HTTP público da loja; no Emulator, a loja simulada). */
+  knowledgeSource?: (cfg: WebChannelConfig) => { base: string; fetchText: import("./store_knowledge").TextFetch };
   makeLlmClient: (cfg: WebChannelConfig) => LlmToolCallingClient | null;
   catalogSource: (cfg: WebChannelConfig) => CatalogSource;
   ipHash: string;
@@ -191,6 +194,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     : [];
 
   const feat = cfg.features;
+  const knowledge = feat.knowledge && deps.knowledgeSource ? await getKnowledge(cfg.storeBaseUrl, deps.knowledgeSource(cfg).base, deps.knowledgeSource(cfg).fetchText).catch(() => []) : [];
   const prods = catalog.snapshot?.products ?? [];
   const cartResolved = (feat.cartView || feat.cartAdd) && prods.length ? resolveCart(p.cartIn, prods) : null;
   const pageProduct = (feat.cartView || feat.cartAdd) ? productFromPagePath(prods, p.pagePath) : null;
@@ -199,6 +203,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   const ctx: VitreToolContext = {
     features: feat,
+    knowledge,
     nomeCliente: state.nomeCliente,
     cart: cartResolved?.lines ?? [],
     recusados: state.recusados ?? [],

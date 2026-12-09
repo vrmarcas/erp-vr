@@ -1,9 +1,9 @@
 {
-  "when": "2026-12-09T05:00:09.826Z",
-  "passed": 54,
+  "when": "2026-12-09T05:06:43.500Z",
+  "passed": 55,
   "failed": 0,
-  "openaiFakeCalls": 106,
-  "shopifyFakeCalls": 1,
+  "openaiFakeCalls": 116,
+  "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
     {
@@ -238,6 +238,10 @@
     },
     {
       "desc": "F2-WA. formulário do WhatsApp: resumo EDITADO pelo cliente vai ao ERP; clique ≠ envio; telefone só com autorização; sem e-mail; sem 2ª fila humana",
+      "ok": true
+    },
+    {
+      "desc": "F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado",
       "ok": true
     }
   ]

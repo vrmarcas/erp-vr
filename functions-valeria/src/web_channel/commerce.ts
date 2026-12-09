@@ -26,9 +26,11 @@ export interface WebFeatures {
   combos: boolean;
   /** Eventos comerciais (métricas pseudonimizadas). */
   metrics: boolean;
+  /** Conhecimento institucional da loja (coleções, políticas, páginas) por recuperação seletiva. */
+  knowledge: boolean;
 }
 
-export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false };
+export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false };
 
 export function parseFeatures(raw: unknown): WebFeatures {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

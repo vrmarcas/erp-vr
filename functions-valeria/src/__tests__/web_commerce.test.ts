@@ -17,7 +17,7 @@ const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "vitre_p
 const products: CatalogProduct[] = raw.map((p) => normalizeShopifyProduct(p as never, STORE)).filter((p): p is CatalogProduct => !!p);
 const single = products.find((p) => p.variants.length === 1 && p.available)!;
 const multi = products.find((p) => p.variants.length > 1 && p.variants.every((v) => v.available))!;
-const ALL: WebFeatures = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true };
+const ALL: WebFeatures = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true };
 
 function ctx(over: Partial<VitreToolContext> = {}): VitreToolContext {
   return {
@@ -39,7 +39,7 @@ describe("recursos da Fase 2 vêm desligados por padrão", () => {
     const names = schemasForFeatures(NO_FEATURES).map((t) => t.name);
     for (const n of ["propor_carrinho", "montar_combinacao", "sugerir_upgrade"]) expect(names).not.toContain(n);
     expect(schemasForFeatures(ALL).map((t) => t.name)).toEqual(expect.arrayContaining(["propor_carrinho", "montar_combinacao", "sugerir_upgrade"]));
-    expect(VITRE_TOOL_SCHEMAS.length).toBe(11);
+    expect(VITRE_TOOL_SCHEMAS.length).toBe(12);
   });
   test("mesmo se o modelo chamar à força, a ferramenta recusa (FEATURE_OFF) e nada é proposto", async () => {
     const c = ctx({ features: NO_FEATURES });
@@ -211,5 +211,24 @@ describe("humanização pelo nome (opcional, sem adivinhar)", () => {
   });
   test("resposta curta só vale na PRIMEIRA mensagem", () => {
     expect(nome("Marina", false)).toBeNull();
+  });
+});
+
+import { chunkText, mainContentText, sanitizeKnowledgeText, searchKnowledge } from "../web_channel/store_knowledge";
+describe("conhecimento institucional da loja", () => {
+  test("remove links, e-mails, transportadoras e prazos em dias (ainda não confirmados)", () => {
+    const t = sanitizeKnowledgeText("Troca em até 7 dias após o recebimento. Entrega em 5 a 15 dias úteis pelos Correios. Veja https://x.com e fale com a@b.com.");
+    expect(t).toContain("7 dias"); expect(t).not.toMatch(/Correios|5 a 15|https?:|@/);
+  });
+  test("extrai só o <main>, sem menu, rodapé, script nem formulário", () => {
+    const t = mainContentText("<header>MENU</header><script>x()</script><main><h1>Cuidados</h1><p>Use pano macio.</p><form>CAMPO</form></main><footer>RODAPÉ</footer>");
+    expect(t).toContain("Use pano macio"); expect(t).not.toMatch(/MENU|RODAPÉ|CAMPO|x\(\)/);
+  });
+  test("recuperação seletiva: no máximo 3 trechos curtos e só o que combina com o tema", () => {
+    const ps = [...chunkText("policy", "Troca e devolução", "https://v/p1", "Você pode solicitar troca ou devolução em até 7 dias. O produto deve estar sem uso."), ...chunkText("page", "Cuidados com o acrílico", "https://v/p2", "Limpe o acrílico com pano macio e sabão neutro."), ...chunkText("page", "Sobre a Vitre", "https://v/p3", "A Vitre cria peças autorais em acrílico.")];
+    expect(searchKnowledge(ps, "como limpar acrílico")[0].title).toBe("Cuidados com o acrílico");
+    expect(searchKnowledge(ps, "troca devolução").length).toBeLessThanOrEqual(3);
+    expect(searchKnowledge(ps, "qualquer outra coisa sem relação")).toEqual([]);
+    ps.forEach((p) => expect(p.text.length).toBeLessThanOrEqual(700));
   });
 });

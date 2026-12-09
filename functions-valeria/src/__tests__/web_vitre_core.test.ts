@@ -104,7 +104,7 @@ describe("catálogo Shopify (snapshot público real de vitredecor.com)", () => {
 });
 
 describe("ferramentas Vitre — permissões mínimas, validação e ausência de dado interno", () => {
-  test("11 ferramentas; só handoff, registro de contato e botão de WhatsApp têm efeito (nenhuma escreve preço/orçamento/financeiro)", () => {
+  test("12 ferramentas; só handoff, registro de contato e botão de WhatsApp têm efeito (nenhuma escreve preço/orçamento/financeiro)", () => {
     expect(VITRE_TOOL_SCHEMAS.map((t) => t.name).sort()).toEqual(Object.keys(VITRE_TOOL_EFFECTS).sort());
     expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n).sort()).toEqual(["encaminhar_whatsapp", "registrar_contato", "solicitar_atendimento_humano"]);
   });

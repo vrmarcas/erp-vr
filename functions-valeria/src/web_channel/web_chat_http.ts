@@ -23,6 +23,7 @@ import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { NO_FEATURES } from "./commerce";
 import { createSession, hashIp, isVerifiedTestKey, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
 import { getCatalog } from "./shopify_catalog";
+import { refreshKnowledge } from "./store_knowledge";
 import { registerWhatsappIntent } from "./web_atendimento_store";
 import { COMMERCE_EVENT_TYPES, ORIGINS, eventDedupeId, findVariant, sanitizeCartIn } from "./commerce";
 import { recordCommerceEvent } from "./web_atendimento_store";
@@ -52,6 +53,10 @@ export function defaultDeps(ipHash: string): WebTurnDeps {
       const base = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_OPENAI_BASE_URL ? process.env.VALERIA_WEB_OPENAI_BASE_URL : undefined;
       return new OpenAiToolCallingClient(key, 30_000, base);
     },
+    knowledgeSource: (cfg: WebChannelConfig) => ({
+      base: process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_SHOPIFY_BASE_URL ? process.env.VALERIA_WEB_SHOPIFY_BASE_URL : cfg.storeBaseUrl,
+      fetchText: (u: string) => fetch(u, { headers: { Accept: "text/html,application/json" }, signal: AbortSignal.timeout(8000) }) as never,
+    }),
     catalogSource: (cfg: WebChannelConfig) => {
       const fetchBase = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_SHOPIFY_BASE_URL ? process.env.VALERIA_WEB_SHOPIFY_BASE_URL : cfg.storeBaseUrl;
       return new ShopifyPublicProductsSource(cfg.storeBaseUrl, fetch as never, 10, fetchBase);
@@ -267,6 +272,10 @@ export const valeriaWebCatalogSync = functions
     try {
       const snap = await refreshCatalog(new ShopifyPublicProductsSource(cfg.storeBaseUrl), cfg.storeBaseUrl);
       console.log(`[valeriaWebCatalogSync] ${snap.products.length} produtos atualizados.`);
+      if (cfg.features.knowledge) {
+        const kn = await refreshKnowledge(cfg.storeBaseUrl, cfg.storeBaseUrl, (u) => fetch(u, { headers: { Accept: "text/html,application/json" }, signal: AbortSignal.timeout(8000) }) as never);
+        console.log(`[valeriaWebCatalogSync] ${kn.length} trechos de conhecimento da loja.`);
+      }
     } catch (e) {
       console.error("[valeriaWebCatalogSync] falhou (snapshot anterior mantido):", (e as Error).message);
     }
