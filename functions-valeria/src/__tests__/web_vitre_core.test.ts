@@ -502,3 +502,16 @@ describe("achados da rodada real A–D (2ª passada)", () => {
     expect(r.text).toBe("Separei boas opções dentro do seu orçamento. O Cosenza sai por R$ 80,00.");
   });
 });
+
+import { stripUnconfirmedLogistics } from "../web_channel/vitre_web_tools";
+describe("prazos e transportadora não confirmados (decisão 2026-12-08)", () => {
+  test("remove transportadora e prazos em dias de produção/entrega", () => {
+    for (const f of ["Enviamos pelos Correios.", "Enviamos com Total Express e Correios.", "O prazo de produção é em média 06 à 08 dias úteis.", "Chega em 5 a 15 dias úteis.", "A entrega leva 10 dias corridos.", "Despachamos em 3 dias."]) {
+      expect(stripUnconfirmedLogistics("Ótima escolha! " + f).text).toBe("Ótima escolha!");
+    }
+  });
+  test("preserva troca/devolução, medidas e preço", () => {
+    const t = "Você tem 7 dias para troca ou devolução após o recebimento. Mede 30 cm e custa R$ 195,00.";
+    expect(stripUnconfirmedLogistics(t)).toEqual({ text: t, removed: 0 });
+  });
+});

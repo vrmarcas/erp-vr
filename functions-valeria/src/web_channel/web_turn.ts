@@ -26,7 +26,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, executeVitreTool, stripFalseCapabilities, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, executeVitreTool, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -264,6 +264,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     finalText = stripInternalMentions(finalText);
     const cap = stripFalseCapabilities(finalText);
     finalText = cap.text;
+    const logi = stripUnconfirmedLogistics(finalText);
+    if (logi.removed) finalText = (logi.text + " As opções e o prazo de entrega aparecem no carrinho ao informar o CEP. Se precisar de um prazo específico, posso chamar nossa equipe para confirmar.").trim();
     // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
     const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
