@@ -20,9 +20,11 @@ export interface WebConversationState {
   contatoInformado: boolean;
   /** Produtos que o visitante dispensou ("Agora não"): nunca voltam a ser sugeridos. */
   recusados: string[];
+  /** Nome que o visitante informou ("Como posso te chamar?"); null = não informado. */
+  nomeCliente: string | null;
 }
 
-export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [] };
+export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [], nomeCliente: null };
 
 const NUM_WORDS: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12, quinze: 15, vinte: 20 };
 
@@ -85,6 +87,8 @@ export function buildContextBlock(params: {
   cart?: { lines: Array<{ title: string; variantTitle: string | null; quantity: number; unitCents: number; variantId: string; productId: string }>; subtotalCents: number } | null;
   page?: CatalogProduct | null;
   recusados?: CatalogProduct[];
+  collection?: string | null;
+  pageVariant?: { title: string; variantTitle: string | null } | null;
 }): string {
   const { state } = params;
   const linhas: string[] = [];
@@ -107,6 +111,9 @@ export function buildContextBlock(params: {
   if (params.page) {
     linhas.push(`PÁGINA ATUAL: o visitante está vendo o produto "${params.page.title}" (id ${params.page.productId}). "Esse", "ele", "qual o tamanho" sem outro contexto se referem a ele.`);
   }
+  if (params.collection) linhas.push(`COLEÇÃO ATUAL: o visitante está navegando pela coleção "${params.collection}".`);
+  if (params.pageVariant) linhas.push(`VARIANTE SELECIONADA NA PÁGINA: ${params.pageVariant.variantTitle ?? params.pageVariant.title}.`);
+  if (state.nomeCliente) linhas.push(`NOME DO CLIENTE: ${state.nomeCliente} (use com naturalidade, de vez em quando; não em toda mensagem).`);
   if (params.cart) {
     if (params.cart.lines.length) {
       linhas.push("CARRINHO ATUAL DO VISITANTE (lido no navegador dele e conferido no catálogo; o valor oficial é sempre o do carrinho/checkout da loja):");
@@ -139,4 +146,36 @@ export function extractContact(text: string): { nome: string | null; email: stri
   const nm = text.match(/(?:meu nome (?:é|e)|me chamo|aqui (?:é|e) a?o?)\s+([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+){0,3})/);
   const nome = nm ? nm[1].trim().slice(0, 80) : null;
   return email || tel ? { nome, email, telefoneE164: tel } : null;
+}
+
+
+const NAME_STOP = new Set(["oi", "ola", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem", "sim", "nao", "obrigado", "obrigada", "ok", "teste", "ajuda", "preciso", "quero", "procuro", "gostaria", "presente", "presentes", "casa", "cozinha", "maquiagem", "organizacao", "mesa", "posta", "banheiro", "sala", "cafe", "vinho", "joias", "closet", "quadro", "decoracao", "organizador", "oi tudo", "tchau", "por", "favor", "preco", "valor", "frete", "pix", "promocao", "desconto", "cupom", "ver", "olhando", "so", "apenas", "pessoa", "equipe", "humano", "atendente", "vendedora", "whatsapp", "personalizado", "personalizacao", "orcamento", "outro", "outra", "mais", "menos", "barato", "caro", "grande", "pequeno", "tamanho", "cor", "preto", "branco", "transparente", "ola tudo"]);
+
+function titleCaseName(raw: string): string {
+  return raw.trim().split(/\s+/).slice(0, 3).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ").slice(0, 40);
+}
+
+/**
+ * Nome do cliente, SEM IA e sem adivinhação: só (a) frases explícitas ("me chamo X", "meu nome é X",
+ * "pode me chamar de X", "na verdade é X") ou (b) resposta curta e capitalizada à pergunta de abertura,
+ * quando for a PRIMEIRA mensagem e a palavra não for saudação/produto/termo comum do catálogo.
+ * Nunca trata "Procuro porta vinho" ou "Bandeja" como nome.
+ */
+export function extractVisitorName(text: string, opts: { firstMessage: boolean; vocab: Set<string> }): string | null {
+  const t = text.trim().replace(/[.!]+$/, "");
+  const ok = (cand: string): string | null => {
+    const words = cand.trim().split(/\s+/).filter(Boolean).slice(0, 3);
+    if (!words.length || words.some((w) => w.length < 2 || w.length > 20)) return null;
+    for (const w of words) { const n = normalizeText(w); if (NAME_STOP.has(n) || opts.vocab.has(n)) return null; }
+    return titleCaseName(words.join(" "));
+  };
+  const explicit = t.match(/(?:me chamo|meu nome (?:é|e|:)|pode me chamar de|aqui (?:é|e) (?:a|o)|na verdade (?:me chamo|meu nome (?:é|e)|é))\s+([A-Za-zÀ-ÿ]{2,20}(?:\s+[A-Za-zÀ-ÿ]{2,20}){0,2})/i);
+  if (explicit) {
+    const stop = /^(e|mas|que|procuro|quero|preciso|gostaria|queria|estou|to|tô)$/i;
+    const parts: string[] = [];
+    for (const w of explicit[1].split(/\s+/)) { if (stop.test(w)) break; parts.push(w); }
+    return ok(parts.join(" "));
+  }
+  if (opts.firstMessage && /^[A-ZÀ-Ý][A-Za-zÀ-ÿ]{1,19}(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ]{1,19})?$/.test(t)) return ok(t);
+  return null;
 }

@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.2.0-fase2 (2026-12-09)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.3.0-fase2 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -70,19 +70,28 @@
     ":host{all:initial}",
     "*{box-sizing:border-box;font-family:inherit}",
     ".root{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0D3A40;font-size:14px;line-height:1.45}",
-    ".launcher{position:fixed;bottom:" + OFFSET + "px;" + POSITION + ":20px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:11px 16px 11px 12px;border:none;border-radius:999px;background:#134F57;color:#fff;font-size:13.5px;font-weight:600;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 22px rgba(13,58,64,.28);transition:transform .15s ease,box-shadow .15s ease}",
+    ".launcher{position:fixed;bottom:calc(" + OFFSET + "px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:11px 16px 11px 12px;border:none;border-radius:999px;background:#134F57;color:#fff;font-size:13.5px;font-weight:600;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 22px rgba(13,58,64,.28);transition:transform .15s ease,box-shadow .15s ease}",
     ".launcher:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(13,58,64,.34)}",
     ".launcher:focus-visible{outline:3px solid #9FD3D8;outline-offset:2px}",
     ".launcher .dot{width:26px;height:26px;border-radius:50%;background:#EAF3F3;color:#134F57;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}",
     ".launcher .badge{min-width:18px;height:18px;border-radius:9px;background:#E8A33D;color:#fff;font-size:11px;display:none;align-items:center;justify-content:center;padding:0 5px}",
-    ".panel{position:fixed;bottom:" + (OFFSET + 64) + "px;" + POSITION + ":20px;z-index:2147483001;width:380px;max-width:calc(100vw - 24px);height:min(620px,calc(100vh - " + (OFFSET + 90) + "px));background:#fff;border-radius:18px;box-shadow:0 18px 50px rgba(13,58,64,.25);display:none;flex-direction:column;overflow:hidden;border:1px solid #DCE9EA}",
+    ".panel{position:fixed;bottom:calc(" + (OFFSET + 64) + "px + var(--lift,0px));" + POSITION + ":20px;z-index:2147483001;width:380px;max-width:calc(100vw - 24px);height:min(620px,calc(100vh - " + (OFFSET + 90) + "px));background:#fff;border-radius:18px;box-shadow:0 18px 50px rgba(13,58,64,.25);display:none;flex-direction:column;overflow:hidden;border:1px solid #DCE9EA}",
     ".panel.open{display:flex;animation:vv-in .18s ease-out}",
     "@keyframes vv-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}",
-    "@media (max-width:640px){.panel{left:0;right:0;bottom:0;top:0;width:100vw;max-width:100vw;height:100%;border-radius:0}.launcher{" + POSITION + ":14px;padding:9px}.launcher .lbl{display:none}.launcher .dot{width:34px;height:34px;font-size:15px}}",
+    ".lblS{display:none}.grab,.hdr .exp{display:none}",
+    // Mobile: botão COM texto (nunca só a letra), painel inferior (bottom sheet) e áreas seguras do iOS
+    "@media (max-width:640px){.launcher{" + POSITION + ":14px;padding:10px 14px 10px 10px;max-width:calc(100vw - 28px);min-height:48px}.launcher .lbl{display:block;white-space:normal;text-align:left;line-height:1.15;max-width:150px;font-size:13px}.launcher .dot{width:30px;height:30px;font-size:14px;flex:none}",
+    ".root.is-open .launcher{display:none}",
+    ".panel{left:0;right:0;top:auto;bottom:0;width:100%;max-width:100%;height:var(--sheet-h,82vh);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -10px 40px rgba(13,58,64,.28);will-change:transform}",
+    ".panel.open{animation:vv-up .22s ease-out}.panel.full{top:0;height:100%;border-radius:0}",
+    ".grab{display:block;width:40px;height:4px;border-radius:2px;background:rgba(255,255,255,.55);margin:8px auto 0;flex:none}.hdr{padding-top:10px}.hdr .exp{display:inline-block}",
+    ".comp{padding-bottom:10px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
+    "@supports (height:1dvh){@media (max-width:640px){.panel{height:var(--sheet-h,82dvh)}.panel.full{height:100dvh}}}",
+    "@media (max-width:359px){.lblL{display:none}.lblS{display:block}}",
+    "@keyframes vv-up{from{transform:translateY(100%)}to{transform:none}}",
     ".hdr{background:#134F57;color:#fff;padding:14px 14px 12px;display:flex;align-items:center;gap:10px}",
     ".hdr .av{width:36px;height:36px;border-radius:50%;background:#EAF3F3;color:#134F57;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:none}",
     ".hdr .t1{font-weight:700;font-size:15px}.hdr .t2{font-size:11.5px;opacity:.85}",
-    ".hdr .ia{font-size:10px;font-weight:700;background:rgba(255,255,255,.18);border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:middle}",
     ".hdr .sp{flex:1}.hdr button{background:transparent;border:none;color:#fff;cursor:pointer;font-size:20px;line-height:1;padding:4px 6px;border-radius:8px}",
     ".hdr button:hover{background:rgba(255,255,255,.12)}",
     ".msgs{flex:1;min-height:0;overflow-y:auto;padding:14px 12px;background:#F6FAFA;display:flex;flex-direction:column;gap:8px}",
@@ -109,7 +118,7 @@
     ".card select{width:100%;border:1px solid #CFE2E4;border-radius:8px;padding:5px;font-size:12px;color:#0D3A40;background:#fff}",
     ".card .qty{display:flex;align-items:center;gap:6px;font-size:12px;color:#41595C}.card .qty button{width:24px;height:24px;border:1px solid #CFE2E4;background:#fff;border-radius:6px;cursor:pointer;color:#134F57;font-weight:700}",
     ".card .quiet{margin-top:2px;border:none;background:none;color:#7A8E90;font-size:11px;cursor:pointer;text-decoration:underline}",
-    ".card .mini{display:flex;gap:6px;justify-content:center}.card .mini a{margin:0;background:none;color:#1E7A86;padding:2px;font-size:11.5px;text-decoration:underline}",
+    ".card .mini{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.card .mini a{margin:0;background:none;color:#1E7A86;padding:2px;font-size:11px;text-decoration:underline;white-space:nowrap;display:inline}",
     ".box{align-self:stretch;background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}",
     ".box h4{margin:0;font-size:13px;color:#134F57}.box .sub{font-size:11px;color:#7A8E90}",
     ".box .ln{display:flex;gap:8px;align-items:center}.box .ln img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#EEF5F5}.box .ln .t{flex:1;line-height:1.25}.box .ln .v{font-size:11px;color:#7A8E90}",
@@ -156,8 +165,8 @@
     var style = el("style"); style.textContent = CSS; shadow.appendChild(style);
     var root = el("div", { class: "root" });
     badgeEl = el("span", { class: "badge", "aria-hidden": "true" });
-    var launcher = el("button", { class: "launcher", type: "button", "aria-label": "Abrir chat com a ValerIA, assistente virtual da Vitre Decor", onclick: toggle }, [
-      el("span", { class: "dot", text: "V", "aria-hidden": "true" }), el("span", { class: "lbl", text: "Precisa de ajuda para escolher?" }), badgeEl,
+    var launcher = el("button", { class: "launcher", type: "button", "aria-label": "Abrir chat com a ValerIA, consultora virtual da Vitre Decor", onclick: toggle }, [
+      el("span", { class: "dot", text: "V", "aria-hidden": "true" }), el("span", { class: "lbl lblL", text: "Precisa de ajuda para escolher?" }), el("span", { class: "lbl lblS", text: "Ajuda para escolher?" }), badgeEl,
     ]);
     menuEl = el("div", { class: "menu", role: "menu" }, [
       el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); showHandoffForm(); } }),
@@ -169,19 +178,18 @@
     input = el("textarea", { rows: "1", maxlength: "600", placeholder: "Escreva sua mensagem…", "aria-label": "Mensagem" });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
     sendBtn = el("button", { type: "button", text: "Enviar", onclick: function () { send(); } });
-    chipsEl = el("div", { class: "bar" }, [
-      chip("Organização de maquiagem"), chip("Mesa posta e cozinha"), chip("Presentes até R$ 300"),
-      el("button", { class: "chip", type: "button", text: "Falar com a equipe", onclick: showHandoffForm }),
-    ]);
-    panel = el("div", { class: "panel", role: "dialog", "aria-label": "Chat Vitre Decor" }, [
+    chipsEl = el("div", { class: "bar" }, chipsForPage().map(chip));    panel = el("div", { class: "panel", role: "dialog", "aria-label": "Chat Vitre Decor" }, [
+      el("div", { class: "grab", "aria-hidden": "true" }),
       el("div", { class: "hdr" }, [
         el("div", { class: "av", text: "V", "aria-hidden": "true" }),
         el("div", {}, [
-          el("div", { class: "t1" }, [document.createTextNode("ValerIA"), el("span", { class: "ia", text: "IA" })]),
-          el("div", { class: "t2", text: "Assistente virtual · Vitre Decor" }),
+          el("div", { class: "t1", text: "ValerIA" }),
+          el("div", { class: "t2", text: "Consultora virtual · Vitre Decor" }),
         ]),
         el("div", { class: "sp" }),
         el("button", { type: "button", "aria-label": "Mais opções", text: "⋯", onclick: function () { menuEl.classList.toggle("on"); } }),
+        el("button", { type: "button", class: "exp", "aria-label": "Expandir ou reduzir o chat", text: "⤢", onclick: function () { panel.classList.toggle("full"); layoutPanel(); } }),
+        el("button", { type: "button", "aria-label": "Minimizar o chat (a conversa continua)", text: "–", onclick: toggle }),
         el("button", { type: "button", "aria-label": "Fechar chat", text: "×", onclick: toggle }),
       ]),
       menuEl,
@@ -189,12 +197,69 @@
       chipsEl,
       el("div", { class: "comp" }, [input, sendBtn]),
       el("div", { class: "foot" }, [
-        document.createTextNode("Assistente virtual com IA — confira preços e condições na página do produto. "),
+        document.createTextNode("A ValerIA é uma consultora virtual com inteligência artificial. Confira preços e condições na página do produto. "),
         el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Privacidade" }),
       ]),
     ]);
-    root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
+    rootEl = root; root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
+    setupMobile();
     msgsEl.appendChild(typingEl);
+  }
+
+  var rootEl = null;
+  function isMobile() { return window.innerWidth <= 640; }
+  function chipsForPage() {
+    var p = location.pathname || "";
+    if (/\/products\//.test(p)) return ["Qual o tamanho desse?", "O que combina com ele?", "Tem opção mais barata?"];
+    if (/\/collections\//.test(p)) return ["Qual é o mais barato?", "O que é mais vendido?", "Presentes até R$ 300"];
+    if (/^\/cart/.test(p)) return ["O que combina com meu carrinho?", "Presentes até R$ 300"];
+    return ["Organização de maquiagem", "Mesa posta e cozinha", "Presentes até R$ 300", "Organização da casa"];
+  }
+  // Painel inferior: altura ~82% da área visível; com o teclado aberto prioriza o campo de mensagem (visualViewport).
+  function layoutPanel() {
+    if (!panel) return;
+    if (!isMobile()) { panel.style.bottom = ""; panel.style.removeProperty("--sheet-h"); return; }
+    var vv = window.visualViewport;
+    if (!vv) { panel.style.removeProperty("--sheet-h"); return; }
+    var kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    if (kb > 80) { panel.style.bottom = kb + "px"; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? Math.round(vv.height) + "px" : Math.round(vv.height * 0.96) + "px"); setTimeout(scroll, 50); }
+    else { panel.style.bottom = ""; panel.style.setProperty("--sheet-h", panel.classList.contains("full") ? "100%" : Math.round(vv.height * 0.82) + "px"); }
+  }
+  // O botão sobe sozinho quando há barra fixa de compra (ex.: "Adicionar ao carrinho") no rodapé da loja.
+  function liftAboveStoreBars() {
+    if (!rootEl) return;
+    var lift = 0;
+    try {
+      var xs = [window.innerWidth * 0.2, window.innerWidth * 0.5, window.innerWidth * 0.85];
+      xs.forEach(function (x) {
+        document.elementsFromPoint(x, window.innerHeight - 3).forEach(function (n) {
+          if (n === host || (host && host.contains(n))) return;
+          var c = n, depth = 0;
+          while (c && c !== document.body && depth++ < 8) {
+            var cs = getComputedStyle(c);
+            if ((cs.position === "fixed" || cs.position === "sticky") && c.getBoundingClientRect().height < 220) {
+              var r = c.getBoundingClientRect();
+              if (r.width > window.innerWidth * 0.4 && r.bottom >= window.innerHeight - 2) lift = Math.max(lift, Math.round(window.innerHeight - r.top));
+              break;
+            }
+            c = c.parentElement;
+          }
+        });
+      });
+    } catch (e) {}
+    rootEl.style.setProperty("--lift", Math.min(lift, 180) + "px");
+  }
+  function setupMobile() {
+    var t = null; var later = function () { if (t) return; t = setTimeout(function () { t = null; liftAboveStoreBars(); }, 200); };
+    window.addEventListener("scroll", later, { passive: true }); window.addEventListener("resize", function () { later(); layoutPanel(); });
+    if (window.visualViewport) { window.visualViewport.addEventListener("resize", layoutPanel); window.visualViewport.addEventListener("scroll", layoutPanel); }
+    setInterval(liftAboveStoreBars, 2500); setTimeout(liftAboveStoreBars, 400);
+    // Deslizar para baixo no cabeçalho/alça minimiza (só no mobile; a conversa continua).
+    var y0 = null, dy = 0;
+    var start = function (e) { if (!isMobile() || !e.touches || e.touches.length !== 1) return; y0 = e.touches[0].clientY; dy = 0; };
+    var move = function (e) { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = "translateY(" + dy + "px)"; };
+    var end = function () { if (y0 === null) return; var d = dy; y0 = null; dy = 0; if (d > 90) { panel.style.transform = ""; if (state.open) toggle(); } else { panel.style.transform = ""; } };
+    Array.prototype.forEach.call(panel.querySelectorAll(".hdr,.grab"), function (n) { n.addEventListener("touchstart", start, { passive: true }); n.addEventListener("touchmove", move, { passive: true }); n.addEventListener("touchend", end); n.addEventListener("touchcancel", end); });
   }
 
   function chip(label) {
@@ -341,7 +406,13 @@
         btn.removeAttribute("data-busy");
         if (!r.ok) {
           btn.disabled = false; msg.className = "msg e"; msg.textContent = r.msg || "Não foi possível agora.";
-          if (r.changed) p.items.forEach(function (i) { i.unitCents = r.changed; }); // próxima confirmação usa o preço vigente
+          if (r.changed) {
+            // Preço mudou na loja: mostra o valor vigente e exige nova confirmação (nunca adiciona com preço desatualizado).
+            p.items.forEach(function (i) { i.unitCents = r.changed; });
+            p.totalCents = p.items.reduce(function (t, i) { return t + i.unitCents * i.quantity; }, 0);
+            var nb = renderProposal(p);
+            if (nb && box.parentNode) { box.parentNode.replaceChild(nb, box); var nm = nb.querySelector(".msg"); if (nm) { nm.className = "msg e"; nm.textContent = r.msg; } }
+          }
           return;
         }
         btn.setAttribute("data-done", "1"); msg.className = "msg k"; msg.textContent = p.kind === "remove" ? "✓ Removido do carrinho." : p.kind === "change" ? "✓ Quantidade atualizada." : "✓ Adicionado ao carrinho.";
@@ -447,6 +518,8 @@
   function toggle() {
     state.open = !state.open;
     panel.classList.toggle("open", state.open);
+    if (rootEl) rootEl.classList.toggle("is-open", state.open);
+    if (state.open) layoutPanel(); else { panel.style.transform = ""; }
     if (state.open) {
       state.unread = 0; updateBadge();
       if (!state.started) start(); else startPolling();
@@ -491,6 +564,7 @@
     cartLinesForServer().then(function (cartLines) {
       var body = { text: text, clientMessageId: cid, pagePath: location.pathname, after: state.lastTs };
       if (cartLines.length || F().cartView) body.cart = cartLines;
+      try { var pv = document.querySelector('form[action*="/cart/add"] [name="id"]'); if (pv && /^\d{5,20}$/.test(String(pv.value))) body.pageVariantId = String(pv.value); } catch (e) {}
       return api("/message", { method: "POST", body: body });
     }).then(function (r) {
       setTyping(false); setBusy(false);

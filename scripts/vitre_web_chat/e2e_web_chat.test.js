@@ -734,6 +734,34 @@ async function atdIdDe(token) {
     await setCfg({ features: F_ALL });
   });
 
+
+  await test('F2-NOME. "Como posso te chamar?": só o nome → registrado no ERP sem gastar IA; pedido de produto NÃO vira nome; frase explícita vale e vai ao contexto', async () => {
+    const A = await novaSessao();
+    const n0 = oai.stats.calls;
+    const r = await enviar(A, 'Marina');
+    eq(r.status, 200); eq(oai.stats.calls, n0, 'gastou IA só para registrar o nome');
+    assert(/Prazer, Marina/.test(valeriaDe(r).text), 'resposta: ' + valeriaDe(r).text);
+    const dA = (await db.collection('atendimentos').doc(await atdIdDe(A)).get()).data();
+    eq(dA.nome, 'Marina'); assert(dA.visitanteNumero >= 1001, 'número do visitante preservado'); eq(dA.webContext.nomeCliente, 'Marina');
+    const B = await novaSessao();
+    await enviar(B, 'Procuro um porta vinho');
+    const dB = (await db.collection('atendimentos').doc(await atdIdDe(B)).get()).data();
+    assert(/^Visitante #\d+$/.test(dB.nome), 'tratou pedido como nome: ' + dB.nome);
+    const C = await novaSessao();
+    await enviar(C, 'Meu nome é carla e procuro uma bandeja');
+    const dC = (await db.collection('atendimentos').doc(await atdIdDe(C)).get()).data(); eq(dC.nome, 'Carla');
+    assert(/NOME DO CLIENTE: Carla/.test(String(lastReq().system)), 'nome fora do contexto do modelo');
+    // sem exigir identificação nem coletar contato
+    assert(!dC.email && !dC.telefoneE164 && !dC.consentimentoContato, 'coletou contato junto com o nome');
+    // correção do nome
+    await enviar(C, 'na verdade me chamo Carolina');
+    eq((await db.collection('atendimentos').doc(await atdIdDe(C)).get()).data().nome, 'Carolina');
+    // apagar a conversa remove o nome (volta a Visitante #N)
+    await call('/forget', { method: 'POST', token: C, body: {} });
+    const dC2 = (await db.collection('atendimentos').doc(await atdIdDe(C)).get()).data();
+    assert(/dados excluídos/.test(dC2.nome) && dC2.webContext === undefined, 'nome sobrou após exclusão: ' + dC2.nome);
+  });
+
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);
   console.log(`\n${passed} passaram, ${failed} falharam.`);
   require('fs').writeFileSync(path.join(__dirname, 'e2e_last_result.json'), JSON.stringify({ when: new Date().toISOString(), passed, failed, openaiFakeCalls: oai.stats.calls, shopifyFakeCalls: shop.stats.calls, erpExternalCalls: axiosCalls.length, evidencias }, null, 2));

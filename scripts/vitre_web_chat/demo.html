@@ -17,7 +17,9 @@
 </style>
 </head>
 <body>
-<header><span class="logo">VITRE DECOR</span><span style="font-family:sans-serif;font-size:13px">🛒 Carrinho (0)</span></header>
+<header><span class="logo">VITRE DECOR</span><a class="icon-btn cart-btn is-empty" href="/cart" aria-label="Carrinho" style="font-family:sans-serif;font-size:13px;text-decoration:none">🛒 Carrinho <b class="cart-count">0</b></a></header>
+<style>.cart-btn.is-empty{display:none}.stickyatc{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px 16px;display:none;font-family:sans-serif;z-index:50}@media(max-width:640px){.stickyatc{display:flex;justify-content:space-between;align-items:center}}</style>
+<div class="stickyatc"><span>Cesena · R$ 265,00</span><button style="background:#134F57;color:#fff;border:0;border-radius:8px;padding:12px 18px;font-weight:700">Adicionar ao carrinho</button></div>
 <main>
   <div class="aviso">Página de DEMONSTRAÇÃO local para testar o widget (Emulator). Não é a loja real e não tem checkout.</div>
   <h2>Mais vendidos</h2>
@@ -28,10 +30,10 @@
     <div class="p"><div class="img"></div>Organizador Siena</div>
   </div>
 </main>
-<a class="wa" href="#" onclick="return false">💬 Precisa de ajuda? (WhatsApp)</a>
+
 <script src="/vitre-chat/vitre-chat.js" defer
         data-api="http://127.0.0.1:5001/demo-erp-homolog/us-central1/valeriaWebChat"
-        data-position="left"
+        data-position="right"
         data-privacy-url="https://vitredecor.com/policies/privacy-policy"></script>
 </body>
 </html>

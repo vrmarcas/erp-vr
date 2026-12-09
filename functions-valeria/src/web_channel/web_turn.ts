@@ -24,10 +24,11 @@ import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConv
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
-import { appendMessage, recordCommerceEvent, registerWhatsappForward, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
+import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
 import { autoCardsFromText, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
-import { productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
+import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
+import { extractVisitorName } from "./conversation_context";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
 
 export const WEB_CHANNEL_ID = "web_vitre";
@@ -95,6 +96,8 @@ export async function handleVisitorMessage(params: {
   pagePath: string | null;
   /** Carrinho do visitante (ids + quantidades, lido por ele em /cart.js) — só usado com cartView ligado. */
   cartIn?: CartLineIn[];
+  /** Variante selecionada na página do produto (id público do formulário da loja). */
+  pageVariantId?: string | null;
   deps: WebTurnDeps;
 }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = params;
@@ -139,6 +142,20 @@ export async function handleVisitorMessage(params: {
     return { kind: "DONE", aiReplied: false, reason: "AI_DISABLED" };
   }
 
+  // Nome ("Como posso te chamar?"): resposta só com o nome não gasta IA; frases explícitas ("me chamo X") valem em qualquer momento.
+  const nameCat = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
+  const vocab = new Set<string>();
+  for (const pr of nameCat.snapshot?.products ?? []) for (const w of normalizeText(`${pr.title} ${pr.category} ${pr.environments.join(" ")}`).split(" ")) if (w.length >= 3) vocab.add(w);
+  const priorUser = (await loadHistoryForLlm(session.atendimentoId, 4, rec.messageId)).filter((m) => m.role === "user").length;
+  const nomeDetectado = extractVisitorName(text, { firstMessage: priorUser === 0, vocab });
+  if (nomeDetectado) {
+    await saveVisitorName(session.atendimentoId, nomeDetectado, now());
+    if (normalizeText(text) === normalizeText(nomeDetectado)) {
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Prazer, ${nomeDetectado.split(" ")[0]}! O que você está procurando hoje — algo para organizar, decorar ou presentear?`, cards: [], actorName: "ValerIA", idempotencyKey: `reply_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "NAME_CAPTURED", costUsd: 0 }, now: now() });
+      return { kind: "DONE", aiReplied: true, reason: "NAME_CAPTURED" };
+    }
+  }
+
   const reservationKey = `${session.atendimentoId}__${rec.messageId}`;
   const budget = await reserveChannelBudget(budgetCfg(cfg), reservationKey, now());
   if (!budget.allowed) {
@@ -150,13 +167,13 @@ export async function handleVisitorMessage(params: {
   if (!lock.acquired) return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
 
   try {
-    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [] });
+    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [], pageVariantId: params.pageVariantId ?? null });
   } finally {
     await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
   }
 }
 
-async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps; pagePath: string | null; cartIn: CartLineIn[] }): Promise<WebTurnOutcome> {
+async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps; pagePath: string | null; cartIn: CartLineIn[]; pageVariantId: string | null }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = p;
   const now = deps.now ?? Date.now;
   const startedAt = now();
@@ -166,6 +183,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   const visitorTexts = [p.text, ...history.filter((m) => m.role === "user").map((m) => m.text ?? "")];
   const prev = await getWebContext(session.atendimentoId);
   const state: WebConversationState = nextState({ ...EMPTY_STATE, ...(prev.state as Partial<WebConversationState> | null ?? {}) }, p.text);
+  const nomeNovo = extractVisitorName(p.text, { firstMessage: false, vocab: new Set() }); // correção explícita ("na verdade me chamo X")
+  if (nomeNovo) state.nomeCliente = nomeNovo;
+  else if (!state.nomeCliente) { const nm = await getAtendimentoNome(session.atendimentoId); if (nm) state.nomeCliente = nm; }
   const lastProducts: CatalogProduct[] = catalog.snapshot
     ? state.ultimosProdutosIds.map((id) => findProduct(catalog.snapshot!.products, id)).filter((x): x is CatalogProduct => !!x)
     : [];
@@ -174,10 +194,12 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   const prods = catalog.snapshot?.products ?? [];
   const cartResolved = (feat.cartView || feat.cartAdd) && prods.length ? resolveCart(p.cartIn, prods) : null;
   const pageProduct = (feat.cartView || feat.cartAdd) ? productFromPagePath(prods, p.pagePath) : null;
+  const pageVar = p.pageVariantId && (feat.cartView || feat.cartAdd) && prods.length ? findVariant(prods, p.pageVariantId) : null;
   const recusadosProds = (state.recusados ?? []).map((id) => findProduct(prods, id)).filter((x): x is CatalogProduct => !!x);
 
   const ctx: VitreToolContext = {
     features: feat,
+    nomeCliente: state.nomeCliente,
     cart: cartResolved?.lines ?? [],
     recusados: state.recusados ?? [],
     sessionTag: sessionTag(session.sessionHash),
@@ -225,7 +247,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds }),
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }),
       history,
       currentUserMessage: { role: "user", text: p.text },
       tools: schemasForFeatures(feat),

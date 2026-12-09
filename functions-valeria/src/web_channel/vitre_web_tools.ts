@@ -48,6 +48,7 @@ export interface VitreToolContext {
   /** Produtos que o visitante dispensou ("Agora não") — nunca voltam a ser sugeridos. */
   recusados?: string[];
   sessionTag?: string;
+  nomeCliente?: string | null;
   /** Proposta de carrinho do turno (o visitante confirma com um clique; o modelo nunca adiciona). */
   proposal?: CartProposal | null;
   upsellShown?: boolean;
@@ -90,10 +91,11 @@ function numerosDoVisitante(v: string, ctx: VitreToolContext): boolean {
   return nums.every((n) => texto.includes(n) || texto.includes(n.replace(".", ",")) || texto.includes(n.replace(",", ".")));
 }
 
-export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label">): string {
+export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null }): string {
+  const quem = w.nome ? `Olá! Sou ${w.nome}. ` : "Olá! ";
   const linhas = [w.motivo === "pedido_do_cliente"
-    ? "Olá! Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de continuar meu atendimento por aqui."
-    : "Olá! Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado."];
+    ? `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de continuar meu atendimento por aqui.`
+    : `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado.`];
   if (w.produto) linhas.push(`Produto: ${w.produto}.`);
   if (w.medidas) linhas.push(`Medidas desejadas: ${w.medidas}.`);
   if (w.quantidade) linhas.push(`Quantidade: ${w.quantidade} ${w.quantidade === 1 ? "unidade" : "unidades"}.`);
@@ -392,7 +394,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const nomeRaw = optStr(o.nome, 80);
       const emailRaw = optStr(o.email, 120);
       const zapRaw = optStr(o.whatsapp, 30);
-      const nome = nomeRaw && writtenByVisitor(nomeRaw, ctx) ? nomeRaw : null;
+      const nome = nomeRaw && writtenByVisitor(nomeRaw, ctx) ? nomeRaw : (ctx.nomeCliente ?? null);
       const email = emailRaw && EMAIL_RE.test(emailRaw) && writtenByVisitor(emailRaw, ctx) ? emailRaw.toLowerCase() : null;
       const tel = zapRaw && writtenByVisitor(zapRaw, ctx) ? normalizePhoneBr(zapRaw) : null;
       const h = { motivo, resumo, nome, email, telefoneE164: tel, resumoComercial };
@@ -416,7 +418,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       let observacao = semDadosPessoais(optStr(o.observacao, 200));
       if (observacao && !numerosDoVisitante(observacao, ctx)) observacao = null;
       const base = { motivo, produto, medidas, quantidade, personalizacao, observacao };
-      const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage(base))}`;
+      const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: ctx.nomeCliente ?? null }))}`;
       const w: WhatsappForward = { ...base, url, label: motivo === "pedido_do_cliente" ? WHATSAPP_BUTTON_LABEL_CONTATO : WHATSAPP_BUTTON_LABEL };
       if (!ctx.whatsapp) await ctx.performWhatsappForward(w);
       ctx.whatsapp = w;
@@ -492,6 +494,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         if (acao !== "adicionar") {
           const lin = (ctx.cart ?? []).find((l) => l.variantId === chk.item.variantId);
           if (!lin) return fail("NAO_ESTA_NO_CARRINHO", "este item não está no carrinho atual do visitante");
+          if (acao === "remover") chk.item.quantity = lin.quantity; // remover = tirar a linha inteira; mostra a quantidade real
         }
         if (items.some((i) => i.variantId === chk.item.variantId)) return fail("VALIDATION_ERROR", "item repetido");
         items.push(chk.item);

@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T04:40:21.159Z",
-  "passed": 52,
+  "when": "2026-12-09T04:54:45.143Z",
+  "passed": 53,
   "failed": 0,
-  "openaiFakeCalls": 95,
+  "openaiFakeCalls": 104,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -230,6 +230,10 @@
     },
     {
       "desc": "F2-ROLLBACK. cada recurso desliga sozinho sem derrubar a ValerIA: só combos off → combinação some, carrinho continua",
+      "ok": true
+    },
+    {
+      "desc": "F2-NOME. \"Como posso te chamar?\": só o nome → registrado no ERP sem gastar IA; pedido de produto NÃO vira nome; frase explícita vale e vai ao contexto",
       "ok": true
     }
   ]

@@ -299,7 +299,7 @@ describe("configuração, sessão, prompt e privacidade", () => {
     expect(p).toMatch(/Nunca invente produto, preço, desconto/);
     expect(p).not.toMatch(/VR Marcas/);
     expect(p).not.toMatch(/WhatsApp de verdade/);
-    expect(VITRE_DISCLOSURE_MESSAGE).toMatch(/assistente virtual/);
+    expect(VITRE_DISCLOSURE_MESSAGE).toMatch(/consultora virtual da Vitre/); expect(VITRE_DISCLOSURE_MESSAGE).toMatch(/Como posso te chamar/); expect(VITRE_DISCLOSURE_MESSAGE).not.toMatch(/equipe|pessoa|pre[çc]os/i);
     expect(buildVitreSystemPrompt({ storeBaseUrl: STORE, catalogStale: true })).toMatch(/desatualizados/);
   });
 
@@ -360,7 +360,7 @@ describe("achados da homologação real (2026-12-08)", () => {
   test("prompt Vitre: handoff imediato quando pedem uma pessoa; não repete apresentação", () => {
     const p = buildVitreSystemPrompt({ storeBaseUrl: STORE, catalogStale: false });
     expect(p).toMatch(/IMEDIATAMENTE/);
-    expect(p).toMatch(/não repita sua apresentação/);
+    expect(p).toMatch(/não repita a apresentação/);
   });
 });
 

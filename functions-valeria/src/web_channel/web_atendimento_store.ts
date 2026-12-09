@@ -360,6 +360,18 @@ export async function saveWebContext(atendimentoId: string, state: Record<string
 }
 
 /** Contato informado voluntariamente no chat — com registro do consentimento (texto e hora). Nunca cria cliente no CRM. */
+/** Nome informado na conversa: personaliza o atendimento e a identificação no ERP. Não é contato nem consentimento. */
+/** Nome já gravado no atendimento (ex.: informado em turno anterior); ignora "Visitante #N". */
+export async function getAtendimentoNome(atendimentoId: string): Promise<string | null> {
+  const snap = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+  const n = snap.get("nomeInformadoEm") ? snap.get("nome") : null;
+  return typeof n === "string" && n && !/^Visitante #/.test(n) ? n : null;
+}
+
+export async function saveVisitorName(atendimentoId: string, nome: string, now = Date.now()): Promise<void> {
+  await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set({ nome: nome.slice(0, 40), nomeInformadoEm: now, webContext: { nomeCliente: nome.slice(0, 40) }, updatedAt: now }, { merge: true });
+}
+
 export async function saveVisitorContact(atendimentoId: string, c: { nome: string | null; email: string | null; telefoneE164: string | null }, origem: "chat" | "formulario", now = Date.now()): Promise<void> {
   const patch: Record<string, unknown> = {
     contatoInformadoEm: now,
@@ -402,7 +414,7 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
       email: null, telefoneE164: null, resumo: null,
       ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
       consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
-      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(), webMetrics: FieldValue.delete(),
+      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(), webMetrics: FieldValue.delete(), nomeInformadoEm: FieldValue.delete(),
       exclusaoSolicitadaEm: now, exclusaoPor: por,
       status: "resolvido", requiresHuman: false, naoLidas: 0, updatedAt: now,
     }, { merge: true });

@@ -133,6 +133,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         clientMessageId: typeof body.clientMessageId === "string" ? body.clientMessageId : "",
         pagePath: sanitizePagePath(body.pagePath),
         cartIn: cfg.features.cartView || cfg.features.cartAdd ? sanitizeCartIn(body.cart) : [],
+        pageVariantId: typeof body.pageVariantId === "string" && /^\d{5,20}$/.test(body.pageVariantId) ? body.pageVariantId : null,
         deps,
       });
       if (outcome.kind === "REJECTED") { res.status(outcome.httpStatus).json({ ok: false, code: outcome.code }); return; }

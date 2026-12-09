@@ -193,3 +193,23 @@ describe("proposta é validada na SAÍDA (visitante só recebe estrutura segura)
     expect(eventDedupeId("s1", "evt_12345678")).not.toBe(eventDedupeId("s2", "evt_12345678"));
   });
 });
+
+import { extractVisitorName } from "../web_channel/conversation_context";
+describe("humanização pelo nome (opcional, sem adivinhar)", () => {
+  const vocab = new Set(products.flatMap((p) => `${p.title} ${p.category}`.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/\s+/)).filter((w) => w.length >= 3));
+  const nome = (t: string, first = true) => extractVisitorName(t, { firstMessage: first, vocab });
+  test("frases explícitas e resposta curta à pergunta de abertura", () => {
+    expect(nome("Marina")).toBe("Marina");
+    expect(nome("Ana Paula")).toBe("Ana Paula");
+    expect(nome("Meu nome é carla e procuro um presente", false)).toBe("Carla");
+    expect(nome("me chamo Beatriz", false)).toBe("Beatriz");
+    expect(nome("pode me chamar de Lu", false)).toBe("Lu");
+    expect(nome("na verdade me chamo Fernanda", false)).toBe("Fernanda");
+  });
+  test("NÃO trata saudação, produto, pergunta ou pedido como nome", () => {
+    for (const t of ["Oi", "Olá", "Bom dia", "oi tudo bem?", "Procuro um porta vinho", "Quero ver bandejas", "Bandeja", "Organizador", "Maquiagem", "Presentes até R$ 300", "marina", "Preciso de ajuda", "Falar com uma pessoa", "Quanto custa?"]) expect(nome(t)).toBeNull();
+  });
+  test("resposta curta só vale na PRIMEIRA mensagem", () => {
+    expect(nome("Marina", false)).toBeNull();
+  });
+});
