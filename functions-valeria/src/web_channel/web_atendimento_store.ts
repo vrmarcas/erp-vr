@@ -424,6 +424,11 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
   const mensagens = await delAll(await atdRef.collection(MENSAGENS_SUBCOL).listDocuments());
   const rastros = await delAll((await db().collection("valeria_web_turn_traces").where("atendimentoId", "==", atendimentoId).get()).docs.map((d) => d.ref));
   const eventos = await delAll((await db().collection("valeria_web_events").where("atendimentoId", "==", atendimentoId).get()).docs.map((d) => d.ref));
+  // Pedidos "assistidos" ligados à marca opaca desta sessão (hash do pedido + total; sem dado pessoal) também são apagados.
+  const sh = snap.exists ? snap.get("webSessionHash") : null;
+  if (typeof sh === "string" && sh.length >= 16) {
+    await delAll((await db().collection("valeria_web_orders").where("tags", "array-contains", `vlr_${sh.slice(0, 16)}`).get()).docs.map((d) => d.ref));
+  }
   if (snap.exists) {
     const n = snap.get("visitanteNumero");
     await atdRef.set({
