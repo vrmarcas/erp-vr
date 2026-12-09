@@ -197,3 +197,14 @@ Nenhum passo toca o WhatsApp, o ChatVolt ou o App Review. As conversas recebidas
 | `dbd4c25` | `requireAtendimentoAuthorized` em `auth_helper.ts` (+ 2 Functions de pré-orçamento) | **Dependência indispensável:** os callables humanos do canal site (`atendimentos.ts`) a chamam. Só restringe contas com `restritoAoAtendimentoId` (conta de revisão); contas normais inalteradas (regressão ERP 7/7). As 2 Functions de pré-orçamento **não** são publicadas. |
 | `94f6764` | guard e config de Hosting de homologação | Só arquivos de homolog; nenhum vai a produção (`firebase-*.json` agora ignorado pelo Hosting). |
 | `2a2c489`, `218ef07`, `f60bac3` | painel Meta (Assumir/Resolver/Enviar e fotos via projeto de homolog) | **Revertidos no release** (commit "revert(painel)…"): o `index.html` de produção não contém esse código. Continuam no master local/homolog. |
+
+## Adendo 09/12 — limpeza manual mensal (política interna de retenção)
+
+Política interna inicial: sem contato 6 meses; com contato 12 meses; registros técnicos 90 dias; sessão 72 h (automático); obrigações legais conforme a lei.
+
+Uma vez por mês, no terminal, na pasta do ERP:
+1. `node scripts/vitre_web_chat/listar_retencao_web.js --project erp-vrmarcas` — só leitura; lista as conversas vencidas e já mostra o comando de cada uma. Conversas ligadas a orçamento ou ainda abertas aparecem como "[revisar]" e não devem ser apagadas sem decisão humana.
+2. Para cada vencida: rodar o comando mostrado **sem** `--apply` (simulação), conferir, e repetir com `--apply`. O efeito é o mesmo do botão "Apagar esta conversa" (mensagens, resumo, contexto, contato, rastros e cliques).
+3. Pedido de titular por e-mail: `excluir_conversa_web.js --project erp-vrmarcas --email <e-mail> [--apply]` ou `--visitante N`, no mesmo dia.
+
+Registros técnicos de 90 dias (`valeria_web_turn_traces`, `valeria_web_events` de conversas não excluídas) e a limpeza automática não fazem parte desta rodada; até lá, a política pública não declara prazos.
