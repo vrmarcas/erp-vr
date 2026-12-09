@@ -31,7 +31,9 @@ import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoS
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
-import { VITRE_DISCLOSURE_MESSAGE } from "./vitre_brand_profile";
+import { VITRE_DISCLOSURE_MESSAGE, contextualDisclosure } from "./vitre_brand_profile";
+import { productFromPagePath } from "./commerce";
+import { getAtendimentoNome } from "./web_atendimento_store";
 
 type Req = functions.https.Request;
 type Res = functions.Response;
@@ -121,12 +123,22 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     if (route === "/session" && req.method === "POST") {
       const existing = await resolveSession(req.headers["x-valeria-session"]);
       if (existing) {
-        res.status(200).json({ ok: true, resumed: true, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId) });
+        res.status(200).json({ ok: true, resumed: true, visitorName: ((await getAtendimentoNome(existing.atendimentoId)) ?? "").split(" ")[0] || null, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId) });
         return;
       }
       if (!(await hitRateLimit(`ip_sess_${ipHash}`, 3600_000, cfg.maxSessionsPerIpPerHour))) { res.status(429).json({ ok: false, code: "IP_SESSION_LIMIT" }); return; }
       const { token } = await createSession(cfg.sessionTtlHours, Date.now(), isVerifiedTestKey(req.headers["x-valeria-test-key"], cfg.testKeyHash));
-      res.status(201).json({ ok: true, resumed: false, token, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: [], state: { modo: "valeria", status: "aberto", aguardandoHumano: false } });
+      // Abertura contextual (sem IA): em página de produto, o nome REAL vem do catálogo validado a partir do handle público da URL.
+      let disclosure = VITRE_DISCLOSURE_MESSAGE;
+      try {
+        const pp = sanitizePagePath(body.pagePath);
+        if (pp && /\/products\//.test(pp)) {
+          const cat = await getCatalog((depsOverride ?? defaultDeps)(ipHash).catalogSource(cfg), cfg.storeBaseUrl);
+          const prod = cat.snapshot ? productFromPagePath(cat.snapshot.products, pp) : null;
+          if (prod) disclosure = contextualDisclosure(prod.title);
+        }
+      } catch { /* abertura padrão */ }
+      res.status(201).json({ ok: true, resumed: false, token, disclosure, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: [], state: { modo: "valeria", status: "aberto", aguardandoHumano: false } });
       return;
     }
 

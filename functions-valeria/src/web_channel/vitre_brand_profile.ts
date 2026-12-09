@@ -15,6 +15,12 @@ export const VITRE_DISCLOSURE_MESSAGE =
 
 import type { WebFeatures } from "./commerce";
 
+/** Abertura em página de produto: monta o texto sem IA, com o NOME REAL do produto validado no catálogo. */
+export function contextualDisclosure(productTitle: string): string {
+  const nome = productTitle.split(" | ")[0].replace(/\s+(?:em|de)\s+Acr[ií]lico\b/i, "").trim();
+  return `Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nQuer saber mais sobre ${nome} ou está procurando outras peças para combinar com ela?\nComo posso te chamar?`;
+}
+
 export function buildVitreSystemPrompt(params: { storeBaseUrl: string; catalogStale: boolean; teamAvailableNow?: boolean; teamHoursLabel?: string; features?: WebFeatures; /** inclui as regras detalhadas de personalização (só quando o assunto aparece) */ custom?: boolean }): string {
   const equipe = !params.teamHoursLabel
     ? `EQUIPE HUMANA: horário não definido. Ao encaminhar, diga só que a equipe continua o atendimento e que a resposta pode não ser imediata; nunca informe horários nem prometa prazo de retorno.`

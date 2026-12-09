@@ -17,7 +17,8 @@ import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { isGreetingOnly, isCustomIntent, isSendIntent } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
-import { detectPreIntent, resolveBaseProduct, cheaperInCategory } from "./pre_intents";
+import { detectPreIntent, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
+import { usageGroups } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
@@ -149,6 +150,23 @@ async function sweepStaleBudget(cfg: WebChannelConfig, nowMs: number): Promise<v
       },
     });
   } catch (e) { console.warn("[web_turn] varredura de reservas falhou (não bloqueia):", (e as Error).message); }
+}
+
+
+/** Tipo de página a partir do caminho público (nunca confia em título/HTML do navegador). */
+function pageKindOf(path: string | null): string | null {
+  if (!path) return null;
+  if (path === "/" || path === "") return "página inicial (descobrir a necessidade)";
+  if (/^\/(?:[a-z]{2}(?:-[A-Za-z]{2})?\/)?products\//.test(path)) return "produto";
+  if (/^\/collections\/presentes/i.test(path) || /presente/i.test(path)) return "presentes (descobrir ocasião, destinatário e orçamento)";
+  if (/^\/collections\/organiza/i.test(path)) return "organização (entender qual ambiente organizar)";
+  if (/^\/collections\//.test(path)) return "coleção (ajudar a escolher entre os produtos dela)";
+  if (/^\/cart/.test(path)) return "carrinho (revisar itens, resolver dúvidas e facilitar a finalização)";
+  return null;
+}
+function collectionOf(path: string | null): string | null {
+  const m = path ? path.match(/^\/collections\/([A-Za-z0-9_-]{1,80})/) : null;
+  return m ? m[1].replace(/-/g, " ") : null;
 }
 
 export async function handleVisitorMessage(params: {
@@ -349,6 +367,15 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       if (!r.ok || !ctx.proposal) fast = null;
     } else if ((fast.type === "remove" || fast.type === "change")) fast = null;
   }
+  // Presente genérico ("Quero dar um presente"): qualifica ANTES de restringir as opções (destinatário/ocasião/faixa de valor) — sem IA.
+  const nt = normalizeText(p.text);
+  const giftWord = /\b(presente|presentear)\b/.test(nt);
+  const askedGift = history.some((m) => m.role === "assistant" && /faixa de valor|quanto voc[eê] est[aá] pensando/i.test(m.text ?? ""));
+  if (!fast && !fastReply && !sendNow && giftWord && !state.orcamentoMaxCents && !askedGift && nt.length <= 70 && !/\b(para|pra)\s+(minha|meu|um|uma|o|a|os|as|mae|pai|amig|noiv|namorad|esposa|marido|chefe|colega)|\b(ocasi|anivers|casament|natal|formatur|cha de|bodas|dia das|dia dos|mae|pai|namorad|amig|noiv|r\$)/.test(nt)) {
+    const nm = state.nomeCliente ? `, ${state.nomeCliente.split(" ")[0]}` : "";
+    fastReply = `Que especial${nm}! 🤍 É um presente para alguém em especial ou para alguma ocasião? Tem uma faixa de valor em mente?`;
+    stopReason = "FAST_GIFT_QUALIFY";
+  }
   if (fast) { fastReply = fastReplyText(fast, { lines: cartResolved?.lines ?? [], subtotalCents: cartResolved?.subtotalCents ?? 0 }); stopReason = `FAST_${fast.type.toUpperCase()}`; }
 
   if (sendNow) {
@@ -367,7 +394,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   const leanFlags = cfg.perf.leanTools ? intentToolFlags(p.text, { personalizacao: !!state.personalizacao }) : null;
   let preSearch = { block: "", n: 0 };
   // Intenção comercial clara (complemento / opção superior / mais barato): o backend roda a consulta verificada ANTES do modelo.
-  let preIntentBlock = ""; let preIntentDone = false;
+  let preIntentBlock = ""; let preIntentDone = false; const excludeCardIds = new Set<string>();
   const preIntent = cfg.perf.preSearch && inner && !sendNow && !fastReply && prods.length ? detectPreIntent(p.text) : null;
   if (preIntent) {
     const cartProds = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
@@ -376,9 +403,17 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       if (preIntent === "complement" && feat.complements) {
         const r = await executeVitreTool("sugerir_complementares", { produtoId: base.productId }, ctx);
         const c = ((r.data as { complementares?: Array<{ nome: string }> } | null)?.complementares ?? [])[0];
+        if (!c) {
+          const g = [...usageGroups(base)][0];
+          const amb = ({ maquiagem: "penteadeira, banheiro ou closet", vinho_bar: "bar ou cozinha", cafe: "cantinho do café", mesa_posta: "mesa posta", banheiro: "lavabo ou banheiro", decoracao: "sala ou quarto", closet: "closet, guarda-roupa ou prateleira" } as Record<string, string>)[g ?? ""] ?? "closet, sala, cozinha ou outro ambiente";
+          fastReply = `Em qual ambiente você pretende usar ${base.title.split(" | ")[0].replace(/\s+em\s+Acr[ií]lico/i, "")} — por exemplo ${amb}? Com isso consigo procurar outras peças que façam sentido para o espaço.`;
+          stopReason = "FAST_NO_COMPLEMENT"; preIntentDone = true; ctx.cards = [];
+        }
+        excludeCardIds.add(base.productId);
         preIntentBlock = c ? `\nCOMPLEMENTO VERIFICADO PELO BACKEND para "${base.title.split(" | ")[0]}": ${c.nome} (o cartão dele já aparece para o visitante). Apresente SÓ esse produto em 1–2 frases (por que combina: mesmo universo de uso) e convide a adicionar ao carrinho. Não cite nenhum outro produto.` : `\nNÃO há complemento real para "${base.title.split(" | ")[0]}" agora. Diga isso com naturalidade, sem inventar nem citar outros produtos, e siga ajudando.`;
         preIntentDone = true;
       } else if (preIntent === "upgrade" && feat.upsell) {
+        excludeCardIds.add(base.productId);
         const r = await executeVitreTool("sugerir_upgrade", { produtoId: base.productId }, ctx);
         const ops = ((r.data as { opcoesSuperiores?: Array<{ nome: string; preco: string; diferencas?: { medidasAtual: string | null; medidasOpcao: string | null; diferencaPreco?: string } }> } | null)?.opcoesSuperiores ?? []);
         preIntentBlock = ops.length ? `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${base.title.split(" | ")[0]}": ${ops[0].nome} — ${ops[0].preco}; medidas atual ${ops[0].diferencas?.medidasAtual ?? "?"} → opção ${ops[0].diferencas?.medidasOpcao ?? "?"} (ganho medido de volume). O cartão já aparece. Explique só a diferença verificável e o benefício, sem pressão; não cite outros produtos.` : `\nNÃO existe opção superior real (mesmo tipo, maior medida, dentro do orçamento) para "${base.title.split(" | ")[0]}". Diga isso com naturalidade, sem inventar nem forçar outra opção.`;
@@ -390,6 +425,16 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         preIntentDone = true;
       }
       if (preIntentDone) marks.preIntent = 1;
+    }
+  }
+  // Presente já qualificado: com orçamento → do acessível ao mais próximo do teto; sem orçamento definido → três faixas de tipos diferentes.
+  let giftBlock = "";
+  const semOrc = /\b(nao sei|nao tenho|sem orcamento|nao definid|qualquer|pode (me )?mostrar|mostre|algumas opcoes|varias opcoes|opcoes)\b/.test(nt);
+  if (inner && !sendNow && !fastReply && prods.length && state.presente && !preIntentDone && (state.orcamentoMaxCents || (semOrc && askedGift))) {
+    const tiers = giftTiers(prods, state.orcamentoMaxCents);
+    if (tiers.length >= 2) {
+      giftBlock = `\nOPÇÕES DE PRESENTE ${state.orcamentoMaxCents ? "DENTRO DO ORÇAMENTO TOTAL (do mais acessível ao mais próximo do teto)" : "EM TRÊS FAIXAS DE PREÇO (acessível, intermediária, sofisticada)"} — backend, produtos reais e disponíveis:\n${describeProducts(tiers, ctx)}\nApresente essas opções (cite pelo nome), explique em uma frase a diferença de valor/benefício entre elas e não empurre a mais cara sem pertinência. Não cite outros produtos.`;
+      preIntentDone = true; marks.gift = tiers.length;
     }
   }
   if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text)) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
@@ -414,7 +459,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + preKnow,
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + giftBlock + preKnow,
       history,
       currentUserMessage: { role: "user", text: p.text },
       tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags),
@@ -483,7 +528,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
     const allowed = (x: CatalogProduct) => x.available && (!state.orcamentoMaxCents || x.priceMinCents <= state.orcamentoMaxCents);
     // Coerência texto × cartões: produto citado no texto e verificado ganha cartão (respeitando orçamento e disponibilidade).
-    const mentioned = autoCardsFromText(finalText, ref, 4);
+    const mentioned = autoCardsFromText(finalText, ref, 4).filter((m) => !excludeCardIds.has(m.productId) && !(state.recusados ?? []).includes(m.productId)); // sem repetir o produto de referência nem os recusados
     for (const mp of mentioned) if (allowed(mp) && cards.length < 3 && !cards.some((c) => c.productId === mp.productId)) cards = [...cards, toCard(mp)];
     // Medidas: só números presentes nas fichas verificadas (ou ditos pelo visitante).
     const measureNums = new Set<string>();

@@ -24,6 +24,8 @@ export interface WebConversationState {
   nomeCliente: string | null;
   /** O visitante já falou em personalizar (imagem, nome/logo, sob medida): habilita o encaminhamento ao WhatsApp assim que ele decidir enviar. */
   personalizacao?: boolean;
+  /** O visitante está comprando um presente (qualificação: destinatário/ocasião/faixa de valor antes de restringir as opções). */
+  presente?: boolean;
 }
 
 export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [], nomeCliente: null };
@@ -98,6 +100,7 @@ export function nextState(prev: WebConversationState, currentText: string): WebC
   if (budget) { s.orcamentoMaxCents = budget; s.orcamentoTexto = currentText.slice(0, 120); }
   else if (clearsBudget(currentText) || isNewNeed(currentText)) { s.orcamentoMaxCents = null; s.orcamentoTexto = null; }
   if (isCustomIntent(currentText)) s.personalizacao = true;
+  if (/\b(presente|presentear)\b/.test(normalizeText(currentText))) s.presente = true;
   const q = parseQuantity(currentText);
   if (q) s.quantidade = q;
   else if (isNewNeed(currentText)) s.quantidade = null;
@@ -114,6 +117,8 @@ export function buildContextBlock(params: {
   page?: CatalogProduct | null;
   recusados?: CatalogProduct[];
   collection?: string | null;
+  /** Tipo da página (derivado do caminho público): home, coleção, produto, carrinho, presentes… */
+  pageKind?: string | null;
   pageVariant?: { title: string; variantTitle: string | null } | null;
 }): string {
   const { state } = params;
@@ -137,6 +142,7 @@ export function buildContextBlock(params: {
   if (params.page) {
     linhas.push(`PÁGINA ATUAL: o visitante está vendo o produto "${params.page.title}" (id ${params.page.productId}). "Esse", "ele", "qual o tamanho" sem outro contexto se referem a ele.`);
   }
+  if (params.pageKind) linhas.push(`TIPO DE PÁGINA: ${params.pageKind}. A página atual é contexto AUXILIAR: se a conversa em andamento trata claramente de outro assunto/produto, ela prevalece; referências como "essa", "dessa peça", "o tamanho dela" sem outro contexto = produto da página.`);
   if (params.collection) linhas.push(`COLEÇÃO ATUAL: o visitante está navegando pela coleção "${params.collection}".`);
   if (params.pageVariant) linhas.push(`VARIANTE SELECIONADA NA PÁGINA: ${params.pageVariant.variantTitle ?? params.pageVariant.title}.`);
   if (state.nomeCliente) linhas.push(`NOME DO CLIENTE: ${state.nomeCliente} (use com naturalidade, de vez em quando; não em toda mensagem).`);

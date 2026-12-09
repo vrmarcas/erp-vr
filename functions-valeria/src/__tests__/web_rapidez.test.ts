@@ -124,3 +124,27 @@ describe("cartões por citação e oferta de contato", () => {
     expect(stripContactOffer("Toque no botão para continuar.")).toBe("Toque no botão para continuar.");
   });
 });
+
+import { contextualDisclosure } from "../web_channel/vitre_brand_profile";
+import { giftTiers } from "../web_channel/pre_intents";
+import { crossSellCandidates, upgradeCandidates, typeKey } from "../web_channel/commerce";
+describe("Fase 2 — refinamento final", () => {
+  test("abertura contextual usa o nome real do produto e mantém a pergunta do nome", () => {
+    const t = contextualDisclosure("Bandeja em Acrílico Forli para Bancada | Vitre Decor");
+    expect(t).toContain("Quer saber mais sobre Bandeja Forli para Bancada ou está procurando outras peças para combinar com ela?"); expect(t).toContain("consultora virtual da Vitre"); expect(t).toContain("Como posso te chamar?");
+  });
+  test("presente sem orçamento: 3 faixas de tipos diferentes; com orçamento: nunca acima do teto e inclui opção próxima ao teto", () => {
+    const sem = giftTiers(CAT, null); expect(sem.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(sem.map(typeKey)).size).toBe(sem.length); expect(sem[0].priceMinCents).toBeLessThan(sem[sem.length - 1].priceMinCents);
+    const com = giftTiers(CAT, 50000); com.forEach((p: { priceMinCents: number }) => expect(p.priceMinCents).toBeLessThanOrEqual(50000));
+    expect(com[com.length - 1].priceMinCents).toBeGreaterThan(25000);
+  });
+  test("cross-sell: bonés Asti não ganha porta-guardanapo/quadro; cenários reais só trazem afinidade", () => {
+    const asti = byT(/Bon[eé]s.*Asti|Asti/i); const cs = crossSellCandidates(CAT, [asti], new Set(), null).map((p: { title: string }) => p.title);
+    expect(cs.join("|")).not.toMatch(/Guardanapo|Talher|Quadro/i);
+    for (const re of [/Maquiagem em Acr[ií]lico Cesena/i, /Matera/i, /Porta Vinho em Acr[ií]lico Cosenza/i, /C[aá]psulas/i, /Galheteiro/i, /Papel Higi/i]) {
+      const b = byT(re); if (!b) continue;
+      crossSellCandidates(CAT, [b], new Set(), null).forEach((c: { title: string }) => expect(typeKey(c as never)).not.toBe(typeKey(b)));
+    }
+  });
+});

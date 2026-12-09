@@ -177,6 +177,7 @@ const USAGE_GROUPS: Record<string, RegExp> = {
   mesa_posta: /talher|guardanapo|galheteiro|louca|servir|americano|mesa posta/,
   banheiro: /toalha|papel higienico|lavabo|banheiro|sabonete|escova/,
   decoracao: /quadro|oratorio|cachepot|vaso|decorat/,
+  closet: /bone|bolsa|closet|cabide|sapato|gravata|cinto|roupa|colar|joia|bijuteria|brinco|anel|pulseira|relogio/,
 };
 export function usageGroups(p: CatalogProduct): Set<string> {
   const t = normalizeText(p.title);
@@ -205,12 +206,21 @@ export function volumeCm3(p: CatalogProduct): number | null {
   const n = (p.dimensions[0] ?? "").match(/\d+(?:[.,]\d+)?/g)?.map((x) => Number(x.replace(",", "."))) ?? [];
   return n.length >= 3 && n.slice(0, 3).every((x) => x > 0) ? n[0] * n[1] * n[2] : null;
 }
-/** Opção realmente SUPERIOR: mesmo TIPO de produto, mais cara, disponível, dentro do teto e com ganho MEDIDO na ficha (≥ 15% de volume). Nunca "só o mais caro". */
+/** Nº de compartimentos/divisórias/gavetas declarado na ficha (ex.: "6 divisórias"); 0 se não houver. */
+export function compartimentos(p: CatalogProduct): number {
+  const m = normalizeText(`${p.title} ${p.description ?? ""}`).match(/(\d{1,2})\s+(?:divisorias|compartimentos|gavetas|nichos|vaos|bolsos)/g) ?? [];
+  return Math.max(0, ...m.map((x) => Number(x.split(" ")[0])));
+}
+/**
+ * Opção realmente SUPERIOR (mesmo TIPO, mais cara, disponível, dentro do teto) com ganho VERIFICADO na ficha:
+ * volume ≥ 15% maior (quando a capacidade/dimensão importa) OU mais compartimentos declarados. Maior não é automaticamente melhor:
+ * sem ganho medido/declarado, não há upgrade.
+ */
 export function upgradeCandidates(products: CatalogProduct[], base: CatalogProduct, budgetCents: number | null, exclude: Set<string>, limit = 2): CatalogProduct[] {
-  const bv = volumeCm3(base);
+  const bv = volumeCm3(base), bc = compartimentos(base);
   return products
     .filter((p) => p.available && p.productId !== base.productId && !exclude.has(p.productId) && typeKey(p) === typeKey(base) && p.priceMinCents > base.priceMinCents && (!budgetCents || p.priceMinCents <= budgetCents))
-    .filter((p) => { const v = volumeCm3(p); return bv !== null && v !== null && v >= bv * 1.15; })
+    .filter((p) => { const v = volumeCm3(p); return (bv !== null && v !== null && v >= bv * 1.15) || compartimentos(p) > bc; })
     .sort((a, b) => a.priceMinCents - b.priceMinCents)
     .slice(0, limit);
 }

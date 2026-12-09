@@ -25,6 +25,7 @@ export function resolveBaseProduct(text: string, c: { last: CatalogProduct[]; ca
   const pool = [...c.last, ...c.cart, ...(c.page ? [c.page] : [])];
   const cited = pool.concat(c.all).find((p) => words(p.title).some((w) => tw.has(w) && !["organizador", "porta", "quadro", "decorativo", "maquiagem"].includes(w)));
   if (cited) return cited;
+  if (c.page && /\b(essa|esse|dessa|desse|esta|este|desta|deste|ela|ele)\b/.test(normalizeText(text)) && (c.last.length === 0 || c.last.some((p) => p.productId === c.page!.productId))) return c.page;
   if (c.cart.length === 1) return c.cart[0];
   if (c.last.length) return c.last[0];
   return c.page;
@@ -41,4 +42,13 @@ export function cheaperInCategory(products: CatalogProduct[], shown: CatalogProd
     .filter((p) => p.available && !ids.has(p.productId) && p.priceMinCents < min && (!budgetCents || p.priceMinCents <= budgetCents) && ([...usageGroups(p)].some((g) => groups.has(g)) || types.has(typeKey(p))))
     .sort((a, b) => b.priceMinCents - a.priceMinCents)
     .slice(0, limit);
+}
+
+/** Presente sem orçamento: três faixas (acessível / intermediária / sofisticada) de TIPOS diferentes, só produtos reais disponíveis. Com orçamento: do mais acessível ao mais próximo do teto. */
+export function giftTiers(products: CatalogProduct[], budgetCents: number | null): CatalogProduct[] {
+  const pool = products.filter((p) => p.available && p.priceMinCents >= 3000 && p.priceMinCents <= (budgetCents ?? 150_000) && !/aparador|mesa lateral|banco|escadinha|carrinho/i.test(p.title)).sort((a, b) => a.priceMinCents - b.priceMinCents);
+  if (!pool.length) return [];
+  const pickAt = (q: number, used: Set<string>) => { const i = Math.min(pool.length - 1, Math.floor(q * pool.length)); for (let d = 0; d < pool.length; d++) for (const j of [i + d, i - d]) { const p = pool[j]; if (p && !used.has(typeKey(p))) { used.add(typeKey(p)); return p; } } return null; };
+  const used = new Set<string>(); const out = [pickAt(0.2, used), pickAt(0.55, used), pickAt(budgetCents ? 0.97 : 0.9, used)].filter((x): x is CatalogProduct => !!x);
+  return Array.from(new Map(out.map((p) => [p.productId, p])).values()).sort((a, b) => a.priceMinCents - b.priceMinCents);
 }
