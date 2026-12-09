@@ -100,7 +100,9 @@ async function publicState(atendimentoId: string) {
 }
 
 export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (ipHash: string) => WebTurnDeps): Promise<void> {
+  const hStart = Date.now();
   const cfg = await loadWebConfig();
+  const cfgMs = Date.now() - hStart;
   if ((req.path || "/").replace(/\/+$/, "") === "/pixel") { await handlePixel(req, res, cfg); return; }
   if (!applyCors(req, res, cfg)) return;
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -128,11 +130,14 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       return;
     }
 
+    const tSess = Date.now();
     const session = await resolveSession(req.headers["x-valeria-session"]);
+    const sessionMs = Date.now() - tSess;
     if (!session) { res.status(401).json({ ok: false, code: "INVALID_SESSION" }); return; }
 
     if (route === "/message" && req.method === "POST") {
       const deps = (depsOverride ?? defaultDeps)(ipHash);
+      const timing: Record<string, number> = { cfgMs, sessionMs: sessionMs };
       const outcome = await handleVisitorMessage({
         cfg, session,
         text: typeof body.text === "string" ? body.text : "",
@@ -141,10 +146,16 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         cartIn: cfg.features.cartView || cfg.features.cartAdd ? sanitizeCartIn(body.cart) : [],
         pageVariantId: typeof body.pageVariantId === "string" && /^\d{5,20}$/.test(body.pageVariantId) ? body.pageVariantId : null,
         deps,
+        timing,
       });
+      const tList = Date.now();
+      const listed = await listPublicMessages(session.atendimentoId, typeof body.after === "number" ? body.after : 0);
+      timing.listMs = Date.now() - tList; timing.totalMs = Date.now() - hStart;
+      res.set("Access-Control-Expose-Headers", "Server-Timing");
+      res.set("Server-Timing", Object.entries(timing).map(([k, v]) => `${k.replace(/Ms$/, "")};dur=${Math.round(v)}`).join(", "));
       if (outcome.kind === "REJECTED") { res.status(outcome.httpStatus).json({ ok: false, code: outcome.code }); return; }
       const after = typeof body.after === "number" ? body.after : 0;
-      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), offerContact: outcome.offerContact === true, messages: await listPublicMessages(session.atendimentoId, after), state: await publicState(session.atendimentoId) });
+      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), offerContact: outcome.offerContact === true, messages: listed, state: await publicState(session.atendimentoId) });
       return;
     }
 

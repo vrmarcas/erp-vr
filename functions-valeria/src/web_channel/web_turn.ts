@@ -134,8 +134,13 @@ export async function handleVisitorMessage(params: {
   /** Variante selecionada na página do produto (id público do formulário da loja). */
   pageVariantId?: string | null;
   deps: WebTurnDeps;
+  /** Preenchido com a latência de cada etapa (ms) — diagnóstico de performance (Server-Timing). */
+  timing?: Record<string, number>;
 }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = params;
+  const tm = params.timing ?? {};
+  const tStart = Date.now();
+  const lap = (k: string, t0: number) => { tm[k] = Date.now() - t0; };
   const now = deps.now ?? Date.now;
   if (!cfg.enabled) return { kind: "REJECTED", httpStatus: 503, code: "CHANNEL_DISABLED" };
 
@@ -144,11 +149,19 @@ export async function handleVisitorMessage(params: {
   if (text.length > cfg.maxMessageChars) return { kind: "REJECTED", httpStatus: 413, code: "MESSAGE_TOO_LONG" };
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(params.clientMessageId)) return { kind: "REJECTED", httpStatus: 400, code: "INVALID_CLIENT_MESSAGE_ID" };
 
-  if (!(await hitRateLimit("global_msg", 60_000, cfg.maxMessagesGlobalPerMinute, now()))) return { kind: "REJECTED", httpStatus: 429, code: "GLOBAL_RATE_LIMIT" };
-  if (!(await hitRateLimit(`ip_msg_${deps.ipHash}`, 3600_000, cfg.maxMessagesPerIpPerHour, now()))) return { kind: "REJECTED", httpStatus: 429, code: "IP_RATE_LIMIT" };
-  const gate = await gateSessionMessage(session.sessionHash, { minIntervalMs: cfg.minIntervalMsPerSession, maxPerDay: cfg.maxMessagesPerSessionPerDay }, now());
+  // Três verificações independentes (contadores): em paralelo em vez de em série (3 transações a menos no caminho crítico).
+  const tGate = Date.now();
+  const [gOk, ipOk, gate] = await Promise.all([
+    hitRateLimit("global_msg", 60_000, cfg.maxMessagesGlobalPerMinute, now()),
+    hitRateLimit(`ip_msg_${deps.ipHash}`, 3600_000, cfg.maxMessagesPerIpPerHour, now()),
+    gateSessionMessage(session.sessionHash, { minIntervalMs: cfg.minIntervalMsPerSession, maxPerDay: cfg.maxMessagesPerSessionPerDay }, now()),
+  ]);
+  lap("gatesMs", tGate);
+  if (!gOk) return { kind: "REJECTED", httpStatus: 429, code: "GLOBAL_RATE_LIMIT" };
+  if (!ipOk) return { kind: "REJECTED", httpStatus: 429, code: "IP_RATE_LIMIT" };
   if (!gate.ok) return { kind: "REJECTED", httpStatus: 429, code: gate.reason };
 
+  const tRec = Date.now();
   const rec = await recordVisitorMessage({
     atendimentoId: session.atendimentoId,
     sessionHash: session.sessionHash,
@@ -158,6 +171,7 @@ export async function handleVisitorMessage(params: {
     pagePath: params.pagePath,
     now: now(),
   });
+  lap("recordMs", tRec);
   if (rec.duplicate) return { kind: "DONE", aiReplied: false, reason: "DUPLICATE" };
 
   if (rec.state.modoAtendimento === "humano" || rec.state.status === "aguardando_humano") {
@@ -178,14 +192,19 @@ export async function handleVisitorMessage(params: {
   }
 
   // Nome ("Como posso te chamar?"): resposta só com o nome não gasta IA; frases explícitas ("me chamo X") valem em qualquer momento.
-  const priorHist = await loadHistoryForLlm(session.atendimentoId, 10, rec.messageId);
+  const tPre = Date.now();
+  const greet = isGreetingOnly(text);
+  // Uma única leitura de histórico (40) + nome do atendimento em paralelo; o histórico curto é derivado dela.
+  const [fullHist, nomeAtualG] = await Promise.all([loadHistoryForLlm(session.atendimentoId, 40, rec.messageId), greet ? getAtendimentoNome(session.atendimentoId) : Promise.resolve(null)]);
+  const priorHist = fullHist.slice(-10);
+  lap("preHistMs", tPre);
   const priorUser = priorHist.filter((m) => m.role === "user").length;
   const lastAssistant = [...priorHist].reverse().find((m) => m.role === "assistant");
   const askedName = !!lastAssistant && /como posso te chamar/i.test(lastAssistant.text ?? "");
   // Cumprimento puro ("Olá", "Bom dia", "Tudo bem?"): resposta determinística (sem IA, ~instantânea) e nova pergunta do nome — uma vez só.
-  if (isGreetingOnly(text)) {
-    const nomeAtual = await getAtendimentoNome(session.atendimentoId);
-    const asks = (await loadHistoryForLlm(session.atendimentoId, 40, rec.messageId)).filter((m) => m.role === "assistant" && /como posso te chamar/i.test(m.text ?? "")).length;
+  if (greet) {
+    const nomeAtual = nomeAtualG;
+    const asks = fullHist.filter((m) => m.role === "assistant" && /como posso te chamar/i.test(m.text ?? "")).length;
     const primeiro = nomeAtual ? nomeAtual.split(" ")[0] : null;
     const reply = primeiro ? `Oi, ${primeiro}! Como posso te ajudar hoje?` : asks >= 1 ? "Oi! Como posso te ajudar hoje?" : "Oi! Que bom ter você por aqui! Como posso te chamar?";
     await appendMessage(session.atendimentoId, { actorType: "valeria", text: reply, cards: [], actorName: "ValerIA", idempotencyKey: `greet_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "GREETING_DETERMINISTIC", costUsd: 0 }, now: now() });
