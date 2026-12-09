@@ -74,8 +74,8 @@ export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: str
   const nomeProd = (l: { title: string; variantTitle: string | null }) => `${l.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "")}${l.variantTitle && l.variantTitle !== "Default Title" ? ` (variante ${l.variantTitle})` : ""}`;
   const produto = semDadosPessoais((a.cartLines.length ? a.cartLines.map(nomeProd).join("; ") : a.lastProductTitle) ?? null)?.slice(0, 120) ?? null;
   const quantidade = a.cartLines.length === 1 && a.cartLines[0].quantity > 0 && a.cartLines[0].quantity <= 100000 ? a.cartLines[0].quantity : null;
-  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) || isSendIntent(t)).map((t) => t.trim().replace(/\s+/g, " ")).filter((t) => t.length >= 6))).slice(0, 3).reverse();
-  const personalizacao = semDadosPessoais(falas.length ? "pedido do cliente: " + falas.join(" / ") : null)?.slice(0, 150) ?? null;
+  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) && !/^(quero|vou) enviar\.?$/i.test(t.trim())).map((t) => t.trim().replace(/\s+/g, " ")).filter((t) => t.length >= 6))).slice(0, 3).reverse();
+  const personalizacao = semDadosPessoais(falas.length ? "o cliente disse: " + falas.join(" / ") : null)?.slice(0, 150) ?? null;
   const base = { motivo: "personalizacao" as const, produto, medidas: null, quantidade, personalizacao, observacao: a.sendImage ? "Cliente quer enviar a própria imagem pelo WhatsApp" : null };
   const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome }))}`;
   const w = { ...base, url, label: a.sendImage ? "Enviar minha imagem pelo WhatsApp" : WHATSAPP_BUTTON_LABEL };
