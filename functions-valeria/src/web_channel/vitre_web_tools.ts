@@ -597,6 +597,8 @@ export function stripInternalMentions(text: string): string {
   return text
     // códigos internos de motivo citados no texto ("com o motivo \"pedido_personalizado\"")
     .replace(/\s*,?\s*(com o |pelo )?motivo\s*["“]?(pedido_personalizado|pedido_do_cliente|pos_venda|duvida_sem_dado|insatisfacao|outro)["”]?/gi, "")
+    // código de motivo entre parênteses ou solto ("(pedido_do_cliente)"): nunca aparece para o visitante
+    .replace(/\s*\(?\b(pedido_do_cliente|pedido_personalizado|sob_medida|orcamento_especial|quantidade_especial|duvida_sem_dado|pos_venda)\b\)?/gi, "")
     .split("\n").filter((l) => !INTERNAL_RE.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 

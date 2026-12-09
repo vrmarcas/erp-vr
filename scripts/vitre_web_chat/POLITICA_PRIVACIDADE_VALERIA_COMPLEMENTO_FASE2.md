@@ -1,4 +1,4 @@
-# Complemento da Fase 2 à seção "Assistente virtual (ValerIA) no chat do site" — PARA APROVAÇÃO (NÃO PUBLICADO)
+# Complemento da Fase 2 à seção "Assistente virtual (ValerIA) no chat do site" — v2 (atualizado em 09/12, após o teste final) — PARA APROVAÇÃO (NÃO PUBLICADO)
 
 > Texto integral para colar na seção já aprovada (V2). Cada bloco diz **onde entra**. Itens entre [colchetes] só valem se a funcionalidade correspondente for ligada (pixel de venda, medição). Nada aqui foi publicado na loja.
 
@@ -52,3 +52,23 @@ Acrescentamos: contexto da página e variante; resumo do carrinho enviado à Ope
 ## 9) O que a exclusão cobre HOJE (verificado em homologação)
 Mensagens; nome ("Visitante #N (dados excluídos)"); resumo e contexto; contato e consentimento; rastros técnicos dos turnos; eventos (`valeria_web_events`); métricas por conversa (`webMetrics`); encaminhamento ao WhatsApp; [pedido assistido ligado ao marcador]. **Não** apaga: agregado diário anônimo (`valeria_web_metrics_daily`) e o registro mínimo de que houve exclusão.
 **Atenção operacional:** apagar a conversa também apaga os rastros usados para avaliar desempenho — consolide métricas anônimas antes de apagar conversas de teste.
+
+---
+
+## 10) Atualizações desta versão (continuidade, nova conversa, página atual e WhatsApp)
+
+**Acrescentar a "Quais informações tratamos no chat":**
+- **Página atual e produto que você está vendo:** ao abrir o chat, a ValerIA identifica o produto da página (pelo endereço público da página e pela variante selecionada) para responder "qual o tamanho dessa?" sem você repetir o nome. A cada mensagem, enviamos apenas a página em que você está no momento, **não o seu histórico de navegação**. Os dados do produto (preço, disponibilidade) vêm sempre da loja, não do seu navegador.
+- **Continuidade da conversa:** o chat guarda, no seu navegador, um identificador da conversa e o horário da última atividade, para que você possa voltar e continuar de onde parou. Quando você retorna depois de um tempo, perguntamos se quer **continuar o atendimento** ou **iniciar uma nova conversa**. Usamos o seu nome nessa pergunta apenas se você mesmo o tiver informado.
+
+**Substituir/acrescentar em "Como apagar a sua conversa" um parágrafo sobre "Iniciar nova conversa":**
+- **"Iniciar nova conversa" é diferente de "Apagar esta conversa".** Iniciar uma nova conversa começa uma nova sessão e **não mistura** o assunto anterior com o novo; **não apaga** a conversa anterior (ela continua guardada pelo prazo descrito nesta política), **não altera o seu carrinho** da loja e **não encerra** um atendimento com a nossa equipe que esteja em andamento (nesse caso, a nova conversa fica indisponível até o atendimento terminar). Para **eliminar** os dados de uma conversa, use "Apagar esta conversa" (ou peça pelo e-mail vitredecor@gmail.com).
+
+**Acrescentar em "Encaminhamento ao WhatsApp, se você escolher":**
+- A mensagem pré-preenchida é escrita em primeira pessoa, com o **nome (se informado), o produto, o pedido de personalização e, se você disse, medidas, quantidade, finalidade e cidade**. Você vê e pode editar o texto antes de abrir o WhatsApp. **Não incluímos telefone, e-mail nem outros dados pessoais na mensagem nem no endereço do link**, e nada é enviado sem o seu toque no WhatsApp. Internamente, guardamos no atendimento um resumo estruturado (motivo do encaminhamento, produtos recomendados e anotações) para a equipe dar continuidade; ele não aparece na mensagem que você envia.
+- Ao tocar em "Continuar pelo WhatsApp", a conversa passa a seguir os termos do próprio WhatsApp.
+
+**Sem uso de marketing:** nenhum desses dados é usado para campanhas de marketing; esse uso exigiria autorização e fundamento próprios, que hoje não existem.
+
+## 11) Checklist solicitado (o texto cobre)
+Nome opcional ✔ (item 1) · continuidade da sessão ✔ (item 10) · início de nova conversa ✔ (item 10) · contexto da página atual ✔ (itens 1 e 10) · contexto comercial do carrinho ✔ (item 1) · encaminhamento voluntário ao WhatsApp ✔ (item 10) · eventos comerciais ✔ (itens 1 e 2) · exclusão dos dados associados ✔ (itens 5 e 9) · diferença entre reiniciar e eliminar ✔ (item 10) · dados anônimos × pseudonimizados ✔ (item 1).

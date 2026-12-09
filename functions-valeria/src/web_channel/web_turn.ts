@@ -15,7 +15,7 @@
  */
 import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
-import { isGreetingOnly, isCustomIntent, isSendIntent } from "./conversation_context";
+import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { detectPreIntent, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
 import { usageGroups } from "./commerce";
@@ -66,20 +66,21 @@ export function commercialFallback(args: { stopReason: string; cards: number; te
   if (args.cards) return gift ? MSG_FALLBACK_WITH_CARDS_GIFT : MSG_FALLBACK_WITH_CARDS;
   return gift ? MSG_FALLBACK_GIFT : MSG_FALLBACK;
 }
+export const MSG_WA_MEASURES_READY = "Podemos avaliar essa alteração de medidas para você! Preparei o resumo do seu pedido — confira, ajuste se quiser e toque no botão para continuar pelo WhatsApp com a equipe da Vitre, que analisa a viabilidade e prepara o orçamento. O valor da personalização é informado pela equipe e o seu carrinho continua como está.";
 export const MSG_WA_CUSTOM_READY = "Perfeito! Preparei o resumo do seu pedido de personalização — confira, ajuste se quiser e toque no botão para continuar pelo WhatsApp com a equipe da Vitre. Lá você anexa a sua imagem. Seu carrinho continua como está; o valor da personalização será informado pela equipe.";
 
 /**
  * Garante o botão do WhatsApp pelo BACKEND (ação estruturada), nunca só pela promessa do texto do modelo.
  * Resumo 100% montado com o que o visitante e o carrinho já informaram (nada inventado); o visitante revisa/edita no formulário.
  */
-export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: string | null; cartLines: Array<{ title: string; variantTitle: string | null; quantity: number }>; lastProductTitle: string | null; visitorTexts: string[]; sendImage: boolean }): Promise<void> {
+export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: string | null; cartLines: Array<{ title: string; variantTitle: string | null; quantity: number }>; lastProductTitle: string | null; pageTitle?: string | null; visitorTexts: string[]; sendImage: boolean }): Promise<void> {
   if (ctx.whatsapp || !ctx.whatsappNumber || !ctx.performWhatsappForward) return;
   const nomeProd = (l: { title: string; variantTitle: string | null }) => `${l.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "")}${l.variantTitle && l.variantTitle !== "Default Title" ? ` (variante ${l.variantTitle})` : ""}`;
-  const produto = semDadosPessoais((a.cartLines.length ? a.cartLines.map(nomeProd).join("; ") : a.lastProductTitle) ?? null)?.slice(0, 120) ?? null;
+  const produto = semDadosPessoais((a.pageTitle ? a.pageTitle.replace(/\s*\|\s*Vitre Decor\s*$/i, "") : a.cartLines.length ? a.cartLines.map(nomeProd).join("; ") : a.lastProductTitle) ?? null)?.slice(0, 120) ?? null;
   const quantidade = a.cartLines.length === 1 && a.cartLines[0].quantity > 0 && a.cartLines[0].quantity <= 100000 ? a.cartLines[0].quantity : null;
   // 1ª pessoa: usa as PRÓPRIAS palavras do cliente sobre a personalização (sem "tem como…?" nem o "quero enviar").
-  const limpa = (t: string) => t.trim().replace(/\s+/g, " ").replace(/[,;]?\s*(?:tem|d[aá]) como (?:personalizar|fazer|trocar)\??/i, "").replace(/\?+$/, "").replace(/^(outro|outra)[,:]?\s*/i, "").trim();
-  const falas = Array.from(new Set(a.visitorTexts.filter((t) => isCustomIntent(t) && !/^(quero|vou) enviar\.?$/i.test(t.trim())).map(limpa).filter((t) => t.length >= 6))).slice(0, 2).reverse();
+  const limpa = (t: string) => t.trim().replace(/\s+/g, " ").replace(/[,;]?\s*(?:tem|d[aá]) como (?:personalizar|fazer|trocar)\??/i, "").replace(/\?+$/, "").replace(/^(outro|outra)[,:]?\s*/i, "").replace(/^(eu\s+)?quero\s+/i, "Gostaria de ").trim();
+  const falas = Array.from(new Set(a.visitorTexts.filter((t) => (isCustomIntent(t) || isMeasureCustom(t)) && !/^(quero|vou) enviar\.?$/i.test(t.trim())).map(limpa).filter((t) => t.length >= 6))).slice(0, 2).reverse();
   const personalizacao = semDadosPessoais(falas.length ? falas.join(". ").replace(/^./, (c) => c.toUpperCase()) : "Gostaria de personalizar este produto")?.slice(0, 160) ?? null;
   const base = { motivo: "personalizacao" as const, produto, medidas: null, quantidade, personalizacao, observacao: a.sendImage ? "Cliente quer enviar a própria imagem pelo WhatsApp" : null };
   const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome }))}`;
@@ -353,12 +354,19 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   // Intenção inequívoca de enviar a própria imagem/arte para personalização: botão do WhatsApp imediato, sem IA (sem espera).
   const sendNow = !!cfg.whatsappNumber && isSendIntent(p.text) && (!!state.personalizacao || isCustomIntent(p.text));
+  // Pedido de medida/tamanho diferente com produto em contexto (página/carrinho/última lista): resumo + botão do WhatsApp NA HORA (sem IA).
+  const refProd = pageProduct ?? ((cartResolved?.lines ?? [])[0] ? findProduct(prods, cartResolved!.lines[0].productId) : null) ?? lastProducts[0] ?? null;
+  const measNow = !sendNow && !!cfg.whatsappNumber && isMeasureCustom(p.text) && !!refProd && !/^\s*(qual|quais|como|onde|quando)\b/i.test(p.text);
+  if (measNow) {
+    await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: [], lastProductTitle: null, pageTitle: refProd!.title, visitorTexts, sendImage: false });
+    finalText = MSG_WA_MEASURES_READY; stopReason = "WHATSAPP_MEASURES_DETERMINISTIC";
+  }
   // Caminho rápido (sem IA) para intenções inequívocas: carrinho/subtotal, finalizar, remover/alterar (como PROPOSTA) e apagar conversa.
   let fast: FastIntent | null = null;
   let fastReply: string | null = null;
-  if (!sendNow && (feat.cartView || feat.cartAdd)) {
+  if (!sendNow && !measNow && (feat.cartView || feat.cartAdd)) {
     fast = detectFastIntent(p.text, { cart: cartResolved?.lines ?? [], cartEnabled: !!cartResolved });
-  } else if (!sendNow) {
+  } else if (!sendNow && !measNow) {
     fast = detectFastIntent(p.text, { cart: [], cartEnabled: false });
   }
   if (fast) {
@@ -395,7 +403,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let preSearch = { block: "", n: 0 };
   // Intenção comercial clara (complemento / opção superior / mais barato): o backend roda a consulta verificada ANTES do modelo.
   let preIntentBlock = ""; let preIntentDone = false; const excludeCardIds = new Set<string>();
-  const preIntent = cfg.perf.preSearch && inner && !sendNow && !fastReply && prods.length ? detectPreIntent(p.text) : null;
+  const preIntent = cfg.perf.preSearch && inner && !sendNow && !measNow && !fastReply && prods.length ? detectPreIntent(p.text) : null;
   if (preIntent) {
     const cartProds = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
     const base = resolveBaseProduct(p.text, { last: lastProducts, cart: cartProds, page: pageProduct, all: prods });
@@ -441,7 +449,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     preSearch = preSearchBlock(prods, p.text, ctx);
     marks.preSearchN = preSearch.n;
   }
-  if (inner && !sendNow && !fastReply) {
+  if (inner && !sendNow && !measNow && !fastReply) {
     const sessionState = newCostGuardSessionState();
     // O cost guard checa ANTES de cada chamada: o pior caso do turno é o teto +
     // UMA chamada (≤ ~US$ 0,01 com os limites de tokens abaixo). Por isso o teto
@@ -502,7 +510,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
 
-  if (!inner || sendNow || fastReply) {
+  if (!inner || sendNow || measNow || fastReply) {
     // Sem provedor configurado (ou resposta determinística) (ex.: secret ausente) — nenhuma chamada feita: devolve a reserva inteira.
     await reconcileChannelBudget(budgetCfg(cfg), p.reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 });
   }
@@ -526,6 +534,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
     const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
+    if (pageProduct && !ref.has(pageProduct.productId)) ref.set(pageProduct.productId, pageProduct);
+    for (const l of cartResolved?.lines ?? []) { const cp = findProduct(prods, l.productId); if (cp && !ref.has(cp.productId)) ref.set(cp.productId, cp); }
     const allowed = (x: CatalogProduct) => x.available && (!state.orcamentoMaxCents || x.priceMinCents <= state.orcamentoMaxCents);
     // Coerência texto × cartões: produto citado no texto e verificado ganha cartão (respeitando orçamento e disponibilidade).
     const mentioned = autoCardsFromText(finalText, ref, 4).filter((m) => !excludeCardIds.has(m.productId) && !(state.recusados ?? []).includes(m.productId)); // sem repetir o produto de referência nem os recusados

@@ -148,3 +148,11 @@ describe("Fase 2 — refinamento final", () => {
     }
   });
 });
+
+import { isMeasureCustom } from "../web_channel/conversation_context";
+import { stripInternalMentions } from "../web_channel/vitre_web_tools";
+describe("medidas diferentes e códigos internos", () => {
+  test.each(["Quero aumentar as medidas desse organizador para comportar mais bonés", "Tem como fazer em outra medida?", "Preciso de um tamanho diferente", "vocês fazem sob medida?", "quero diminuir o tamanho"])("'%s' é pedido de medida", (t) => { expect(isMeasureCustom(t)).toBe(true); });
+  test.each(["Qual o tamanho dessa?", "Quais as medidas?", "Quero um porta vinho", "Quanto fica no Pix?"])("'%s' NÃO é", (t) => { expect(isMeasureCustom(t)).toBe(false); });
+  test("código de motivo nunca vaza", () => { expect(stripInternalMentions("Posso encaminhar para o WhatsApp (pedido_do_cliente). Qual a medida?")).toBe("Posso encaminhar para o WhatsApp. Qual a medida?"); });
+});

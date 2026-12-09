@@ -89,6 +89,10 @@ export function isGreetingOnly(text: string): boolean {
 export function isCustomIntent(text: string): boolean {
   return /personaliz|outra imagem|minha (imagem|arte|foto|logo)|uma imagem (de|do|da)|imagem (de|do|da) [a-z]|gravar|gravacao|nome da (minha )?empresa|sob medida|logomarca|estampa|arte propria|colocar (uma )?(foto|imagem)/.test(normalizeText(text));
 }
+/** Pedido de medida/tamanho diferente (personalização de medidas — confirmada como possibilidade comercial, sujeita a avaliação). */
+export function isMeasureCustom(text: string): boolean {
+  return /(aument|diminu|reduz|ampli|mudar|alterar|ajustar|adaptar)[a-z]*\s+(?:as\s+|a\s+|o\s+)?(?:medidas?|tamanho)|medidas?\s+(diferentes?|especiais?|personalizad|sob)|(?:em |numa? )?outra medida|outro tamanho|tamanho diferente|fazer (?:em|com) (?:outra|outro)|sob medida/.test(normalizeText(text));
+}
 /** Decisão de enviar/continuar a personalização ("quero enviar", "vou mandar a imagem", "pode ser pelo whatsapp"). */
 export function isSendIntent(text: string): boolean {
   return /\b(quero|vou|posso|prefiro|gostaria de|pode ser|bora)\b.{0,25}\b(enviar|mandar|anexar|passar)\b|\b(enviar|mandar) (a |minha |uma |essa |a minha )?(imagem|arte|foto|logo)|tenho (a |uma )?(imagem|arte|foto)|\bquero enviar\b|\bpelo whats/.test(normalizeText(text));

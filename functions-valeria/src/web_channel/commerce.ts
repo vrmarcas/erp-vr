@@ -177,7 +177,8 @@ const USAGE_GROUPS: Record<string, RegExp> = {
   mesa_posta: /talher|guardanapo|galheteiro|louca|servir|americano|mesa posta/,
   banheiro: /toalha|papel higienico|lavabo|banheiro|sabonete|escova/,
   decoracao: /quadro|oratorio|cachepot|vaso|decorat/,
-  closet: /bone|bolsa|closet|cabide|sapato|gravata|cinto|roupa|colar|joia|bijuteria|brinco|anel|pulseira|relogio/,
+  closet: /bone|bolsa|closet|cabide|sapato|gravata|cinto|roupa/,
+  joias: /colar|joia|bijuteria|brinco|anel|pulseira|relogio/,
 };
 export function usageGroups(p: CatalogProduct): Set<string> {
   const t = normalizeText(p.title);
