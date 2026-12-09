@@ -72,3 +72,38 @@ describe("prompt enxuto", () => {
     expect(buildVitreSystemPrompt({ ...base, custom: true })).toMatch(/Personalização NÃO é variante/);
   });
 });
+
+import { detectPreIntent, cheaperInCategory, resolveBaseProduct } from "../web_channel/pre_intents";
+import { parseBudgetCents } from "../web_channel/conversation_context";
+import { normalizeShopifyProduct } from "../web_channel/shopify_catalog";
+import * as fs from "fs"; import * as path from "path";
+const RAW = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "vitre_products_raw.json"), "utf8")).products;
+const CAT = RAW.map((r: never) => normalizeShopifyProduct(r, "https://vitredecor.com")).filter(Boolean);
+const byT = (re: RegExp) => CAT.find((p: { title: string }) => re.test(p.title));
+
+describe("intenções antecipadas (backend roda a consulta verificada antes do modelo)", () => {
+  test("detecta só frases claras", () => {
+    expect(detectPreIntent("Tem algo mais barato?")).toBe("cheaper");
+    expect(detectPreIntent("O que combina com ele?")).toBe("complement");
+    expect(detectPreIntent("Tem uma versão melhor? Posso gastar até R$ 300")).toBe("upgrade");
+    for (const t of ["Quero um porta vinho", "qual a diferença entre os dois?", "Quero dar um presente", "coloca no carrinho"]) expect(detectPreIntent(t)).toBeNull();
+  });
+  test("mais barato = MESMA categoria (nunca porta-guardanapo para maquiagem) e abaixo do menor mostrado", () => {
+    const cesena = byT(/Maquiagem em Acr[ií]lico Cesena/i), ancona = byT(/Maquiagem Ancona/i);
+    const list = cheaperInCategory(CAT, [cesena, ancona], null);
+    expect(list.length).toBeGreaterThan(0);
+    list.forEach((p: { priceMinCents: number; title: string }) => { expect(p.priceMinCents).toBeLessThan(cesena.priceMinCents); expect(p.title).not.toMatch(/guardanapo|talher/i); });
+    expect(cheaperInCategory(CAT, [byT(/Porta Vinho em Acr[ií]lico Cosenza/i)], null).map((p: { title: string }) => p.title).join()).not.toMatch(/Lyon/);
+  });
+  test("produto de referência: o citado; senão o único do carrinho; senão o primeiro exibido", () => {
+    const cos = byT(/Cosenza/i), lyon = byT(/Lyon/i);
+    expect(resolveBaseProduct("tem melhor que o Lyon?", { last: [cos, lyon], cart: [], page: null, all: CAT })).toBe(lyon);
+    expect(resolveBaseProduct("o que combina com ele?", { last: [cos, lyon], cart: [], page: null, all: CAT })).toBe(cos);
+    expect(resolveBaseProduct("o que combina com ele?", { last: [], cart: [lyon], page: null, all: CAT })).toBe(lyon);
+  });
+});
+
+describe("orçamento declarado de formas naturais", () => {
+  test.each([["tenho R$ 600 no total", 60000], ["só tenho 300 reais", 30000], ["posso gastar uns 400 reais", 40000], ["tenho até R$ 150", 15000], ["até R$ 200", 20000]])("'%s'", (t, c) => { expect(parseBudgetCents(t as string)).toBe(c); });
+  test("não confunde quantidade com orçamento", () => { expect(parseBudgetCents("tenho 3 amigas para presentear")).toBeNull(); });
+});

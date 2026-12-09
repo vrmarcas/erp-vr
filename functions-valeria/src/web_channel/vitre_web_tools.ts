@@ -683,3 +683,8 @@ export function preSearchBlock(products: CatalogProduct[], query: string, ctx: V
   const lines = found.map((p) => { const x = summary(p, ctx); return `- ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}`; });
   return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento — use estes produtos; use estes produtoId nas ferramentas de comparar/detalhar/carrinho/combinação; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
 }
+
+/** Registra (para cartões por citação) e descreve produtos verificados em linhas curtas para o contexto do modelo. */
+export function describeProducts(ps: CatalogProduct[], ctx: VitreToolContext): string {
+  return ps.map((p) => { const x = summary(p, ctx); return `- ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""}${x.medidas.length ? ` | ${x.medidas.slice(0, 1).join("; ")}` : ""}`; }).join("\n");
+}

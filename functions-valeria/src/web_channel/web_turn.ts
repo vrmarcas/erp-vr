@@ -17,6 +17,7 @@ import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { isGreetingOnly, isCustomIntent, isSendIntent } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
+import { detectPreIntent, resolveBaseProduct, cheaperInCategory } from "./pre_intents";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
@@ -28,7 +29,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, buildWhatsappMessage, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { autoCardsFromText, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { extractVisitorName } from "./conversation_context";
@@ -356,7 +357,33 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
 
   const leanFlags = cfg.perf.leanTools ? intentToolFlags(p.text, { personalizacao: !!state.personalizacao }) : null;
   let preSearch = { block: "", n: 0 };
-  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && prods.length && p.text.length >= 8 && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
+  // Intenção comercial clara (complemento / opção superior / mais barato): o backend roda a consulta verificada ANTES do modelo.
+  let preIntentBlock = ""; let preIntentDone = false;
+  const preIntent = cfg.perf.preSearch && inner && !sendNow && !fastReply && prods.length ? detectPreIntent(p.text) : null;
+  if (preIntent) {
+    const cartProds = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
+    const base = resolveBaseProduct(p.text, { last: lastProducts, cart: cartProds, page: pageProduct, all: prods });
+    if (base) {
+      if (preIntent === "complement" && feat.complements) {
+        const r = await executeVitreTool("sugerir_complementares", { produtoId: base.productId }, ctx);
+        const c = ((r.data as { complementares?: Array<{ nome: string }> } | null)?.complementares ?? [])[0];
+        preIntentBlock = c ? `\nCOMPLEMENTO VERIFICADO PELO BACKEND para "${base.title.split(" | ")[0]}": ${c.nome} (o cartão dele já aparece para o visitante). Apresente SÓ esse produto em 1–2 frases (por que combina: mesmo universo de uso) e convide a adicionar ao carrinho. Não cite nenhum outro produto.` : `\nNÃO há complemento real para "${base.title.split(" | ")[0]}" agora. Diga isso com naturalidade, sem inventar nem citar outros produtos, e siga ajudando.`;
+        preIntentDone = true;
+      } else if (preIntent === "upgrade" && feat.upsell) {
+        const r = await executeVitreTool("sugerir_upgrade", { produtoId: base.productId }, ctx);
+        const ops = ((r.data as { opcoesSuperiores?: Array<{ nome: string; preco: string; diferencas?: { medidasAtual: string | null; medidasOpcao: string | null; diferencaPreco?: string } }> } | null)?.opcoesSuperiores ?? []);
+        preIntentBlock = ops.length ? `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${base.title.split(" | ")[0]}": ${ops[0].nome} — ${ops[0].preco}; medidas atual ${ops[0].diferencas?.medidasAtual ?? "?"} → opção ${ops[0].diferencas?.medidasOpcao ?? "?"} (ganho medido de volume). O cartão já aparece. Explique só a diferença verificável e o benefício, sem pressão; não cite outros produtos.` : `\nNÃO existe opção superior real (mesmo tipo, maior medida, dentro do orçamento) para "${base.title.split(" | ")[0]}". Diga isso com naturalidade, sem inventar nem forçar outra opção.`;
+        preIntentDone = true;
+      } else if (preIntent === "cheaper") {
+        const shown = lastProducts.length ? lastProducts : [base];
+        const list = cheaperInCategory(prods, shown, state.orcamentoMaxCents);
+        preIntentBlock = list.length ? `\nOPÇÕES MAIS BARATAS NA MESMA CATEGORIA (backend, verificadas; preço abaixo do menor já mostrado):\n${describeProducts(list, ctx)}\nApresente essas (cite pelo nome), sem trocar de categoria.` : `\nNÃO há opção mais barata na mesma categoria do que foi mostrado (menor preço atual: ${shown.map((x) => x.title.split(" | ")[0] + " " + (x.priceMinCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })).join("; ")}). Diga isso com naturalidade e NÃO ofereça produto de outra categoria como substituto.`;
+        preIntentDone = true;
+      }
+      if (preIntentDone) marks.preIntent = 1;
+    }
+  }
+  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text)) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
     preSearch = preSearchBlock(prods, p.text, ctx);
     marks.preSearchN = preSearch.n;
   }
@@ -378,10 +405,10 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block,
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock,
       history,
       currentUserMessage: { role: "user", text: p.text },
-      tools: schemasForFeatures(feat, leanFlags),
+      tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags),
       toolExecutor: executeVitreTool,
       effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
       context: ctx,
@@ -390,7 +417,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         return st.modoAtendimento === "humano" ? { authorized: false, reason: "HUMAN_TOOK_OVER" } : { authorized: true };
       },
       // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
-      reasoningEffort: cfg.perf.effortFirst,
+      reasoningEffort: /\b(combinac|monte|montar|kit|compar|diferenc|presente completo|organizar .{0,20}(tudo|inteira|completa))/.test(normalizeText(p.text)) ? (cfg.perf.effortFirst === "minimal" ? "low" : cfg.perf.effortFirst) : cfg.perf.effortFirst, // combinação/comparação pedem um pouco mais de raciocínio
       reasoningEffortAfterTools: cfg.perf.effortAfterTools, // a redação final usa só os dados verificados das ferramentas: raciocínio mínimo (gargalo medido: 95% do turno é LLM)
       forceAnswerOnLastIteration: true,
       startedAt,
