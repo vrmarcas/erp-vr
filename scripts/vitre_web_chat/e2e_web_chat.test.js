@@ -548,8 +548,8 @@ async function atdIdDe(token) {
   // ════════════════════════════════════════════════════════════════════════════════════
   // FASE 2 — carrinho, cross/upsell, combinações, métricas (recursos ligados por flag)
   // ════════════════════════════════════════════════════════════════════════════════════
-  const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true };
-  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false };
+  const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true };
+  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false };
   const lastReq = () => oai.stats.requests[oai.stats.requests.length - 1];
   const SINGLE = shop.products.find((p) => p.variants.length === 1 && p.variants[0].available);
   const MULTI = shop.products.find((p) => p.variants.length > 1);

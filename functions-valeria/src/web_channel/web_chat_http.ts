@@ -367,7 +367,7 @@ async function handlePixel(req: Req, res: Res, cfg: WebChannelConfig): Promise<v
   res.set("Cache-Control", "no-store");
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
   if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
-  if (!cfg.enabled || !cfg.features.metrics) { res.status(204).send(""); return; }
+  if (!cfg.enabled || !cfg.features.metrics || !cfg.features.attribution) { res.status(204).send(""); return; }
   const ipHash = hashIp(clientIp(req));
   if (!(await hitRateLimit(`pixel_${ipHash}`, 60_000, 30))) { res.status(429).json({ ok: false }); return; }
   const b = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;

@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.1-fase2 (2026-12-10)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.2-fase2 (2026-12-10)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.1-fase2";
+  var VERSION = "1.5.2-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -436,7 +436,7 @@
     return Promise.all(checks).then(function (rs) {
       var bad = rs.filter(function (r) { return !r.ok; })[0];
       if (bad) return { ok: false, msg: bad.msg, changed: bad.changed };
-      var lines = items.map(function (i) { var o = { id: Number(i.variantId), quantity: i.quantity }; if (tag) o.properties = { _valeria: tag }; return o; });
+      /* marca oculta _valeria SÓ com a atribuição ligada (padrão: desligada) */ var lines = items.map(function (i) { var o = { id: Number(i.variantId), quantity: i.quantity }; if (tag && F().attribution) o.properties = { _valeria: tag }; return o; });
       return cartPost("/cart/add.js", { items: lines }).then(function (r) {
         if (!r.ok) return { ok: false, msg: (r.json && (r.json.description || r.json.message)) || "A loja não conseguiu adicionar agora." };
         return cartJson().then(function (cart) {
