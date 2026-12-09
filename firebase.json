@@ -8,6 +8,7 @@
       "firebase-e2e-web-vitre.json",
       "firebase-vitre-web-homolog.json",
       "firebase-valeria-web-prod.json",
+      "firebase-*.json",
       "**/.*",
       "**/node_modules/**",
       "functions/**",
