@@ -161,7 +161,7 @@ export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
   },
   {
     name: "mostrar_produtos",
-    description: "Exibe ao visitante cartões (foto, nome, preço e botão para a página) dos produtos citados na sua resposta. Use sempre que recomendar produtos específicos.",
+    description: "NÃO USE para produtos que você vai citar pelo nome na resposta: eles ganham cartão (foto, preço, botão) automaticamente, e chamar esta ferramenta custa uma rodada extra de segundos. Use SÓ para exibir um produto que você não citou no texto.",
     jsonSchema: {
       type: "object", additionalProperties: false,
       properties: { produtoIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 4 } },
