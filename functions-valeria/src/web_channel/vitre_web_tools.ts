@@ -187,10 +187,11 @@ function details(p: CatalogProduct, ctx: VitreToolContext) {
   return {
     produtoId: p.productId,
     nome: p.title,
-    descricaoDaLoja: p.description.slice(0, 1200),
+    // Prazos e transportadora ainda divergem entre fichas, home e política (decisão 2026-12-08):
+    // nada de prazo/transportadora chega ao modelo.
+    descricaoDaLoja: stripUnconfirmedLogistics(p.description).text.slice(0, 1200),
     medidas: p.dimensions,
     materiais: p.materials,
-    prazoDeProducaoNaFicha: p.productionTime,
     disponivel: p.available,
     variantes: p.variants.map((v) => ({
       variante: v.title === "Default Title" ? "única" : v.title,
@@ -357,6 +358,24 @@ export function stripInternalMentions(text: string): string {
 
 // Capacidades que a ValerIA NÃO tem (achado real: "me diz o CEP que eu calculo o frete").
 const FALSE_CAPABILITY_RE = /((que\s+eu|eu|posso|vou|consigo)\s+(te\s+)?calcul\w*|calculo\s+(o|seu|agora|pra|para)\b|(me\s+(diz|diga|passa|passe|informe|manda)|qual\s+(é\s+)?(o\s+)?seu|informe\s+(o\s+)?seu)\s+(o\s+)?cep)/i;
+
+const CARRIER_RE = /\b(correios|total\s*express|jadlog|sedex|loggi|azul\s*cargo|braspress|pac)\b/i;
+const DAYS_RE = /\b\d{1,3}\s*(?:a|à|ate|até|-|–|e)\s*\d{1,3}\s*dias\b|\b\d{1,3}\s*dias\s*(?:úteis|uteis|corridos)\b|\bem\s+\d{1,3}\s*dias\b/i;
+const LOGISTICS_CTX_RE = /(prazo|entreg|produ|envi|cheg|despach|fabric|postag|process|transport|frete)/i;
+/**
+ * Prazos (produção/processamento/transporte) e transportadora ainda não confirmados oficialmente:
+ * remove toda frase que cite transportadora ou prazo em dias ligado a produção/entrega.
+ * "7 dias para troca ou devolução" (sem faixa/úteis) é preservado.
+ */
+export function stripUnconfirmedLogistics(text: string): { text: string; removed: number } {
+  const parts = text.split(/(?<=[.!?])\s+|\n/);
+  let removed = 0;
+  const kept = parts.filter((p) => {
+    if (CARRIER_RE.test(p) || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p))) { removed++; return false; }
+    return true;
+  });
+  return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };
+}
 
 /** Remove frases que prometem calcular frete/prazo ou pedem CEP; acrescenta a orientação correta uma vez. */
 export function stripFalseCapabilities(text: string): { text: string; removed: number } {
