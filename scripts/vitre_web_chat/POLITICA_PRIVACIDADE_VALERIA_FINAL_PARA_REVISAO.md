@@ -6,7 +6,7 @@
 >
 > **Quando publicar.** Antes de ativar o chat para clientes reais (item I.7 do checklist).
 >
-> Cada frase foi conferida com a implementação real (tabela ao final). Só **dois pontos** dependem da sua decisão e estão marcados com **[DECISÃO]**. O texto não traz nenhum prazo, procedimento ou condição que o sistema não cumpra hoje.
+> Cada frase foi conferida com a implementação real (tabela ao final). O texto não traz nenhum prazo, procedimento ou condição que o sistema não cumpra hoje. Os dois pontos de decisão estão no fim deste arquivo.
 
 ---
 
@@ -44,19 +44,17 @@ O chat **não pede** cadastro, senha, documentos nem dados de pagamento. Por fav
 
 ### Quem trata essas informações em nosso nome
 
-- **Google Cloud / Firebase.** Executa o nosso sistema de atendimento.
-  - As conversas ficam **armazenadas em servidores no Brasil (São Paulo)**.
-  - O processamento das mensagens pelo chat acontece em servidores do Google **nos Estados Unidos**.
+- **Google Cloud / Firebase.** Executa o nosso sistema de atendimento. O banco de dados das conversas está na região do Brasil (São Paulo), e o processamento das mensagens do chat ocorre em servidores do Google nos Estados Unidos.
 - **OpenAI.** Recebe o texto da conversa e as informações dos produtos da loja para gerar as respostas da ValerIA. O processamento acontece **nos Estados Unidos**.
 - **Shopify.** Hospeda a nossa loja, conforme descrito nesta política.
 
-Esses fornecedores tratam as informações apenas para prestar esses serviços à Vitre Decor. **[DECISÃO — confirmar com o seu jurídico a base para a transferência internacional e os termos de tratamento de dados (DPA) da conta OpenAI e da conta Google usadas.]**
+Por isso, há **transferência internacional de dados**, especialmente para os Estados Unidos. Esses fornecedores tratam as informações em nome da Vitre Decor, para prestar esses serviços, nos termos dos contratos de tratamento de dados que mantemos com eles.
 
 ### Por quanto tempo mantemos
 
 Não há exclusão automática das conversas do chat.
 
-- **Prazo padrão.** As conversas, o resumo do atendimento e os dados de contato informados permanecem no nosso sistema de atendimento até que você peça a exclusão ou que a nossa equipe os remova. **[DECISÃO — se quiser definir um prazo máximo (ex.: 12 meses), ele precisa ser implementado antes de ser declarado aqui. Até lá, mantenha esta frase.]**
+- **Conversas e dados de contato.** As conversas, o resumo do atendimento e os dados de contato informados permanecem no nosso sistema de atendimento pelo tempo necessário ao atendimento e ao relacionamento comercial, até que você peça a exclusão ou que a nossa equipe os remova.
 - **Identificador de sessão.** Expira em até 72 horas.
 - **Código derivado do IP.** Muda a cada dia.
 
@@ -102,3 +100,26 @@ Para dúvidas sobre o chat ou para exercer seus direitos, escreva para **vitrede
 | "Apagar esta conversa" apaga mensagens, resumo, contato e sessão | `forgetWebConversation` (corrigido nesta rodada para incluir resumo, contexto, rastros e eventos), coberto pelo teste E2E 25 |
 | Exclusão por e-mail | A equipe usa `scripts/vitre_web_chat/excluir_conversa_web.js` (mesmo efeito, simulação por padrão) |
 | E-mail de contato | Já é o contato publicado na política atual da loja (lido em 2026-12-08) |
+
+---
+
+## Os dois pontos de decisão (antes de publicar)
+
+**1. Transferência internacional (LGPD, art. 33).** O texto acima diz apenas que ela existe e que é feita sob os contratos de tratamento. Para que isso seja verdade, confirme com o seu jurídico:
+- **OpenAI.** O *Data Processing Addendum* (DPA) da OpenAI precisa estar aceito na organização dona da chave de produção. Ele é oferecido no painel da plataforma, para clientes da API.
+- **Google Cloud / Firebase.** Vale o *Cloud Data Processing Addendum* (CDPA), aceito nos termos da conta Google Cloud do projeto `erp-vrmarcas`.
+- **Mecanismo da LGPD.** Verificar se esses contratos bastam como mecanismo de transferência, ou se é preciso incorporar as cláusulas-padrão contratuais da ANPD (Resolução CD/ANPD nº 19/2024). Esta é uma questão jurídica. Eu não afirmo que os contratos já as contêm.
+
+Também não afirmo nada sobre o prazo que a OpenAI guarda os dados nem sobre uso para treinamento. Isso depende dos termos e das configurações da conta: confira na própria organização OpenAI.
+
+**2. Retenção.** Hoje não existe exclusão automática, e o texto não promete nenhuma. Recomendação proporcional à finalidade, para adotar como prática interna:
+
+| Categoria | Recomendação | Como cumprir hoje |
+|---|---|---|
+| Conversas anônimas (sem contato, sem pedido) | Até 6 meses | Exclusão manual periódica pelo script `excluir_conversa_web.js` (por visitante) |
+| Conversas com dados de contato | Até 12 meses após a última interação, ou até o pedido do titular | Idem; o pedido do titular é atendido na hora |
+| Solicitações comerciais que viraram orçamento ou venda | Enquanto durar o relacionamento e os prazos legais de consumo | O pedido em si fica na Shopify ou no ERP, não no chat |
+| Dados técnicos (sessão, código de IP, rastros de turno, eventos) | Sessão: 72 h (já automático). Demais: até 90 dias | Limpeza manual; o código de IP já muda a cada dia |
+| Registros sujeitos a obrigação legal | Marco Civil da Internet, art. 15: registros de acesso a aplicações por 6 meses. O chat não guarda IP (só um código diário irreversível), e o acesso à loja é registrado pela Shopify | Validar com o seu jurídico se isso é suficiente |
+
+Só declare prazos na política **depois** de implantar a exclusão automática correspondente (não faz parte desta rodada). Até lá, mantenha o texto como está acima. Ele é verdadeiro hoje.
