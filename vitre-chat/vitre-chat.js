@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.4-fase2";
+  var VERSION = "1.5.5-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -457,11 +457,20 @@
       });
     }).catch(function () { return { ok: false, msg: "Não consegui falar com a loja agora." }; });
   }
+  // Checkout OFICIAL da Vitre = Yever. O script da Yever (snippet yever-checkout) só religa links do documento
+  // (a[href="/checkout"] → endShopping); os links do chat ficam no Shadow DOM fechado e NÃO seriam religados — iriam ao
+  // checkout nativo da Shopify, contornando a Yever. Por isso o chat chama o próprio endShopping() da Yever; sem ele,
+  // vai para /cart (o snippet da Yever redireciona o carrinho para o checkout dela). Nunca usa /checkout.
+  function goCheckout(e) {
+    trackCommerce("checkout_click");
+    try { if (typeof window.endShopping === "function") { if (e && e.preventDefault) e.preventDefault(); window.endShopping(e || null); return false; } } catch (err) {}
+    return true;
+  }
   function cartActions(extraClass) {
     var row = el("div", { class: "acts" });
     row.appendChild(el("button", { type: "button", class: "sec", text: "Continuar comprando", onclick: function () { row.parentNode && row.parentNode.removeChild(row); } }));
     if (F().cartView) row.appendChild(el("button", { type: "button", class: "sec", text: "Ver meu carrinho", onclick: function () { showCart(); } }));
-    row.appendChild(el("a", { class: "go", href: "/checkout", text: "Finalizar minha compra", onclick: function () { trackCommerce("checkout_click"); } }));
+    row.appendChild(el("a", { class: "go", href: "/cart", text: "Finalizar minha compra", onclick: goCheckout }));
     return row;
   }
   function showCart() {
@@ -606,7 +615,7 @@
           add.textContent = "✓ Adicionado"; add.disabled = true;
           var mini = el("div", { class: "mini" }, []);
           if (F().cartView) mini.appendChild(el("a", { href: "#", text: "Ver meu carrinho", onclick: function (e) { e.preventDefault(); showCart(); } }));
-          mini.appendChild(el("a", { href: "/checkout", text: "Finalizar", onclick: function () { trackCommerce("checkout_click"); } }));
+          mini.appendChild(el("a", { href: "/cart", text: "Finalizar", onclick: goCheckout }));
           card.querySelector(".b").appendChild(mini);
         });
       });
