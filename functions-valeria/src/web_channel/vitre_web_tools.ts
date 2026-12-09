@@ -35,12 +35,59 @@ export interface VitreToolContext {
   /** Contato informado voluntariamente no chat (registrar_contato). */
   contact?: { nome: string | null; email: string | null; telefoneE164: string | null } | null;
   performContact?: (c: { nome: string | null; email: string | null; telefoneE164: string | null }) => Promise<void>;
+  /** WhatsApp comercial configurado (dígitos) — null = ferramenta indisponível. */
+  whatsappNumber?: string | null;
+  /** Encaminhamento ao WhatsApp montado pelo BACKEND neste turno (vira botão; nunca redireciona sozinho). */
+  whatsapp?: WhatsappForward | null;
+  performWhatsappForward?: (w: WhatsappForward) => Promise<void>;
   /** Produtos fora do orçamento que o modelo tentou exibir (nunca viram cartão). */
   blockedByBudget?: string[];
 }
 
 function withinBudget(p: CatalogProduct, ctx: VitreToolContext): boolean {
   return !ctx.budgetCents || p.priceMinCents <= ctx.budgetCents;
+}
+
+export interface WhatsappForward {
+  motivo: string;
+  produto: string | null;
+  medidas: string | null;
+  quantidade: number | null;
+  personalizacao: string | null;
+  observacao: string | null;
+  url: string;
+  label: string;
+}
+
+const WHATSAPP_MOTIVOS = ["personalizacao", "sob_medida", "orcamento_especial", "quantidade_especial", "pedido_do_cliente"] as const;
+export const WHATSAPP_BUTTON_LABEL = "Solicitar orçamento pelo WhatsApp";
+export const WHATSAPP_BUTTON_LABEL_CONTATO = "Falar pelo WhatsApp";
+
+/** Remove do texto livre qualquer coisa que pareça contato, link ou identificador (nunca vai na URL). */
+function semDadosPessoais(v: string | null): string | null {
+  if (!v) return null;
+  const t = v.replace(/\S+@\S+/g, "").replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/\+?\d[\d\s().-]{7,}\d/g, "").replace(/\s{2,}/g, " ").trim();
+  return t || null;
+}
+
+/** Todos os números citados no campo precisam ter sido escritos pelo visitante (medida/quantidade nunca inventada). */
+function numerosDoVisitante(v: string, ctx: VitreToolContext): boolean {
+  const nums = v.match(/\d+(?:[.,]\d+)?/g) ?? [];
+  const texto = ctx.visitorTexts.join(" ");
+  return nums.every((n) => texto.includes(n) || texto.includes(n.replace(".", ",")) || texto.includes(n.replace(",", ".")));
+}
+
+export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label">): string {
+  const linhas = [w.motivo === "pedido_do_cliente"
+    ? "Olá! Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de continuar meu atendimento por aqui."
+    : "Olá! Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado."];
+  if (w.produto) linhas.push(`Produto: ${w.produto}.`);
+  if (w.medidas) linhas.push(`Medidas desejadas: ${w.medidas}.`);
+  if (w.quantidade) linhas.push(`Quantidade: ${w.quantidade} ${w.quantidade === 1 ? "unidade" : "unidades"}.`);
+  if (w.personalizacao) linhas.push(`Personalização: ${w.personalizacao}.`);
+  if (w.observacao) linhas.push(`Observações: ${w.observacao}.`);
+  if (w.motivo !== "pedido_do_cliente") linhas.push("Gostaria de verificar a viabilidade e receber um orçamento.");
+  return linhas.join("\n").replace(/\.\./g, ".");
 }
 
 const HANDOFF_MOTIVOS = ["pedido_personalizado", "pedido_do_cliente", "pos_venda", "duvida_sem_dado", "insatisfacao", "outro"] as const;
@@ -53,6 +100,7 @@ export const VITRE_TOOL_EFFECTS: Record<string, ToolEffectClass> = {
   mostrar_produtos: "READ_ONLY",
   solicitar_atendimento_humano: "EXTERNAL_EFFECT",
   registrar_contato: "EXTERNAL_EFFECT",
+  encaminhar_whatsapp: "EXTERNAL_EFFECT",
 };
 
 export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
@@ -116,6 +164,22 @@ export const VITRE_TOOL_SCHEMAS: LlmToolSchema[] = [
         preferencias: { type: ["string", "null"], description: "Preferências declaradas (tamanho, estilo, cor)." },
       },
       required: ["motivo", "resumo", "nome", "email", "whatsapp"],
+    },
+  },
+  {
+    name: "encaminhar_whatsapp",
+    description: "Mostra ao visitante um botão para continuar pelo WhatsApp comercial da Vitre, com mensagem pronta resumindo o pedido. Use SÓ para personalização, sob medida, medidas diferentes, nome/logo, projetos, quantidade especial ou quando o visitante pedir o WhatsApp — nunca para produto pronto que ele pode comprar no site. Preencha apenas o que o visitante disse; deixe null o resto. Não inclua nome, telefone ou e-mail.",
+    jsonSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        motivo: { type: "string", enum: [...WHATSAPP_MOTIVOS] },
+        produto: { type: ["string", "null"], description: "O que o visitante quer (ex.: organizador de maquiagem)." },
+        medidas: { type: ["string", "null"], description: "Medidas que o visitante escreveu (ex.: 60 x 30 cm)." },
+        quantidade: { type: ["integer", "null"] },
+        personalizacao: { type: ["string", "null"], description: "Personalização pedida (ex.: nome gravado)." },
+        observacao: { type: ["string", "null"], description: "Outro detalhe que o visitante disse (até 200 caracteres)." },
+      },
+      required: ["motivo", "produto", "medidas", "quantidade", "personalizacao", "observacao"],
     },
   },
   {
@@ -271,6 +335,27 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       ctx.handoff = h;
       if ((email || tel) && ctx.performContact && !ctx.contact) { ctx.contact = { nome, email, telefoneE164: tel }; await ctx.performContact(ctx.contact); }
       return { ok: true, data: { encaminhado: true, contatoRegistrado: !!(email || tel || ctx.contact), nomeRegistrado: !!nome }, errorCode: null, errorMessage: null };
+    }
+
+    if (name === "encaminhar_whatsapp") {
+      const o = obj(rawArgs, ["motivo", "produto", "medidas", "quantidade", "personalizacao", "observacao"]);
+      const motivo = str(o.motivo, "motivo", 40);
+      if (!(WHATSAPP_MOTIVOS as readonly string[]).includes(motivo)) return fail("VALIDATION_ERROR", "motivo inválido");
+      if (!ctx.whatsappNumber || !ctx.performWhatsappForward) return fail("WHATSAPP_UNAVAILABLE", "WhatsApp comercial não configurado — use solicitar_atendimento_humano");
+      const produto = semDadosPessoais(optStr(o.produto, 120));
+      let medidas = semDadosPessoais(optStr(o.medidas, 80));
+      if (medidas && !numerosDoVisitante(medidas, ctx)) medidas = null;
+      const qRaw = typeof o.quantidade === "number" && o.quantidade > 0 && o.quantidade <= 100000 ? Math.round(o.quantidade) : null;
+      const quantidade = qRaw && numerosDoVisitante(String(qRaw), ctx) ? qRaw : null;
+      const personalizacao = semDadosPessoais(optStr(o.personalizacao, 150));
+      let observacao = semDadosPessoais(optStr(o.observacao, 200));
+      if (observacao && !numerosDoVisitante(observacao, ctx)) observacao = null;
+      const base = { motivo, produto, medidas, quantidade, personalizacao, observacao };
+      const url = `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage(base))}`;
+      const w: WhatsappForward = { ...base, url, label: motivo === "pedido_do_cliente" ? WHATSAPP_BUTTON_LABEL_CONTATO : WHATSAPP_BUTTON_LABEL };
+      if (!ctx.whatsapp) await ctx.performWhatsappForward(w);
+      ctx.whatsapp = w;
+      return { ok: true, data: { botaoExibido: true, rotulo: w.label, resumoIncluido: { produto: !!produto, medidas: !!medidas, quantidade: !!quantidade, personalizacao: !!personalizacao } }, errorCode: null, errorMessage: null };
     }
 
     if (name === "registrar_contato") {

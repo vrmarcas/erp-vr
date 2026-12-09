@@ -21,7 +21,7 @@ import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
 import { createSession, hashIp, isVerifiedTestKey, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
-import { appendMessage, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
+import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
@@ -182,6 +182,12 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
 
     if (route === "/event" && req.method === "POST") {
       if (!(await hitRateLimit(`event_${session.sessionHash}`, 60_000, 30))) { res.status(429).json({ ok: false, code: "EVENT_RATE_LIMIT" }); return; }
+      if (body.type === "whatsapp_click") {
+        const ok = await registerWhatsappClick(session.atendimentoId);
+        if (ok) await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type: "whatsapp_click", productId: null, createdAt: Date.now() });
+        res.status(ok ? 200 : 400).json({ ok });
+        return;
+      }
       const type = body.type === "card_click" ? "card_click" : null;
       const productId = typeof body.productId === "string" && /^[0-9]{1,20}$/.test(body.productId) ? body.productId : null;
       if (!type || !productId) { res.status(400).json({ ok: false, code: "INVALID_EVENT" }); return; }

@@ -24,7 +24,7 @@ import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConv
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
-import { appendMessage, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
+import { appendMessage, registerWhatsappForward, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
 import { autoCardsFromText, executeVitreTool, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, VITRE_TOOL_SCHEMAS, type VitreToolContext } from "./vitre_web_tools";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
@@ -60,6 +60,7 @@ export const MSG_DISCOUNT_SAFE =
   "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe.";
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
 /** Horário não configurado: não anuncia horário nem promete retorno imediato. */
+export const MSG_WHATSAPP_BUTTON = "Toque no botão abaixo para enviar sua solicitação à nossa equipe pelo WhatsApp — o resumo já vai pronto.";
 export const MSG_HANDOFF_NO_HOURS = "Registrei seu pedido para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui — a resposta pode não ser imediata. Se quiser retorno por e-mail ou WhatsApp, toque em \"Falar com a equipe\" e deixe seu contato.";
 export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
 
@@ -180,6 +181,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     budgetCents: state.orcamentoMaxCents,
     contact: null,
     performContact: (c) => saveVisitorContact(session.atendimentoId, c, "chat", now()),
+    whatsappNumber: cfg.whatsappNumber,
+    whatsapp: null,
+    performWhatsappForward: (w) => registerWhatsappForward(session.atendimentoId, w, now()),
   };
 
   let finalText: string | null = null;
@@ -309,6 +313,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : MSG_FALLBACK;
     cards = ctx.handoff ? [] : cards;
   }
+  // Botão do WhatsApp: montado pelo backend; o texto sempre explica o botão (sem número nem link no texto).
+  if (ctx.whatsapp && !/whats/i.test(replyText)) replyText = (replyText + " " + MSG_WHATSAPP_BUTTON).trim();
 
   // Estado comercial persistido (backend) e resumo para o vendedor no ERP — nunca inventa campo vazio.
   const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact };
@@ -330,6 +336,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     actorType: "valeria",
     text: replyText,
     cards,
+    action: ctx.whatsapp ? { type: "whatsapp", url: ctx.whatsapp.url, label: ctx.whatsapp.label } : null,
     actorName: "ValerIA",
     idempotencyKey: `reply_${p.messageId}`,
     meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },

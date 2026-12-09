@@ -37,6 +37,17 @@ export interface PublicMessage {
   cards: ProductCard[];
   authorName: string | null;
   createdAt: number;
+  /** Botão de ação montado pelo backend (hoje só WhatsApp comercial). Nunca redireciona sozinho. */
+  action?: MessageAction | null;
+}
+
+export interface MessageAction { type: "whatsapp"; url: string; label: string }
+
+function safeAction(a: unknown): MessageAction | null {
+  const o = a as Record<string, unknown> | null;
+  if (!o || o.type !== "whatsapp" || typeof o.url !== "string" || typeof o.label !== "string") return null;
+  if (!/^https:\/\/wa\.me\/55\d{10,11}\?text=[^\s]{1,2000}$/.test(o.url)) return null;
+  return { type: "whatsapp", url: o.url, label: o.label.slice(0, 60) };
 }
 
 function db() {
@@ -199,6 +210,7 @@ export async function appendMessage(atendimentoId: string, msg: {
   visibleToVisitor?: boolean;
   /** Mensagem de sistema que o visitante deve ver (avisos de indisponibilidade/encaminhamento). */
   publicSystem?: boolean;
+  action?: MessageAction | null;
   now?: number;
 }): Promise<string> {
   const now = msg.now ?? Date.now();
@@ -220,6 +232,7 @@ export async function appendMessage(atendimentoId: string, msg: {
     visibleToVisitor: msg.visibleToVisitor !== false,
     publicSystem: msg.publicSystem === true,
     ...(msg.meta ? { meta: msg.meta } : {}),
+    ...(msg.action ? { action: msg.action } : {}),
     createdAt: now,
   });
   await atdRef.set({ ultimaMensagem: msg.text.slice(0, 200), ultimaInteracaoEm: now, updatedAt: now }, { merge: true });
@@ -268,6 +281,7 @@ export function toPublicMessage(m: Record<string, unknown>): PublicMessage | nul
     cards: Array.isArray(m.cards) ? (m.cards as ProductCard[]) : [],
     authorName,
     createdAt: Number(m.createdAt) || 0,
+    ...(safeAction(m.action) ? { action: safeAction(m.action) } : {}),
   };
 }
 
@@ -293,6 +307,33 @@ export async function requestHumanHandoff(atendimentoId: string, params: { motiv
   if (params.email) patch.email = params.email.slice(0, 120);
   if (params.telefoneE164) patch.telefoneE164 = params.telefoneE164;
   await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).set(patch, { merge: true });
+}
+
+/**
+ * Registro comercial do encaminhamento ao WhatsApp. Não marca venda, orçamento
+ * nem "aguardando humano": a conversa do site não fica presa esperando vendedor
+ * quando o cliente segue pelo WhatsApp. Mensagem de sistema só para o ERP.
+ */
+export async function registerWhatsappForward(atendimentoId: string, w: { motivo: string; produto: string | null; medidas: string | null; quantidade: number | null; personalizacao: string | null; observacao: string | null }, now = Date.now()): Promise<void> {
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  await atdRef.set({
+    encaminhadoWhatsapp: { em: now, motivo: w.motivo, produto: w.produto, medidas: w.medidas, quantidade: w.quantidade, personalizacao: w.personalizacao, observacao: w.observacao, clicouEm: null },
+    updatedAt: now,
+  }, { merge: true });
+  const partes = [w.produto, w.medidas, w.quantidade ? `${w.quantidade} un.` : null, w.personalizacao].filter(Boolean).join(" · ");
+  await appendMessage(atendimentoId, { actorType: "system", actorName: "Sistema", text: `Botão de encaminhamento ao WhatsApp comercial exibido (${w.motivo.replace(/_/g, " ")})${partes ? ": " + partes : ""}. Não é venda nem orçamento aprovado.`, idempotencyKey: `wa_fwd_${now}`, visibleToVisitor: false, now });
+}
+
+export async function registerWhatsappClick(atendimentoId: string, now = Date.now()): Promise<boolean> {
+  const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
+  const snap = await atdRef.get();
+  const fw = snap.get("encaminhadoWhatsapp") as Record<string, unknown> | undefined;
+  if (!fw) return false;
+  if (!fw.clicouEm) {
+    await atdRef.set({ encaminhadoWhatsapp: { clicouEm: now } }, { merge: true });
+    await appendMessage(atendimentoId, { actorType: "system", actorName: "Sistema", text: "Visitante tocou no botão e abriu o WhatsApp comercial (continuação pode ocorrer por lá).", idempotencyKey: `wa_click_${now}`, visibleToVisitor: false, now });
+  }
+  return true;
 }
 
 // ── estado comercial da conversa (backend) e resumo para o ERP ───────────────
@@ -350,7 +391,7 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
       email: null, telefoneE164: null, resumo: null,
       ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
       consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
-      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(),
+      resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(),
       exclusaoSolicitadaEm: now, exclusaoPor: por,
       status: "resolvido", requiresHuman: false, naoLidas: 0, updatedAt: now,
     }, { merge: true });

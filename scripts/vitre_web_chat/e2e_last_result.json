@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-09T02:53:32.151Z",
-  "passed": 37,
+  "when": "2026-12-09T03:33:31.746Z",
+  "passed": 39,
   "failed": 0,
-  "openaiFakeCalls": 51,
+  "openaiFakeCalls": 55,
   "shopifyFakeCalls": 1,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -49,7 +49,15 @@
       "ok": true
     },
     {
-      "desc": "6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor",
+      "desc": "5c. personalização: botão de WhatsApp montado pelo backend, resumo só com o que o visitante disse, registro no ERP, clique e exclusão",
+      "ok": true
+    },
+    {
+      "desc": "5d. sem número configurado: nenhum botão (cai para a equipe no chat), nunca link inventado",
+      "ok": true
+    },
+    {
+      "desc": "6. backend chamou o modelo com o perfil Vitre, 8 ferramentas e chave só no servidor",
       "ok": true
     },
     {

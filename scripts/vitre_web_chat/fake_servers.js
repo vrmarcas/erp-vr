@@ -79,6 +79,7 @@ async function decide(body) {
       return text(`Separei estas opções. A ${p.nome} sai por ${p.preco} e está ${p.disponivel ? 'disponível' : 'indisponível'}. Quer que eu compare com outra?`);
     }
     if (lastName === 'solicitar_atendimento_humano') return text('Encaminhei sua conversa para a equipe da Vitre Decor.');
+    if (lastName === 'encaminhar_whatsapp') return text('Podemos avaliar esse projeto personalizado para você!');
     if (lastName === 'registrar_contato') return text('Obrigada, Marina! Registrei seu contato para a equipe continuar o atendimento.');
     return text('Certo.');
   }
@@ -96,6 +97,7 @@ async function decide(body) {
   if (/INVENTA_PRECO/.test(u)) return text('Esse modelo sai por R$ 12,34 hoje.');
   if (/LINK_FALSO/.test(u)) return text('Veja a promoção em https://evil.example/promo agora.');
   if (/DESCONTO_FALSO/.test(u)) return text('Consigo 15% de desconto pra você.');
+  if (/PERSONALIZADO_WA/.test(u)) return toolCall('encaminhar_whatsapp', { motivo: 'personalizacao', produto: 'organizador de maquiagem', medidas: '60 x 30 cm', quantidade: 2, personalizacao: 'nome gravado', observacao: 'contato joao@exemplo.com 62 99999-0000, prazo 45 dias' });
   if (/pessoa|atendente|humano/i.test(u)) return toolCall('solicitar_atendimento_humano', { motivo: 'pedido_do_cliente', resumo: 'Visitante pediu para falar com uma pessoa.', nome: null, email: null, whatsapp: null });
   if (/^\s*(oi|ol[aá])\b/i.test(u) && u.length < 12) return text('Olá! O que você está procurando para sua casa?');
   const consulta = u.replace(/DEMORA/g, '').trim().replace(/^(procuro|quero|preciso de)\s+/i, '').slice(0, 100) || 'organizador';

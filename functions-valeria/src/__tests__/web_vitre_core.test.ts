@@ -10,7 +10,7 @@ import { runConversationTurn, computeCallTimeoutMs } from "../valeria_core/conve
 import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { normalizeShopifyProduct, searchProducts, findProduct, complementaryProducts, htmlToText, tokenize, type CatalogProduct } from "../web_channel/shopify_catalog";
-import { executeVitreTool, VITRE_TOOL_SCHEMAS, VITRE_TOOL_EFFECTS, formatBrl, type VitreToolContext } from "../web_channel/vitre_web_tools";
+import { executeVitreTool, VITRE_TOOL_SCHEMAS, VITRE_TOOL_EFFECTS, formatBrl, buildWhatsappMessage, type VitreToolContext } from "../web_channel/vitre_web_tools";
 import { parseWebConfig, dailyBudgetUsd, DEFAULT_WEB_CONFIG, isTeamAvailable, EXAMPLE_TEAM_HOURS } from "../web_channel/web_config";
 import { msgHandoff, MSG_HANDOFF_DONE, MSG_HANDOFF_NO_HOURS } from "../web_channel/web_turn";
 import { buildVitreSystemPrompt, VITRE_DISCLOSURE_MESSAGE } from "../web_channel/vitre_brand_profile";
@@ -104,9 +104,9 @@ describe("catálogo Shopify (snapshot público real de vitredecor.com)", () => {
 });
 
 describe("ferramentas Vitre — permissões mínimas, validação e ausência de dado interno", () => {
-  test("7 ferramentas; só handoff e registro de contato têm efeito (nenhuma escreve preço/orçamento/financeiro)", () => {
+  test("8 ferramentas; só handoff, registro de contato e botão de WhatsApp têm efeito (nenhuma escreve preço/orçamento/financeiro)", () => {
     expect(VITRE_TOOL_SCHEMAS.map((t) => t.name).sort()).toEqual(Object.keys(VITRE_TOOL_EFFECTS).sort());
-    expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n).sort()).toEqual(["registrar_contato", "solicitar_atendimento_humano"]);
+    expect(Object.entries(VITRE_TOOL_EFFECTS).filter(([, e]) => e === "EXTERNAL_EFFECT").map(([n]) => n).sort()).toEqual(["encaminhar_whatsapp", "registrar_contato", "solicitar_atendimento_humano"]);
   });
 
   test("buscar_produtos devolve só campos comerciais públicos (nunca custo/margem/fornecedor)", async () => {
@@ -531,5 +531,28 @@ describe("conversas reais nunca são teste", () => {
     expect(isVerifiedTestKey(undefined, cfg.testKeyHash)).toBe(false);
     expect(isVerifiedTestKey(["array"], cfg.testKeyHash)).toBe(false);
     expect(parseWebConfig({ testKeyHash: "nao-e-hash" }).testKeyHash).toBeNull();
+  });
+});
+
+describe("encaminhamento ao WhatsApp", () => {
+  test("número só da config e só em formato BR válido", () => {
+    expect(DEFAULT_WEB_CONFIG.whatsappNumber).toBeNull();
+    expect(parseWebConfig({ whatsappNumber: "5562900000000" }).whatsappNumber).toBe("5562900000000");
+    for (const bad of ["+5562900000000", "62900000000", "5562abc", "15550000000"]) expect(parseWebConfig({ whatsappNumber: bad }).whatsappNumber).toBeNull();
+  });
+  test("mensagem só com campos informados", () => {
+    const m = buildWhatsappMessage({ motivo: "personalizacao", produto: "organizador", medidas: null, quantidade: 2, personalizacao: null, observacao: null });
+    expect(m).toContain("orçamento personalizado");
+    expect(m).toContain("Produto: organizador.");
+    expect(m).toContain("Quantidade: 2 unidades.");
+    expect(m).not.toContain("Medidas");
+    expect(m).not.toContain("Personalização");
+    const c = buildWhatsappMessage({ motivo: "pedido_do_cliente", produto: null, medidas: null, quantidade: null, personalizacao: null, observacao: null });
+    expect(c).toContain("continuar meu atendimento");
+    expect(c).not.toContain("orçamento");
+  });
+  test("ferramenta é de efeito e está no esquema", () => {
+    expect(VITRE_TOOL_EFFECTS.encaminhar_whatsapp).toBe("EXTERNAL_EFFECT");
+    expect(VITRE_TOOL_SCHEMAS.some((t) => t.name === "encaminhar_whatsapp")).toBe(true);
   });
 });

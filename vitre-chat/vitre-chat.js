@@ -1,10 +1,10 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.0.0 (2026-12-08)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.1.0 (2026-12-09)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
  *           data-api="https://<região>-<projeto>.cloudfunctions.net/valeriaWebChat"
- *           data-position="left"></script>
+ *           data-position="right"></script>  (padrão: right)
  *
  * - Sem dependências; Shadow DOM (não herda nem vaza CSS do tema).
  * - Nenhuma credencial aqui: só o token de sessão emitido pelo servidor.
@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var POSITION = script.getAttribute("data-position") === "right" ? "right" : "left";
+  var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
   var OFFSET = Math.max(8, Math.min(200, parseInt(script.getAttribute("data-offset-bottom") || "20", 10) || 20));
   var PRIVACY_URL = script.getAttribute("data-privacy-url") || (location.origin + "/policies/privacy-policy");
   var STORE_ORIGIN = location.origin;
@@ -94,6 +94,7 @@
     ".m .who{display:block;font-size:10.5px;font-weight:700;color:#1E7A86;margin-bottom:2px}",
     ".m.human .who{color:#B4761C}",
     ".m.system{align-self:center;background:#EAF3F3;color:#134F57;font-size:12px;text-align:center;border-radius:10px;max-width:92%}",
+    ".wa{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;margin:2px 0 6px;padding:10px 14px;border-radius:12px;background:#1F8F5F;color:#fff;font-size:13.5px;font-weight:700;text-decoration:none;box-shadow:0 3px 10px rgba(31,143,95,.25)}.wa:hover{background:#18784F}",
     ".cards{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;align-self:stretch;scroll-snap-type:x mandatory}",
     ".card{flex:0 0 172px;scroll-snap-align:start;background:#fff;border:1px solid #E1ECED;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}",
     ".card img{width:100%;height:132px;object-fit:cover;background:#EEF5F5;display:block}",
@@ -210,6 +211,13 @@
       m.cards.slice(0, 4).forEach(function (c) { var card = renderCard(c); if (card) row.appendChild(card); });
       if (row.childNodes.length) msgsEl.insertBefore(row, typingEl);
     }
+    var wa = from === "valeria" && m.action ? safeWhatsappUrl(m.action) : null;
+    if (wa) {
+      // Só abre com o toque do visitante (nova aba); o widget nunca redireciona sozinho.
+      var btn = el("a", { class: "wa", href: wa, target: "_blank", rel: "noopener noreferrer", text: String(m.action.label || "Solicitar orçamento pelo WhatsApp").slice(0, 60) });
+      btn.addEventListener("click", function () { trackWhatsapp(); });
+      msgsEl.insertBefore(btn, typingEl);
+    }
     if ((from === "human" || from === "valeria") && !state.open) { state.unread++; updateBadge(); }
     scroll();
   }
@@ -312,6 +320,14 @@
   }
   function stopPolling() { if (state.pollTimer) clearInterval(state.pollTimer); state.pollTimer = null; }
 
+  function safeWhatsappUrl(a) {
+    if (!a || a.type !== "whatsapp" || typeof a.url !== "string") return null;
+    return /^https:\/\/wa\.me\/55\d{10,11}\?text=[^\s"'<>]{1,2000}$/.test(a.url) ? a.url : null;
+  }
+  function trackWhatsapp() {
+    if (!state.token) return;
+    try { api("/event", { method: "POST", body: { type: "whatsapp_click" }, keepalive: true }); } catch (e) {}
+  }
   function trackClick(productId) {
     if (!state.token || !/^\d{1,20}$/.test(String(productId || ""))) return;
     try { api("/event", { method: "POST", body: { type: "card_click", productId: String(productId) }, keepalive: true }); } catch (e) {}

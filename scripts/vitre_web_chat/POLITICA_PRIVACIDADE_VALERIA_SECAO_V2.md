@@ -18,6 +18,8 @@ Nosso site oferece um chat com a **ValerIA**, uma assistente virtual que usa int
 - **Código técnico derivado do endereço IP:** usado apenas para limitar abusos, como excesso de mensagens. Ele muda a cada dia, e o nosso aplicativo de atendimento não grava o endereço IP em si. A infraestrutura e os fornecedores que executam o serviço (por exemplo, Google e Shopify) podem manter registros técnicos próprios, como registros de acesso e de segurança, de acordo com as políticas deles.
 - **Dados de contato, somente se você quiser informá-los:** nome, e-mail ou WhatsApp, deixados no formulário "Falar com a equipe" (com a autorização de contato, que vem desmarcada e só é marcada por você) ou escritos por você na própria conversa. Registramos a data e a forma como o contato foi informado. Esses dados são usados **apenas para dar continuidade a esse atendimento**. Não são usados para marketing, não entram em listas de divulgação e não são incluídos no nosso cadastro de clientes. Informar contato não é obrigatório para usar o chat.
 
+- **Encaminhamento ao WhatsApp, se você escolher:** em pedidos personalizados ou quando você pedir, o chat pode mostrar um botão para continuar pelo WhatsApp comercial da Vitre Decor. Ao tocar, o WhatsApp abre com uma mensagem já preenchida com o resumo do seu pedido (sem seus dados de contato); ela só é enviada se você decidir enviá-la. Registramos que o botão foi exibido e se foi tocado. A conversa no WhatsApp segue os termos do próprio WhatsApp e o atendimento da nossa equipe por esse canal.
+
 O chat **não pede** cadastro, senha, documentos nem dados de pagamento. Por favor, não envie esse tipo de informação na conversa.
 
 ### Para que usamos essas informações
@@ -43,7 +45,7 @@ O identificador de sessão no seu navegador expira em até 72 horas. Isso encerr
 
 ### Como apagar a sua conversa
 
-- **Pelo próprio chat:** abra o menu **"⋯" → "Apagar esta conversa"** e confirme. Isso elimina do nosso sistema de atendimento as mensagens, o resumo e o contexto do atendimento, os dados de contato e a autorização de contato informados, os registros técnicos de funcionamento das respostas e os registros de cliques nos produtos sugeridos, e encerra a sessão. Mantemos apenas um registro mínimo, sem o conteúdo da conversa, de que a exclusão ocorreu.
+- **Pelo próprio chat:** abra o menu **"⋯" → "Apagar esta conversa"** e confirme. Isso elimina do nosso sistema de atendimento as mensagens, o resumo e o contexto do atendimento, os dados de contato e a autorização de contato informados, os registros técnicos de funcionamento das respostas, os registros de cliques nos produtos sugeridos e o resumo de um eventual encaminhamento ao WhatsApp, e encerra a sessão. Mantemos apenas um registro mínimo, sem o conteúdo da conversa, de que a exclusão ocorreu.
 - **Pelo e-mail vitredecor@gmail.com:** se você não tiver mais acesso à conversa (por exemplo, trocou de navegador ou de aparelho). Informe o e-mail ou WhatsApp que deixou no chat, ou a data e o horário aproximados da conversa, para localizarmos o atendimento.
 
 A exclusão vale para os dados mantidos pelo nosso sistema. Cópias de segurança e registros técnicos da infraestrutura e dos fornecedores seguem os prazos e procedimentos deles e podem não ser eliminados imediatamente. Informações que precisemos conservar por obrigação legal ou para o exercício regular de direitos podem ser mantidas pelo tempo necessário, nos limites da lei.

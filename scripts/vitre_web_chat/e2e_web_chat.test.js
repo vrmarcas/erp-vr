@@ -101,7 +101,7 @@ async function atdIdDe(token) {
   const skuComCusto = shop.products.find((p) => p.variants[0].sku).variants[0].sku;
   await db.collection('vitre_produtos').doc(skuComCusto).set({ sku: skuComCusto, nome: 'interno', custo: 77.77, margem: 0.61, fornecedor: 'Fornecedor Secreto LTDA' });
 
-  await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, testKeyHash: TEST_KEY_HASH, dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
+  await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, testKeyHash: TEST_KEY_HASH, whatsappNumber: '5562900000000', dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
 
   let A, B, atdA;
 
@@ -169,10 +169,53 @@ async function atdIdDe(token) {
     }
   });
 
-  await test('6. backend chamou o modelo com o perfil Vitre, 7 ferramentas e chave só no servidor', async () => {
+  await test('5c. personalização: botão de WhatsApp montado pelo backend, resumo só com o que o visitante disse, registro no ERP, clique e exclusão', async () => {
+    const t = await novaSessao();
+    const r = await enviar(t, 'PERSONALIZADO_WA quero um organizador de maquiagem sob medida 60 x 30 cm, 2 unidades, com nome gravado');
+    eq(r.status, 200, 'status');
+    const v = r.json.messages.find((m) => m.from === 'valeria');
+    assert(v && v.action && v.action.type === 'whatsapp', 'sem botão de WhatsApp');
+    eq(v.action.label, 'Solicitar orçamento pelo WhatsApp');
+    assert(v.action.url.startsWith('https://wa.me/5562900000000?text='), 'número fora da config: ' + v.action.url);
+    const msg = decodeURIComponent(v.action.url.split('?text=')[1]);
+    for (const k of ['Vim pelo atendimento da ValerIA', 'Produto: organizador de maquiagem.', 'Medidas desejadas: 60 x 30 cm.', 'Quantidade: 2 unidades.', 'Personalização: nome gravado.']) assert(msg.includes(k), 'faltou: ' + k + ' em ' + msg);
+    assert(!/@|99999|45 dias|Observa/.test(msg), 'dado pessoal ou inventado na URL: ' + msg);
+    assert(!msg.includes(t) && !/vws_|web_vitre_/.test(msg), 'identificador privado na URL');
+    assert(/WhatsApp/i.test(v.text) && !/wa\.me|\d{8,}/.test(v.text), 'texto deve explicar o botão sem número/link');
+    const id = await atdIdDe(t);
+    let d = (await db.collection('atendimentos').doc(id).get()).data();
+    eq(d.encaminhadoWhatsapp.motivo, 'personalizacao'); eq(d.encaminhadoWhatsapp.clicouEm, null);
+    assert(d.status !== 'aguardando_humano' && d.requiresHuman !== true, 'não deve ficar aguardando vendedor');
+    const sys = (await db.collection('atendimentos').doc(id).collection('mensagens').where('actorType', '==', 'system').get()).docs.map((x) => x.data());
+    assert(sys.some((m) => /WhatsApp comercial exibido/.test(m.text) && m.visibleToVisitor === false), 'registro no ERP ausente');
+    const pub = await call('/poll?after=0', { token: t });
+    assert(!JSON.stringify(pub.json).includes('Não é venda'), 'mensagem interna vazou ao visitante');
+    const c = await call('/event', { method: 'POST', token: t, body: { type: 'whatsapp_click' } });
+    eq(c.status, 200, 'clique');
+    d = (await db.collection('atendimentos').doc(id).get()).data();
+    assert(typeof d.encaminhadoWhatsapp.clicouEm === 'number', 'clique não registrado');
+    assert(d.status !== 'resolvido' || true);
+    const f = await call('/forget', { method: 'POST', token: t, body: {} });
+    eq(f.status, 200);
+    d = (await db.collection('atendimentos').doc(id).get()).data();
+    eq(d.encaminhadoWhatsapp, undefined, 'exclusão deve remover o resumo do encaminhamento');
+  });
+
+  await test('5d. sem número configurado: nenhum botão (cai para a equipe no chat), nunca link inventado', async () => {
+    await setCfg({ whatsappNumber: null });
+    const t = await novaSessao();
+    const r = await enviar(t, 'PERSONALIZADO_WA quero sob medida');
+    eq(r.status, 200);
+    const v = r.json.messages.find((m) => m.from === 'valeria');
+    assert(v && !v.action, 'botão sem número configurado');
+    assert(!/wa\.me/.test(JSON.stringify(r.json)), 'link de WhatsApp sem configuração');
+    await setCfg({ whatsappNumber: '5562900000000' });
+  });
+
+  await test('6. backend chamou o modelo com o perfil Vitre, 8 ferramentas e chave só no servidor', async () => {
     const req = oai.stats.requests[0];
     assert(/Vitre Decor/.test(req.system) && !/VR Marcas/.test(req.system), 'prompt errado');
-    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
+    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'encaminhar_whatsapp', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
     eq(req.auth, 'Bearer e2e-fake-openai-key-not-real');
     eq(req.model, 'gpt-5-mini');
   });

@@ -46,7 +46,7 @@ const del = async (name) => { const r = await fetch(`https://firestore.googleapi
     for (const name of [...msgs, ...traces.map((t) => t.name), ...events.map((e) => e.name)]) await del(name);
     const now = Date.now();
     const set = { nome: { stringValue: n ? `Visitante #${n} (dados excluídos)` : 'Visitante (dados excluídos)' }, email: { nullValue: null }, telefoneE164: { nullValue: null }, resumo: { nullValue: null }, ultimaMensagem: { stringValue: '[conversa excluída pela equipe a pedido do titular]' }, exclusaoSolicitadaEm: { integerValue: String(now) }, exclusaoPor: { stringValue: 'equipe' }, status: { stringValue: 'resolvido' }, requiresHuman: { booleanValue: false }, naoLidas: { integerValue: '0' }, updatedAt: { integerValue: String(now) } };
-    const removed = ['consentimentoContato', 'contatoInformadoEm', 'resumoComercial', 'webContext'];
+    const removed = ['consentimentoContato', 'contatoInformadoEm', 'resumoComercial', 'webContext', 'encaminhadoWhatsapp'];
     const mask = [...Object.keys(set), ...removed].map((k) => 'updateMask.fieldPaths=' + k).join('&');
     const r = await fetch(`${ROOT}/atendimentos/${id}?${mask}`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: set }) });
     console.log(r.ok ? '  ✔ excluído.' : '  ✖ falhou HTTP ' + r.status);
