@@ -605,7 +605,10 @@ export function stripUnconfirmedLogistics(text: string): { text: string; removed
   const parts = text.split(/(?<=[.!?])\s+|\n/);
   let removed = 0;
   const kept = parts.filter((p) => {
-    if (CARRIER_RE.test(p) || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p))) { removed++; return false; }
+    // Informação OFICIAL confirmada: produção de 6 a 8 dias úteis (nunca como prazo total) e 7/90 dias de arrependimento/defeito.
+    const producaoOficial = /produ[cç][aã]o/i.test(p) && /\b6\s*(?:a|à|-|–)\s*8\s*dias\s*[úu]teis\b/i.test(p) && !/(prazo total (?:de entrega )?(?:é|sera|será)\s*(?:de\s*)?6)/i.test(p);
+    const direitos = /(arrependimento|devolu|garantia|defeito|troca)/i.test(p) && /\b(7|90)\s*dias\b/i.test(p) && !/(entrega|transporte|frete|envio)/i.test(p);
+    if (CARRIER_RE.test(p) || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p) && !producaoOficial && !direitos)) { removed++; return false; }
     return true;
   });
   return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };

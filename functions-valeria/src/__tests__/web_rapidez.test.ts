@@ -64,7 +64,7 @@ describe("prompt enxuto", () => {
   test("tamanho e regras essenciais preservadas", () => {
     const p = buildVitreSystemPrompt(base);
     expect(p.length).toBeLessThan(9500);
-    for (const re of [/assistente virtual com inteligência artificial/, /não repita a apresentação/, /IMEDIATAMENTE/, /Nunca invente produto, preço, desconto/, /NUNCA ofereça equipe ou WhatsApp/, /prefiro chamar uma pessoa/, /propor_carrinho/, /sugerir_complementares/, /sugerir_upgrade/, /montar_combinacao/, /consultar_loja/, /NÃO reexiba o recusado/, /nunca informe prazo em dias/, /Nunca cite produto, acessório ou categoria/]) expect(p).toMatch(re);
+    for (const re of [/assistente virtual com inteligência artificial/, /não repita a apresentação/, /IMEDIATAMENTE/, /Nunca invente produto, preço, desconto/, /NUNCA ofereça equipe ou WhatsApp/, /prefiro chamar uma pessoa/, /propor_carrinho/, /sugerir_complementares/, /sugerir_upgrade/, /montar_combinacao/, /consultar_loja/, /NÃO reexiba o recusado/, /nunca informe prazo de transporte/, /Nunca cite produto, acessório ou categoria/]) expect(p).toMatch(re);
     expect(p).not.toMatch(/VR Marcas/);
   });
   test("regras detalhadas de personalização só quando o assunto aparece", () => {

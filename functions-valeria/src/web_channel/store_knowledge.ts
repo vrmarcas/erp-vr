@@ -14,7 +14,7 @@
 import * as admin from "firebase-admin";
 import { htmlToText, normalizeText } from "./shopify_catalog";
 
-export interface KnowledgePassage { id: string; kind: "collection" | "policy" | "page"; title: string; url: string; text: string }
+export interface KnowledgePassage { id: string; kind: "collection" | "policy" | "page" | "curated"; title: string; url: string; text: string }
 
 export type TextFetch = (url: string) => Promise<{ ok: boolean; status: number; text(): Promise<string>; json(): Promise<unknown> }>;
 
@@ -29,7 +29,7 @@ const POLICIES: Array<{ path: string; title: string }> = [
 
 const MAX_PASSAGES = 500;
 const MAX_CHARS_PASSAGE = 700;
-const PRAZO_RE = /\b\d{1,2}\s*(?:a|à|-|–)\s*\d{1,2}\s*dias?\b|\b\d{1,3}\s*dias?\s*(?:úteis|uteis|corridos)\b|\b(?:correios|sedex|pac|total express|jadlog|loggi|transportadora)\b/i;
+const PRAZO_RE = /\b\d{1,3}\s+(?:[a-zçã]+\s+){0,3}dias\s+(?:úteis|uteis)\b|prazo\s+m[eé]dio\s+de\s+produ[cç][aã]o|\b\d{1,2}\s*(?:a|à|-|–)\s*\d{1,2}\s*dias?\b|\b\d{1,3}\s*dias?\s*(?:úteis|uteis|corridos)\b|\b(?:correios|sedex|pac|total express|jadlog|loggi|transportadora)\b/i;
 
 /** Remove frases com transportadora/prazo em dias (não confirmados) e qualquer URL. */
 export function sanitizeKnowledgeText(t: string): string {
@@ -43,8 +43,9 @@ export function sanitizeKnowledgeText(t: string): string {
     .trim();
 }
 
-export function chunkText(kind: KnowledgePassage["kind"], title: string, url: string, raw: string): KnowledgePassage[] {
-  const clean = sanitizeKnowledgeText(raw).slice(0, 12_000);
+export function chunkText(kind: KnowledgePassage["kind"], title: string, url: string, raw: string, opts: { trusted?: boolean } = {}): KnowledgePassage[] {
+  // Conteúdo CURADO e confirmado pela empresa (kind "curated") mantém prazos e e-mail oficiais; conteúdo da loja continua saneado.
+  const clean = (opts.trusted ? raw.replace(/\s{2,}/g, " ").trim() : sanitizeKnowledgeText(raw)).slice(0, 12_000);
   if (clean.length < 20) return [];
   const out: KnowledgePassage[] = [];
   const sentences = clean.split(/(?<=[.!?])\s+/);
@@ -115,6 +116,7 @@ export function searchKnowledge(passages: KnowledgePassage[], query: string, lim
     const body = normalizeText(p.text).split(" "); const title = normalizeText(p.title).split(" ");
     let score = 0;
     for (const t of q) { const st = stem(t); if (title.some((w) => w.startsWith(st))) score += 3; if (body.some((w) => w.startsWith(st))) score += 1; }
+    if (p.kind === "curated" && score >= 2) score += 6; // a base confirmada pela empresa prevalece sobre texto publicado na loja
     return { p, score };
   }).filter((x) => x.score >= 2).sort((a, b) => b.score - a.score);
   return scored.slice(0, Math.min(Math.max(limit, 1), 3)).map((x) => x.p);
@@ -127,18 +129,24 @@ export function searchKnowledge(passages: KnowledgePassage[], query: string, lim
  * (confirmação humana). Passa pelo mesmo saneamento do conteúdo da loja (sem URL, e-mail, transportadora, prazo em dias).
  * Condições dinâmicas (promoção, desconto do Pix, parcelas) NÃO devem ser escritas aqui: a loja é a fonte.
  */
+export interface CuratedEntry { id: string; assunto: string; titulo: string; texto: string; palavrasChave?: string[]; fonte?: string; confirmadoEm?: number; confirmadoPor?: string; ativo?: boolean; atualizadoEm?: number }
 export async function loadCuratedKnowledge(storeBaseUrl: string): Promise<KnowledgePassage[]> {
   try {
     const snap = await admin.firestore().collection("erp_vr").doc("valeria_web_knowledge").get();
-    const entries = (snap.data()?.entries ?? []) as Array<{ titulo?: unknown; texto?: unknown; confirmadoEm?: unknown }>;
+    const entries = (snap.data()?.entries ?? []) as CuratedEntry[];
     const out: KnowledgePassage[] = [];
-    for (const e of entries.slice(0, 40)) {
-      if (typeof e.titulo !== "string" || typeof e.texto !== "string" || typeof e.confirmadoEm !== "number") continue;
-      out.push(...chunkText("page", e.titulo.slice(0, 100), storeBaseUrl, e.texto.slice(0, 2000)));
+    for (const e of entries.slice(0, 60)) {
+      // Só entra o que está ATIVO e CONFIRMADO por uma pessoa (data de confirmação).
+      if (e.ativo === false || typeof e.titulo !== "string" || typeof e.texto !== "string" || typeof e.confirmadoEm !== "number") continue;
+      const kws = Array.isArray(e.palavrasChave) ? e.palavrasChave.filter((k) => typeof k === "string").slice(0, 20).join(" ") : "";
+      out.push(...chunkText("curated", `${String(e.assunto ?? "").slice(0, 60)} ${e.titulo.slice(0, 100)} ${kws}`.trim(), `${storeBaseUrl}#conhecimento/${String(e.id).slice(0, 40)}`, e.texto.slice(0, 2500), { trusted: true }));
     }
     return out;
   } catch { return []; }
 }
+
+/** Assuntos em que a resposta deve vir da base oficial (o backend injeta os trechos pertinentes; nunca a base inteira). */
+export const KNOWLEDGE_TOPIC_RE = /pagamento|pagar|parcel|cart[aã]o|pix|desconto|prazo|produ[cç][aã]o|entrega|frete|chega|demora|troc|devol|arrepend|garantia|defeito|reembols|limp|lavar|alcool|álcool|detergente|solvente|sol\b|calor|amarel|risc|arranh|micro.?ondas|lava.?lou[cç]a|armazen|guardar|conserv|cuidado|manual|polir|polimento|personaliz|medida (diferente|especial)|sob medida|e-?mail|contato|whats/i;
 
 // ── cache (Firestore) ────────────────────────────────────────────────────────────────────────
 export const KNOWLEDGE_CACHE = { col: "vitre_store_knowledge_cache", id: "current" };
