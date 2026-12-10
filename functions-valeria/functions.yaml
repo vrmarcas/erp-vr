@@ -301,6 +301,19 @@
       "vpc": null,
       "callableTrigger": {}
     },
+    "valeriaModelAdmin": {
+      "platform": "gcfv1",
+      "entryPoint": "valeriaModelAdmin",
+      "labels": {},
+      "availableMemoryMb": 256,
+      "timeoutSeconds": 30,
+      "minInstances": null,
+      "maxInstances": 2,
+      "ingressSettings": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "callableTrigger": {}
+    },
     "valeriaWebCatalogSync": {
       "platform": "gcfv1",
       "entryPoint": "valeriaWebCatalogSync",

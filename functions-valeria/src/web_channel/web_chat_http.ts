@@ -30,6 +30,7 @@ import { recordCommerceEvent } from "./web_atendimento_store";
 import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
+import { OpenAiResponsesClient, RoutingOpenAiClient } from "../valeria_core/llm_provider_openai_responses";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
 import { VITRE_DISCLOSURE_MESSAGE, contextualDisclosure } from "./vitre_brand_profile";
 import { productFromPagePath } from "./commerce";
@@ -53,7 +54,8 @@ export function defaultDeps(ipHash: string): WebTurnDeps {
       if (!key) return null;
       // Base alternativa SÓ no Emulator (servidor OpenAI-compatível local do E2E — nenhuma chamada paga).
       const base = process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_OPENAI_BASE_URL ? process.env.VALERIA_WEB_OPENAI_BASE_URL : undefined;
-      return new OpenAiToolCallingClient(key, 30_000, base);
+      // Roteia pela API que o modelo exige (Chat Completions p/ Luna; Responses p/ Terra) — ver model_registry.ts.
+      return new RoutingOpenAiClient(new OpenAiToolCallingClient(key, 30_000, base), new OpenAiResponsesClient(key, 30_000, base));
     },
     knowledgeSource: (cfg: WebChannelConfig) => ({
       base: process.env.FUNCTIONS_EMULATOR === "true" && process.env.VALERIA_WEB_SHOPIFY_BASE_URL ? process.env.VALERIA_WEB_SHOPIFY_BASE_URL : cfg.storeBaseUrl,

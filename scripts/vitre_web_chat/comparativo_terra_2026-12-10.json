@@ -1,0 +1,610 @@
+{
+  "turns": 16,
+  "results": [
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "Quero algo para organizar maquiagem",
+      "status": 200,
+      "ms": 16057,
+      "reply": "Para organizar maquiagem, estas são duas opções em acrílico: - **Organizador Cesena** — R$ 265,00. Mede 30 × 10 × 17 cm. - **Organizador Ancona** — de R$ 480,00 por R$ 420,00. Mede 25 × 25 × 22 cm. Prefere uma opção mais estreita ou com mais espaço na base?",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "Qual desses é o maior?",
+      "status": 200,
+      "ms": 1794,
+      "reply": "O **Ancona** é maior em largura e altura: mede 25 × 25 × 22 cm. O **Cesena** é mais comprido, com 30 × 10 × 17 cm. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "E o mais barato?",
+      "status": 200,
+      "ms": 398,
+      "reply": "Entre as opções que te mostrei, a de menor preço é **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "Qual desses você recomenda?",
+      "status": 200,
+      "ms": 19674,
+      "reply": "Eu recomendaria o **Cesena** se você busca uma opção mais econômica e estreita: custa R$ 265,00 e tem 10 cm de largura. O Ancona custa R$ 420,00 e ocupa uma base maior, de 25 × 25 cm.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "Qual a diferença entre eles?",
+      "status": 200,
+      "ms": 3748,
+      "reply": "- **Cesena — R$ 265,00:** mais estreito, mede 30 × 10 × 17 cm. Tem estrutura em degraus, gavetas e nichos frontais. - **Ancona — R$ 420,00:** mede 25 × 25 × 22 cm, com base mais larga e mais altura. Tem vários níveis e compartimentos. Ambos são de acrílico transparente. Qual deles combina melhor com o espaço que você tem?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K1 maquiagem",
+      "text": "E aquele primeiro?",
+      "status": 200,
+      "ms": 3046,
+      "reply": "O primeiro é o **Organizador de Maquiagem em Acrílico Cesena**. Ele custa R$ 265,00 e mede 30 × 10 × 17 cm. Quer saber algum detalhe específico sobre ele?",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K3 políticas",
+      "text": "E se eu quiser trocar?",
+      "status": 200,
+      "ms": 4756,
+      "reply": "Para trocar por outro modelo ou cor, a peça original deverá ser devolvida. Para iniciar a solicitação, entre em contato pelos canais oficiais com o número do pedido, nome do comprador e fotos ou vídeos da peça. Por arrependimento, você tem 7 dias corridos após o recebimento para solicitar a devolução, sem precisar justificar. A peça deve estar na embalagem original, com as películas de proteção, se houver, sem sinais de uso ou danos. Na primeira solicitação dentro do prazo, a devolução é gratuita.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K3 políticas",
+      "text": "Tem desconto no Pix?",
+      "status": 200,
+      "ms": 1614,
+      "reply": "Sim, o pagamento via Pix tem 5% de desconto. O valor final aparece na página do produto e no checkout. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "K4 problema real",
+      "text": "Comprei um porta vinho e ele chegou quebrado, quero trocar",
+      "status": 200,
+      "ms": 5986,
+      "reply": "Sinto muito que o porta-vinho tenha chegado quebrado. Encaminhei seu caso à equipe, que continuará o atendimento por aqui; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar seu nome e WhatsApp ou e-mail para continuarmos?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C1 presente",
+      "text": "Quero dar um presente para minha mãe",
+      "status": 200,
+      "ms": 259,
+      "reply": "Claro! Vou adorar te ajudar a escolher um presente especial para sua mãe. 🤍 Antes de tudo, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C1 presente",
+      "text": "Até R$ 200",
+      "status": 200,
+      "ms": 3442,
+      "reply": "Dentro do seu orçamento, estas são três opções de presente: - **Bandeja em Acrílico para Servir Lille** — R$ 125,00; mede 50 × 25 cm. - **Porta Toalha de Lavabo em Acrílico** — R$ 168,00; mede 20 × 10 × 37 cm. - **Bandeja em Acrílico Forli para Bancada** — a partir de R$ 198,00; está disponível em dois tamanhos. A Lille é a opção mais acessível; a Forli é uma alternativa para bancada. Qual combina mais com sua mãe?",
+      "cards": [
+        "Bandeja em Acrílico para Servir Lille 12500",
+        "Porta Toalha de Lavabo em Acrílico 16800",
+        "Bandeja em Acrílico Forli para Bancada 19800"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C2 bonés",
+      "text": "Preciso organizar meus bonés",
+      "status": 200,
+      "ms": 5046,
+      "reply": "O **Organizador de Bonés em Acrílico Asti** foi pensado para acomodar os bonés em sequência, mantendo as abas alinhadas. Mede 29 × 8 × 5 cm e custa R$ 65,00. Quer adicionar um ao carrinho?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C2 bonés",
+      "text": "Tem algum que caiba mais bonés?",
+      "status": 200,
+      "ms": 3728,
+      "reply": "Não encontrei outro organizador de bonés com capacidade maior. A ficha do Asti também não informa quantos bonés ele comporta. Uma alternativa é usar mais de uma unidade; cada uma mede 29 × 8 × 5 cm e custa R$ 65,00. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C4 preço",
+      "text": "Quanto custa o porta vinho Cosenza?",
+      "status": 200,
+      "ms": 1579,
+      "reply": "O Porta Vinho em Acrílico Cosenza custa **R$ 80,00**. Deseja adicioná-lo ao carrinho?",
+      "cards": [
+        "Porta Vinho em Acrílico Cosenza 8000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C6 personalização",
+      "text": "Vocês fazem peças com o logo da minha empresa?",
+      "status": 200,
+      "ms": 3675,
+      "reply": "A Vitre avalia peças personalizadas com logo, sujeitas à análise e ao orçamento da equipe. Que tipo de peça você procura?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6.1-terra",
+      "nome": "C8 não inventar",
+      "text": "Vocês vendem cadeira gamer de acrílico com LED?",
+      "status": 200,
+      "ms": 2933,
+      "reply": "Não encontrei cadeira gamer de acrílico com LED no catálogo da Vitre Decor. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    }
+  ],
+  "traces": [
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 3925,
+        "preSearchN": 4,
+        "engineMs": 15036,
+        "llmMs": 11064,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 11064,
+        "iterations": 1,
+        "guardsMs": -3897,
+        "persistMs": 7
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.003735,
+      "inputTokens": 3280,
+      "cachedInputTokens": 0,
+      "outputTokens": 91,
+      "durationMs": 15071,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 14,
+        "engineMs": 1445,
+        "llmMs": 1418,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 1418,
+        "iterations": 1,
+        "guardsMs": 4,
+        "persistMs": 7
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00348,
+      "inputTokens": 3240,
+      "cachedInputTokens": 0,
+      "outputTokens": 48,
+      "durationMs": 1470,
+      "tools": []
+    },
+    {
+      "guard": "FAST",
+      "timings": {
+        "ctxMs": 17,
+        "guardsMs": 16,
+        "persistMs": 8
+      },
+      "stopReason": "FAST_PICK_SHOWN",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 41,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 19,
+        "preSearchN": 4,
+        "engineMs": 19337,
+        "llmMs": 19291,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 19291,
+        "iterations": 1,
+        "guardsMs": 5,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.003962,
+      "inputTokens": 3652,
+      "cachedInputTokens": 0,
+      "outputTokens": 62,
+      "durationMs": 19366,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 17,
+        "engineMs": 3428,
+        "llmMs": 3398,
+        "toolMs": 3,
+        "llmCalls": 2,
+        "firstLlmMs": 1279,
+        "iterations": 2,
+        "guardsMs": 3,
+        "persistMs": 6
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00523095,
+      "inputTokens": 7870,
+      "cachedInputTokens": 3499,
+      "outputTokens": 137,
+      "durationMs": 3454,
+      "tools": [
+        "comparar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 9,
+        "engineMs": 2678,
+        "llmMs": 2661,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 2661,
+        "iterations": 1,
+        "guardsMs": 14,
+        "persistMs": 6
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.003921,
+      "inputTokens": 3561,
+      "cachedInputTokens": 0,
+      "outputTokens": 72,
+      "durationMs": 2707,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 9,
+        "knowN": 1,
+        "engineMs": 4469,
+        "llmMs": 4441,
+        "toolMs": 5,
+        "llmCalls": 2,
+        "firstLlmMs": 1227,
+        "iterations": 2,
+        "guardsMs": 18,
+        "persistMs": 7
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.004987800000000001,
+      "inputTokens": 7695,
+      "cachedInputTokens": 3576,
+      "outputTokens": 138,
+      "durationMs": 4503,
+      "tools": [
+        "consultar_loja:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 13,
+        "knowN": 3,
+        "preSearchN": 4,
+        "engineMs": 1289,
+        "llmMs": 1267,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 1267,
+        "iterations": 1,
+        "guardsMs": 4,
+        "persistMs": 4
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.0039109999999999995,
+      "inputTokens": 3766,
+      "cachedInputTokens": 0,
+      "outputTokens": 29,
+      "durationMs": 1310,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 13,
+        "knowN": 3,
+        "engineMs": 5641,
+        "llmMs": 5592,
+        "toolMs": 17,
+        "llmCalls": 3,
+        "firstLlmMs": 1952,
+        "iterations": 3,
+        "guardsMs": 13,
+        "persistMs": 10
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00790305,
+      "inputTokens": 10439,
+      "cachedInputTokens": 3701,
+      "outputTokens": 196,
+      "durationMs": 5678,
+      "tools": [
+        "solicitar_atendimento_humano:VALIDATION_ERROR",
+        "solicitar_atendimento_humano:ok"
+      ]
+    },
+    {
+      "guard": "FAST",
+      "timings": {
+        "ctxMs": 7,
+        "guardsMs": 9,
+        "persistMs": 3
+      },
+      "stopReason": "FAST_GIFT_NAME",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 19,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "gift": 3,
+        "engineMs": 3133,
+        "llmMs": 3108,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 3108,
+        "iterations": 1,
+        "guardsMs": 8,
+        "persistMs": 4
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.0034999999999999996,
+      "inputTokens": 2665,
+      "cachedInputTokens": 0,
+      "outputTokens": 167,
+      "durationMs": 3153,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 7,
+        "preSearchN": 2,
+        "engineMs": 4761,
+        "llmMs": 4743,
+        "toolMs": 2,
+        "llmCalls": 2,
+        "firstLlmMs": 2150,
+        "iterations": 2,
+        "guardsMs": 15,
+        "persistMs": 4
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00431925,
+      "inputTokens": 6796,
+      "cachedInputTokens": 3165,
+      "outputTokens": 106,
+      "durationMs": 4787,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "preSearchN": 1,
+        "engineMs": 3346,
+        "llmMs": 3327,
+        "toolMs": 2,
+        "llmCalls": 2,
+        "firstLlmMs": 1801,
+        "iterations": 2,
+        "guardsMs": 23,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00471035,
+      "inputTokens": 7089,
+      "cachedInputTokens": 3267,
+      "outputTokens": 145,
+      "durationMs": 3382,
+      "tools": [
+        "sugerir_upgrade:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 7,
+        "preSearchN": 2,
+        "engineMs": 1268,
+        "llmMs": 1253,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 1253,
+        "iterations": 1,
+        "guardsMs": 17,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.00332,
+      "inputTokens": 3150,
+      "cachedInputTokens": 0,
+      "outputTokens": 34,
+      "durationMs": 1297,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 7,
+        "engineMs": 3380,
+        "llmMs": 3369,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 3369,
+        "iterations": 1,
+        "guardsMs": 13,
+        "persistMs": 4
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.003673,
+      "inputTokens": 3513,
+      "cachedInputTokens": 0,
+      "outputTokens": 32,
+      "durationMs": 3404,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "engineMs": 2641,
+        "llmMs": 2624,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 1391,
+        "iterations": 2,
+        "guardsMs": 17,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6.1-terra",
+      "modelUsed": "gpt-6.1-terra",
+      "costUsd": 0.0036860499999999997,
+      "inputTokens": 6365,
+      "cachedInputTokens": 3141,
+      "outputTokens": 61,
+      "durationMs": 2671,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "web_vitre__luna_real_1796910704133",
+      "dayKey": "luna_real_1796910704133",
+      "maxCostUsdPerDay": 0.3076,
+      "channelId": "web_vitre",
+      "calls": 16,
+      "inputTokens": 73081,
+      "outputTokens": 1318,
+      "costUsdActual": 0.06033945,
+      "costUsdReserved": 0.06033945,
+      "updatedAt": 1796910829407
+    }
+  ]
+}
