@@ -638,25 +638,41 @@ export function stripInternalMentions(text: string): string {
 const FALSE_CAPABILITY_RE = /((que\s+eu|eu|posso|vou|consigo)\s+(te\s+)?calcul\w*|calculo\s+(o|seu|agora|pra|para)\b|(me\s+(diz|diga|passa|passe|informe|manda)|qual\s+(é\s+)?(o\s+)?seu|informe\s+(o\s+)?seu)\s+(o\s+)?cep)/i;
 
 const CARRIER_RE = /\b(correios|total\s*express|jadlog|sedex|loggi|azul\s*cargo|braspress|pac)\b/i;
-const DAYS_RE = /\b\d{1,3}\s*(?:a|à|ate|até|-|–|e)\s*\d{1,3}\s*dias\b|\b\d{1,3}\s*dias\s*(?:úteis|uteis|corridos)\b|\bem\s+\d{1,3}\s*dias\b/i;
+const DAYS_RE = /\b\d{1,3}\s*(?:a|à|ate|até|-|–|e)\s*\d{1,3}\s*dias\b|\b\d{1,3}\s*dias\s*(?:úteis|uteis|corridos)\b|\bem\s+(?:at[ée]\s+)?\d{1,3}\s*dias\b/i;
 const LOGISTICS_CTX_RE = /(prazo|entreg|produ|envi|cheg|despach|fabric|postag|process|transport|frete)/i;
 /**
  * Prazos (produção/processamento/transporte) e transportadora ainda não confirmados oficialmente:
  * remove toda frase que cite transportadora ou prazo em dias ligado a produção/entrega.
- * "7 dias para troca ou devolução" (sem faixa/úteis) é preservado.
+ *
+ * Fase 4.1 (O04): informação OFICIAL de direitos do consumidor NUNCA é removida, qualquer que seja a construção da frase —
+ * arrependimento/desistência (7 dias corridos do recebimento), troca/devolução e garantia por defeito (90 dias). Uma frase de
+ * direitos só sai se, além disso, prometer prazo de ENTREGA ("chega em 7 dias") ou citar transportadora, ou se trouxer um
+ * prazo em dias que não seja o oficial (7 ou 90).
+ * `shippingRemoved` diz se a frase removida falava de entrega/frete — só então o chamador acrescenta a orientação de frete.
  */
-export function stripUnconfirmedLogistics(text: string): { text: string; removed: number } {
+const DIREITOS_RE = /(arrepend|desist|devolu|devolv|troca|trocar|garantia|defeito|quebrad|danificad|avaria|reembols|estorn|cancel|n[ãa]o gostar|n[ãa]o gostou)/i;
+const PROMESSA_ENTREGA_RE = /(cheg\w*|entreg\w*|envi\w*|despach\w*|postad\w*|transport\w*)\s+(?:em|at[ée]|dentro de)\s+(?:at[ée]\s+)?\d{1,3}\s*dias/i;
+const ENTREGA_CTX_RE = /(entreg|frete|transport|envi|cheg|despach|postag|cep)/i;
+function diasCitados(p: string): number[] { return [...p.matchAll(/\b(\d{1,3})\s*(?:dias|dia)\b/gi)].map((m) => Number(m[1])); }
+export function isOfficialRightsSentence(p: string): boolean {
+  if (!DIREITOS_RE.test(p) || CARRIER_RE.test(p) || PROMESSA_ENTREGA_RE.test(p)) return false;
+  const dias = diasCitados(p);
+  if (/\b\d{1,3}\s*(?:a|à|-|–)\s*\d{1,3}\s*dias/i.test(p)) return false; // faixa de dias = prazo de entrega/processamento
+  return dias.every((n) => n === 7 || n === 90);
+}
+export function stripUnconfirmedLogistics(text: string): { text: string; removed: number; shippingRemoved: boolean } {
   const parts = text.split(/(?<=[.!?])\s+|\n/);
-  let removed = 0;
+  let removed = 0; let shippingRemoved = false;
   const kept = parts.filter((p) => {
-    // Informação OFICIAL confirmada: produção de 6 a 8 dias úteis (nunca como prazo total) e 7/90 dias de arrependimento/defeito.
+    // Informação OFICIAL confirmada: produção de 6 a 8 dias úteis (nunca como prazo total).
     const producaoOficial = /produ[cç][aã]o|produzid|fabrica[cçd]|confeccion|fica(?:m)? pront/i.test(p) && /\b6\s*(?:a|à|-|–)\s*8\s*dias\s*[úu]teis\b/i.test(p) && !/(prazo total (?:de entrega )?(?:é|sera|será)\s*(?:de\s*)?6)/i.test(p);
-    // "7 dias corridos a partir da entrega/do recebimento" é o prazo oficial de arrependimento, não prazo de entrega (Fase 4.1: O04).
-    const direitos = /(arrependimento|arrepender|devolu|devolver|garantia|defeito|troca|trocar)/i.test(p) && /\b(7|90)\s*dias\b/i.test(p) && !/(transporte|frete|envio|transportadora)/i.test(p.replace(/a partir d[ao] (entrega|recebimento)/gi, ""));
-    if (CARRIER_RE.test(p) || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p) && !producaoOficial && !direitos)) { removed++; return false; }
+    const direitos = isOfficialRightsSentence(p);
+    // Prazo em dias NÃO oficial numa frase de direitos (ex.: "o reembolso sai em 5 a 10 dias") também é removido: só 7 e 90 são oficiais.
+    const prazoDireitoNaoOficial = !direitos && DIREITOS_RE.test(p) && diasCitados(p).length > 0 && !producaoOficial;
+    if (CARRIER_RE.test(p) || prazoDireitoNaoOficial || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p) && !producaoOficial && !direitos)) { removed++; if (CARRIER_RE.test(p) || ENTREGA_CTX_RE.test(p)) shippingRemoved = true; return false; }
     return true;
   });
-  return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed };
+  return { text: kept.join(" ").replace(/\s{2,}/g, " ").trim(), removed, shippingRemoved };
 }
 
 /** Remove frases que prometem calcular frete/prazo ou pedem CEP; acrescenta a orientação correta uma vez. */
@@ -736,7 +752,7 @@ export function intentToolFlags(text: string, opts: { personalizacao?: boolean }
     whatsapp: !!opts.personalizacao || /whats|zap|personaliz|sob medida|logo|grav|imagem|foto|arte|estampa|projeto|medida diferente|tamanho diferente|orcamento|empresa|atacado|brinde|quantidade|enviar|mandar|anexar|nome d/.test(t),
     contato: /@/.test(text) || /\d{4}[\s-]?\d{4}|contato|telefone|e ?mail|whats|zap|me ligar|me chamar/.test(t),
     comparar: /compar|diferenc|melhor|qual (e|eh|dos|das|o|a)|entre (o|a|os|as)|versus|\bvs\b|\bou\b/.test(t),
-    loja: /troca|devol|garantia|pagamento|pagar|pix|parcel|cartao|boleto|cuidado|limp|risca|amarel|marca|colecao|material|acrilico|como funciona|embalagem|politica|desconto|promo|cupom|arrepend/.test(t),
+    loja: /troca|devol|desist|cancel|garantia|pagamento|pagar|pix|parcel|cartao|boleto|cuidado|limp|risca|amarel|marca|colecao|material|acrilico|como funciona|embalagem|politica|desconto|promo|cupom|arrepend/.test(t),
   };
 }
 const LEAN_GATED: Record<string, keyof IntentFlags> = { solicitar_atendimento_humano: "humano", encaminhar_whatsapp: "whatsapp", registrar_contato: "contato", comparar_produtos: "comparar", consultar_loja: "loja" };

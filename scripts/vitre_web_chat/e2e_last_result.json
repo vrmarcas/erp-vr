@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-10T04:31:00.501Z",
-  "passed": 66,
+  "when": "2026-12-10T20:41:49.646Z",
+  "passed": 67,
   "failed": 0,
-  "openaiFakeCalls": 151,
+  "openaiFakeCalls": 150,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -105,7 +105,7 @@
       "ok": true
     },
     {
-      "desc": "18. handoff pedido ao modelo → aguardando humano; IA bloqueada nas mensagens seguintes",
+      "desc": "18. pedido de pessoa → WhatsApp oficial + opção de equipe no chat (sem IA, ValerIA segue); confirmado → aguardando humano; IA bloqueada",
       "ok": true
     },
     {
@@ -241,11 +241,11 @@
       "ok": true
     },
     {
-      "desc": "IPH-1. saudação pura (\"Olá\") → pergunta o nome de novo SEM IA; \"Gabriel\" depois é nome; não insiste na 3ª; pedido de produto atende normal",
+      "desc": "IPH-1. saudação pura (\"Olá\") → responde SEM IA e sem repetir a pergunta do nome; \"Gabriel\" depois é nome; pedido de produto atende normal",
       "ok": true
     },
     {
-      "desc": "IPH-5. presente genérico: qualifica ANTES (sem IA, sem restringir faixa); com orçamento/ocasião segue à IA",
+      "desc": "IPH-5. presente genérico: qualifica ANTES (sem IA, sem restringir faixa, sem pedir o nome de novo); com orçamento/ocasião segue à IA",
       "ok": true
     },
     {
@@ -269,7 +269,7 @@
       "ok": true
     },
     {
-      "desc": "GIFT-1. jornada exata: nome → intenção preservada → idade/ocasião NÃO é orçamento → orçamento → produtos reais",
+      "desc": "GIFT-1. jornada exata: intenção preservada → ocasião (sem repetir o nome) → idade/ocasião NÃO é orçamento → orçamento → produtos reais",
       "ok": true
     },
     {
@@ -286,6 +286,10 @@
     },
     {
       "desc": "F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado",
+      "ok": true
+    },
+    {
+      "desc": "F3-CONTATO. pergunta de contato (frase real) → botão do WhatsApp oficial, sem IA, sem encaminhar e sem e-mail",
       "ok": true
     }
   ]

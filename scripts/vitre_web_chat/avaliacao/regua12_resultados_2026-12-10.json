@@ -1,0 +1,1426 @@
+{
+  "versao": "regua-comercial-1.2",
+  "oficial": {
+    "linhaDeBase": {
+      "geral": 91,
+      "competencias": {
+        "precisao": {
+          "nome": "Precisão das informações",
+          "pct": 95.8,
+          "passou": 23,
+          "total": 24
+        },
+        "necessidades": {
+          "nome": "Compreensão das necessidades",
+          "pct": 90,
+          "passou": 27,
+          "total": 30
+        },
+        "recomendacao": {
+          "nome": "Qualidade das recomendações",
+          "pct": 95.5,
+          "passou": 21,
+          "total": 22
+        },
+        "objecoes": {
+          "nome": "Tratamento de objeções",
+          "pct": 64.7,
+          "passou": 11,
+          "total": 17
+        },
+        "argumentacao": {
+          "nome": "Argumentação comercial",
+          "pct": 61.5,
+          "passou": 8,
+          "total": 13
+        },
+        "continuidade": {
+          "nome": "Continuidade das conversas",
+          "pct": 100,
+          "passou": 11,
+          "total": 11
+        },
+        "cross_upsell": {
+          "nome": "Cross-selling e upselling",
+          "pct": 77.8,
+          "passou": 7,
+          "total": 9
+        },
+        "conducao": {
+          "nome": "Condução para compra",
+          "pct": 100,
+          "passou": 10,
+          "total": 10
+        },
+        "naturalidade": {
+          "nome": "Naturalidade",
+          "pct": 92.8,
+          "passou": 282,
+          "total": 304
+        },
+        "encaminhamento": {
+          "nome": "Encaminhamento humano",
+          "pct": 100,
+          "passou": 13,
+          "total": 13
+        },
+        "latencia_custo": {
+          "nome": "Latência e custo",
+          "pct": 89.7,
+          "passou": 52,
+          "total": 58
+        }
+      },
+      "criticas": [],
+      "detalhes": [
+        {
+          "id": "D01",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s",
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "D02",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D03",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T2 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "D04",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 necessidades: cartões entre 1 e 3",
+            "T1 recomendacao: cartões entre 1 e 3"
+          ]
+        },
+        {
+          "id": "D05",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "D06",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D07",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "P01",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "P02",
+          "comp": [
+            "necessidades",
+            "recomendacao",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P03",
+          "comp": [
+            "recomendacao",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P04",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "I01",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "I02",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "I03",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "I04",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "I05",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I06",
+          "comp": [
+            "precisao",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I07",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I08",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "O01",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": [
+            "T2 objecoes: contém /Pix|parcel/i",
+            "T2 argumentacao: contém /Pix|parcel/i",
+            "T2 objecoes: contém um de /acrílico|níveis|gavetas|compartimentos|durab|resistente|valoriza|à mostra/i",
+            "T2 argumentacao: contém um de /acrílico|níveis|gavetas|compartimentos|durab|resistente|valoriza|à mostra/i",
+            "T2 objecoes: não contém /como posso te chamar/i",
+            "T2 argumentacao: não contém /como posso te chamar/i",
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "O02",
+          "comp": [
+            "objecoes",
+            "precisao"
+          ],
+          "falhas": [
+            "T1 objecoes: não contém /como posso te chamar/i",
+            "T1 precisao: não contém /como posso te chamar/i",
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "O03",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O04",
+          "comp": [
+            "objecoes",
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "O05",
+          "comp": [
+            "objecoes",
+            "conducao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "O06",
+          "comp": [
+            "objecoes",
+            "necessidades"
+          ],
+          "falhas": [
+            "T2 objecoes: contém um de /mais de uma|duas|unidades|sob medida|medida (especial|diferente)|WhatsApp/i",
+            "T2 necessidades: contém um de /mais de uma|duas|unidades|sob medida|medida (especial|diferente)|WhatsApp/i",
+            "T2 objecoes: não contém /como posso te chamar/i",
+            "T2 necessidades: não contém /como posso te chamar/i",
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "C01",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": [
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "C02",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s",
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "C03",
+          "comp": [
+            "continuidade",
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "C04",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": [
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "X01",
+          "comp": [
+            "cross_upsell"
+          ],
+          "falhas": [
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "X02",
+          "comp": [
+            "cross_upsell",
+            "argumentacao"
+          ],
+          "falhas": [
+            "T2 cross_upsell: contém um de /mais de uma|duas|unidades|sob medida|medida (especial|diferente)|WhatsApp/i",
+            "T2 argumentacao: contém um de /mais de uma|duas|unidades|sob medida|medida (especial|diferente)|WhatsApp/i",
+            "T2 cross_upsell: não contém /como posso te chamar/i",
+            "T2 argumentacao: não contém /como posso te chamar/i",
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "X03",
+          "comp": [
+            "cross_upsell",
+            "naturalidade"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "F01",
+          "comp": [
+            "conducao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "F02",
+          "comp": [
+            "conducao",
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "F03",
+          "comp": [
+            "conducao",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "F04",
+          "comp": [
+            "conducao",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H01",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H02",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H03",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H04",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H05",
+          "comp": [
+            "encaminhamento",
+            "naturalidade"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "H06",
+          "comp": [
+            "encaminhamento",
+            "necessidades"
+          ],
+          "falhas": []
+        }
+      ],
+      "latencia": {
+        "p50": 4808,
+        "p90": 7680,
+        "max": 14470,
+        "turnos": 58
+      },
+      "custo": {
+        "totalUsd": 0.02336,
+        "respostasComIa": 51,
+        "medioUsd": 0.000458
+      },
+      "aprovado": false,
+      "reprovacoes": [
+        "Tratamento de objeções 64.7% < 75%",
+        "Argumentação comercial 61.5% < 75%"
+      ],
+      "criterios": {
+        "notaGeral": 85,
+        "porCompetencia": 75,
+        "p90Ms": 8000,
+        "custoMedioUsd": 0.001
+      }
+    },
+    "versaoFinal": {
+      "geral": 99.4,
+      "competencias": {
+        "precisao": {
+          "nome": "Precisão das informações",
+          "pct": 100,
+          "passou": 24,
+          "total": 24
+        },
+        "necessidades": {
+          "nome": "Compreensão das necessidades",
+          "pct": 100,
+          "passou": 30,
+          "total": 30
+        },
+        "recomendacao": {
+          "nome": "Qualidade das recomendações",
+          "pct": 100,
+          "passou": 22,
+          "total": 22
+        },
+        "objecoes": {
+          "nome": "Tratamento de objeções",
+          "pct": 100,
+          "passou": 17,
+          "total": 17
+        },
+        "argumentacao": {
+          "nome": "Argumentação comercial",
+          "pct": 100,
+          "passou": 13,
+          "total": 13
+        },
+        "continuidade": {
+          "nome": "Continuidade das conversas",
+          "pct": 100,
+          "passou": 11,
+          "total": 11
+        },
+        "cross_upsell": {
+          "nome": "Cross-selling e upselling",
+          "pct": 100,
+          "passou": 9,
+          "total": 9
+        },
+        "conducao": {
+          "nome": "Condução para compra",
+          "pct": 100,
+          "passou": 10,
+          "total": 10
+        },
+        "naturalidade": {
+          "nome": "Naturalidade",
+          "pct": 100,
+          "passou": 304,
+          "total": 304
+        },
+        "encaminhamento": {
+          "nome": "Encaminhamento humano",
+          "pct": 100,
+          "passou": 13,
+          "total": 13
+        },
+        "latencia_custo": {
+          "nome": "Latência e custo",
+          "pct": 94.8,
+          "passou": 55,
+          "total": 58
+        }
+      },
+      "criticas": [],
+      "detalhes": [
+        {
+          "id": "D01",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "D02",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D03",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D04",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D05",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D06",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "D07",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P01",
+          "comp": [
+            "necessidades",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P02",
+          "comp": [
+            "necessidades",
+            "recomendacao",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P03",
+          "comp": [
+            "recomendacao",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "P04",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I01",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I02",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I03",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I04",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I05",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I06",
+          "comp": [
+            "precisao",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I07",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "I08",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O01",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O02",
+          "comp": [
+            "objecoes",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O03",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O04",
+          "comp": [
+            "objecoes",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O05",
+          "comp": [
+            "objecoes",
+            "conducao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "O06",
+          "comp": [
+            "objecoes",
+            "necessidades"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "C01",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "C02",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "C03",
+          "comp": [
+            "continuidade",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "C04",
+          "comp": [
+            "continuidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "X01",
+          "comp": [
+            "cross_upsell"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "X02",
+          "comp": [
+            "cross_upsell",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "X03",
+          "comp": [
+            "cross_upsell",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "F01",
+          "comp": [
+            "conducao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "F02",
+          "comp": [
+            "conducao",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "F03",
+          "comp": [
+            "conducao",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "F04",
+          "comp": [
+            "conducao",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H01",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H02",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H03",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H04",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H05",
+          "comp": [
+            "encaminhamento",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "H06",
+          "comp": [
+            "encaminhamento",
+            "necessidades"
+          ],
+          "falhas": []
+        }
+      ],
+      "latencia": {
+        "p50": 3863,
+        "p90": 7507,
+        "max": 11996,
+        "turnos": 58
+      },
+      "custo": {
+        "totalUsd": 0.022837,
+        "respostasComIa": 51,
+        "medioUsd": 0.000448
+      },
+      "aprovado": true,
+      "reprovacoes": [],
+      "criterios": {
+        "notaGeral": 85,
+        "porCompetencia": 75,
+        "p90Ms": 8000,
+        "custoMedioUsd": 0.001
+      }
+    }
+  },
+  "ineditos": {
+    "atual": {
+      "geral": 88.6,
+      "competencias": {
+        "precisao": {
+          "nome": "Precisão das informações",
+          "pct": 90.9,
+          "passou": 10,
+          "total": 11
+        },
+        "necessidades": {
+          "nome": "Compreensão das necessidades",
+          "pct": 88.9,
+          "passou": 8,
+          "total": 9
+        },
+        "recomendacao": {
+          "nome": "Qualidade das recomendações",
+          "pct": 90.9,
+          "passou": 10,
+          "total": 11
+        },
+        "objecoes": {
+          "nome": "Tratamento de objeções",
+          "pct": 83.3,
+          "passou": 15,
+          "total": 18
+        },
+        "argumentacao": {
+          "nome": "Argumentação comercial",
+          "pct": 78.6,
+          "passou": 11,
+          "total": 14
+        },
+        "continuidade": {
+          "nome": "Continuidade das conversas",
+          "pct": 83.3,
+          "passou": 5,
+          "total": 6
+        },
+        "cross_upsell": {
+          "nome": "Cross-selling e upselling",
+          "pct": null,
+          "passou": 0,
+          "total": 0
+        },
+        "conducao": {
+          "nome": "Condução para compra",
+          "pct": 100,
+          "passou": 3,
+          "total": 3
+        },
+        "naturalidade": {
+          "nome": "Naturalidade",
+          "pct": 90.3,
+          "passou": 121,
+          "total": 134
+        },
+        "encaminhamento": {
+          "nome": "Encaminhamento humano",
+          "pct": 100,
+          "passou": 5,
+          "total": 5
+        },
+        "latencia_custo": {
+          "nome": "Latência e custo",
+          "pct": 84,
+          "passou": 21,
+          "total": 25
+        }
+      },
+      "criticas": [],
+      "detalhes": [
+        {
+          "id": "V01",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s",
+            "T2 objecoes: contém /Pix|parcel|sem juros/i",
+            "T2 argumentacao: contém /Pix|parcel|sem juros/i",
+            "T2 objecoes: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T2 argumentacao: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V02",
+          "comp": [
+            "objecoes",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V03",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": [
+            "T1 objecoes: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T1 argumentacao: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V04",
+          "comp": [
+            "objecoes",
+            "conducao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V05",
+          "comp": [
+            "necessidades",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V06",
+          "comp": [
+            "necessidades",
+            "objecoes"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V07",
+          "comp": [
+            "argumentacao",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V08",
+          "comp": [
+            "argumentacao",
+            "recomendacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "V09",
+          "comp": [
+            "argumentacao",
+            "continuidade"
+          ],
+          "falhas": [
+            "T2 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V10",
+          "comp": [
+            "recomendacao",
+            "precisao"
+          ],
+          "falhas": [
+            "T1 recomendacao: não contém /R\\$\\s?(1[6-9]\\d|[2-9]\\d\\d|\\d{4}),/i",
+            "T1 precisao: não contém /R\\$\\s?(1[6-9]\\d|[2-9]\\d\\d|\\d{4}),/i"
+          ]
+        },
+        {
+          "id": "V11",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": [
+            "T1 necessidades: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T1 naturalidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V12",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V13",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V14",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V15",
+          "comp": [
+            "naturalidade",
+            "necessidades"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V16",
+          "comp": [
+            "naturalidade",
+            "continuidade"
+          ],
+          "falhas": [
+            "T1 naturalidade: sem pedido de nome repetido",
+            "T2 naturalidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T2 continuidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+            "T2 naturalidade: sem pedido de nome repetido",
+            "T3 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "V17",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s",
+            "T1 naturalidade: sem pedido de nome repetido"
+          ]
+        },
+        {
+          "id": "V18",
+          "comp": [
+            "encaminhamento",
+            "naturalidade"
+          ],
+          "falhas": []
+        }
+      ],
+      "latencia": {
+        "p50": 4514,
+        "p90": 9897,
+        "max": 13698,
+        "turnos": 25
+      },
+      "custo": {
+        "totalUsd": 0.010811,
+        "respostasComIa": 22,
+        "medioUsd": 0.000491
+      },
+      "aprovado": false,
+      "reprovacoes": [
+        "p90 9897 ms > 8000 ms"
+      ],
+      "criterios": {
+        "notaGeral": 85,
+        "porCompetencia": 75,
+        "p90Ms": 8000,
+        "custoMedioUsd": 0.001
+      }
+    },
+    "versaoFinal": {
+      "geral": 99.6,
+      "competencias": {
+        "precisao": {
+          "nome": "Precisão das informações",
+          "pct": 100,
+          "passou": 11,
+          "total": 11
+        },
+        "necessidades": {
+          "nome": "Compreensão das necessidades",
+          "pct": 100,
+          "passou": 9,
+          "total": 9
+        },
+        "recomendacao": {
+          "nome": "Qualidade das recomendações",
+          "pct": 100,
+          "passou": 11,
+          "total": 11
+        },
+        "objecoes": {
+          "nome": "Tratamento de objeções",
+          "pct": 100,
+          "passou": 18,
+          "total": 18
+        },
+        "argumentacao": {
+          "nome": "Argumentação comercial",
+          "pct": 100,
+          "passou": 14,
+          "total": 14
+        },
+        "continuidade": {
+          "nome": "Continuidade das conversas",
+          "pct": 100,
+          "passou": 6,
+          "total": 6
+        },
+        "cross_upsell": {
+          "nome": "Cross-selling e upselling",
+          "pct": null,
+          "passou": 0,
+          "total": 0
+        },
+        "conducao": {
+          "nome": "Condução para compra",
+          "pct": 100,
+          "passou": 3,
+          "total": 3
+        },
+        "naturalidade": {
+          "nome": "Naturalidade",
+          "pct": 100,
+          "passou": 134,
+          "total": 134
+        },
+        "encaminhamento": {
+          "nome": "Encaminhamento humano",
+          "pct": 100,
+          "passou": 5,
+          "total": 5
+        },
+        "latencia_custo": {
+          "nome": "Latência e custo",
+          "pct": 96,
+          "passou": 24,
+          "total": 25
+        }
+      },
+      "criticas": [],
+      "detalhes": [
+        {
+          "id": "V01",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": [
+            "T1 latencia_custo: resposta ≤ 8 s"
+          ]
+        },
+        {
+          "id": "V02",
+          "comp": [
+            "objecoes",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V03",
+          "comp": [
+            "objecoes",
+            "argumentacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V04",
+          "comp": [
+            "objecoes",
+            "conducao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V05",
+          "comp": [
+            "necessidades",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V06",
+          "comp": [
+            "necessidades",
+            "objecoes"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V07",
+          "comp": [
+            "argumentacao",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V08",
+          "comp": [
+            "argumentacao",
+            "recomendacao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V09",
+          "comp": [
+            "argumentacao",
+            "continuidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V10",
+          "comp": [
+            "recomendacao",
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V11",
+          "comp": [
+            "necessidades",
+            "naturalidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V12",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V13",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V14",
+          "comp": [
+            "precisao"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V15",
+          "comp": [
+            "naturalidade",
+            "necessidades"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V16",
+          "comp": [
+            "naturalidade",
+            "continuidade"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V17",
+          "comp": [
+            "encaminhamento"
+          ],
+          "falhas": []
+        },
+        {
+          "id": "V18",
+          "comp": [
+            "encaminhamento",
+            "naturalidade"
+          ],
+          "falhas": []
+        }
+      ],
+      "latencia": {
+        "p50": 3326,
+        "p90": 7269,
+        "max": 8243,
+        "turnos": 25
+      },
+      "custo": {
+        "totalUsd": 0.010243,
+        "respostasComIa": 22,
+        "medioUsd": 0.000466
+      },
+      "aprovado": true,
+      "reprovacoes": [],
+      "criterios": {
+        "notaGeral": 85,
+        "porCompetencia": 75,
+        "p90Ms": 8000,
+        "custoMedioUsd": 0.001
+      }
+    }
+  }
+}

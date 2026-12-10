@@ -60,10 +60,13 @@ function avaliarTurno(t, exp, ctx) {
   add('naturalidade', 'sem frase robótica', !ROBO.test(reply.trim()));
   // latência
   add('latencia_custo', 'resposta ≤ 8 s', t.ms <= 8000);
+  // checagens extras de versões posteriores da régua (1.1 não tem nenhuma)
+  for (const x of (ctx.extraChecks ? ctx.extraChecks(t, exp) : [])) add(x.comp, x.nome, x.passou);
   return { checks, criticas };
 }
 
-function pontuar(resultados, cenarios, precosCents) {
+/** opts (régua ≥ 1.2): extraPermitidos(res, turnoIdx) → valores adicionais verificáveis; extraChecks(t, exp) → checagens extras. Sem opts = régua 1.1. */
+function pontuar(resultados, cenarios, precosCents, opts = {}) {
   const porComp = Object.fromEntries(COMPETENCIAS.map((c) => [c, { passou: 0, total: 0 }]));
   const criticas = []; const detalhes = []; const ms = []; let custo = 0, comIa = 0;
   for (const cen of cenarios) {
@@ -73,7 +76,8 @@ function pontuar(resultados, cenarios, precosCents) {
     cen.turnos.forEach((exp, i) => {
       const t = res.turnos[i]; if (!t) { criticas.push({ id: cen.id, turno: i + 1, motivo: 'turno_nao_executado' }); return; }
       ms.push(t.ms);
-      const a = avaliarTurno(t, exp, { comp: cen.comp, permitidos });
+      let perm = permitidos; if (opts.extraPermitidos) { perm = new Set(permitidos); for (const v of opts.extraPermitidos(res, i)) perm.add(v); }
+      const a = avaliarTurno(t, exp, { comp: cen.comp, permitidos: perm, extraChecks: opts.extraChecks });
       for (const c of a.checks) { porComp[c.comp].total++; if (c.passou) porComp[c.comp].passou++; else falhas.push(`T${i + 1} ${c.comp}: ${c.nome}`); }
       for (const m of a.criticas) criticas.push({ id: cen.id, turno: i + 1, motivo: m });
     });

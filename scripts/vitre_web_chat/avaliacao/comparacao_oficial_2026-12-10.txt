@@ -1,17 +1,17 @@
 | Competência | Antes | Depois | Variação |
 |---|---|---|---|
-| Precisão das informações | 95.8% | 95.8% | 0 p.p. |
+| Precisão das informações | 95.8% | 100% | +4.2 p.p. |
 | Compreensão das necessidades | 90% | 100% | +10 p.p. |
-| Qualidade das recomendações | 95.5% | 95.5% | 0 p.p. |
-| Tratamento de objeções | 64.7% | 94.1% | +29.4 p.p. |
+| Qualidade das recomendações | 95.5% | 100% | +4.5 p.p. |
+| Tratamento de objeções | 64.7% | 100% | +35.3 p.p. |
 | Argumentação comercial | 61.5% | 100% | +38.5 p.p. |
 | Continuidade das conversas | 100% | 100% | 0 p.p. |
 | Cross-selling e upselling | 77.8% | 100% | +22.2 p.p. |
-| Condução para compra | 100% | 80% | -20 p.p. |
-| Naturalidade | 100% | 99.2% | -0.8 p.p. |
+| Condução para compra | 100% | 90% | -10 p.p. |
+| Naturalidade | 100% | 99.6% | -0.4 p.p. |
 | Encaminhamento humano | 100% | 100% | 0 p.p. |
-| Latência e custo | 89.7% | 93.1% | +3.4 p.p. |
-| **Nota geral** | **94.7%** | **97.6%** | **+2.9 p.p.** |
+| Latência e custo | 89.7% | 94.8% | +5.1 p.p. |
+| **Nota geral** | **94.7%** | **98.9%** | **+4.2 p.p.** |
 {
   "resumo": {
     "antes": {
@@ -41,35 +41,33 @@
       "acima8s": 6
     },
     "depois": {
-      "geral": 97.6,
+      "geral": 98.9,
       "aprovado": true,
       "reprovacoes": [],
       "criticas": [],
       "latencia": {
-        "p50": 4375,
-        "p90": 7155,
-        "max": 17251,
+        "p50": 3863,
+        "p90": 7507,
+        "max": 11996,
         "turnos": 58
       },
       "custo": {
-        "totalUsd": 0.007913,
+        "totalUsd": 0.022837,
         "respostasComIa": 51,
-        "medioUsd": 0.000155
+        "medioUsd": 0.000448
       },
       "turnos": 58,
       "nomeRepetido": 0,
-      "naturalidadeAjustada": 99.3,
-      "tamanhoMedio": 265,
-      "acima450": 10,
-      "acima8s": 4
+      "naturalidadeAjustada": 99.7,
+      "tamanhoMedio": 256,
+      "acima450": 8,
+      "acima8s": 3
     }
   },
   "mudancasPorCenario": [
     {
       "id": "D03",
-      "novasFalhas": [
-        "T1 naturalidade: tamanho ≤ 600 caracteres"
-      ],
+      "novasFalhas": [],
       "corrigidas": [
         "T2 latencia_custo: resposta ≤ 8 s"
       ]
@@ -97,13 +95,6 @@
       ]
     },
     {
-      "id": "I02",
-      "novasFalhas": [
-        "T1 latencia_custo: resposta ≤ 8 s"
-      ],
-      "corrigidas": []
-    },
-    {
       "id": "O01",
       "novasFalhas": [],
       "corrigidas": [
@@ -124,15 +115,6 @@
       ]
     },
     {
-      "id": "O04",
-      "novasFalhas": [
-        "T1 objecoes: contém um de /7 dias/i",
-        "T1 precisao: contém um de /7 dias/i",
-        "T1 latencia_custo: resposta ≤ 8 s"
-      ],
-      "corrigidas": []
-    },
-    {
       "id": "O06",
       "novasFalhas": [],
       "corrigidas": [
@@ -143,11 +125,25 @@
       ]
     },
     {
+      "id": "C01",
+      "novasFalhas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ],
+      "corrigidas": []
+    },
+    {
       "id": "C02",
       "novasFalhas": [],
       "corrigidas": [
         "T1 latencia_custo: resposta ≤ 8 s"
       ]
+    },
+    {
+      "id": "X01",
+      "novasFalhas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ],
+      "corrigidas": []
     },
     {
       "id": "X02",
@@ -161,10 +157,7 @@
     },
     {
       "id": "F03",
-      "novasFalhas": [
-        "T2 conducao: contém um de /carrinho|Adicionar|finalizar/i",
-        "T2 recomendacao: contém um de /carrinho|Adicionar|finalizar/i"
-      ],
+      "novasFalhas": [],
       "corrigidas": [
         "T1 latencia_custo: resposta ≤ 8 s"
       ]
@@ -174,13 +167,6 @@
       "novasFalhas": [
         "T1 conducao: contém /carrinho|finalizar|detalhes|comparar|quer que|posso te (mostrar|ajudar|passar)|prefere|gostaria|qual (combina|faz mais sentido)|me conta|me diga|toque/i",
         "T1 naturalidade: contém /carrinho|finalizar|detalhes|comparar|quer que|posso te (mostrar|ajudar|passar)|prefere|gostaria|qual (combina|faz mais sentido)|me conta|me diga|toque/i"
-      ],
-      "corrigidas": []
-    },
-    {
-      "id": "H04",
-      "novasFalhas": [
-        "T1 latencia_custo: resposta ≤ 8 s"
       ],
       "corrigidas": []
     }

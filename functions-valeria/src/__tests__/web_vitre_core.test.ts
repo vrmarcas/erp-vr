@@ -512,7 +512,7 @@ describe("prazos e transportadora não confirmados (decisão 2026-12-08)", () =>
   });
   test("preserva troca/devolução, medidas e preço", () => {
     const t = "Você tem 7 dias para troca ou devolução após o recebimento. Mede 30 cm e custa R$ 195,00.";
-    expect(stripUnconfirmedLogistics(t)).toEqual({ text: t, removed: 0 });
+    expect(stripUnconfirmedLogistics(t)).toEqual({ text: t, removed: 0, shippingRemoved: false });
   });
 });
 

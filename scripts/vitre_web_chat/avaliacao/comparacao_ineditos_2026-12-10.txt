@@ -7,10 +7,10 @@
 | Argumentação comercial | 78.6% | 100% | +21.4 p.p. |
 | Continuidade das conversas | 83.3% | 100% | +16.7 p.p. |
 | Condução para compra | 100% | 100% | 0 p.p. |
-| Naturalidade | 98.2% | 99.1% | +0.9 p.p. |
+| Naturalidade | 98.2% | 100% | +1.8 p.p. |
 | Encaminhamento humano | 100% | 100% | 0 p.p. |
-| Latência e custo | 84% | 92% | +8 p.p. |
-| **Nota geral** | **92.4%** | **98.6%** | **+6.2 p.p.** |
+| Latência e custo | 84% | 96% | +12 p.p. |
+| **Nota geral** | **92.4%** | **99.5%** | **+7.1 p.p.** |
 {
   "resumo": {
     "antes": {
@@ -39,27 +39,27 @@
       "acima8s": 4
     },
     "depois": {
-      "geral": 98.6,
+      "geral": 99.5,
       "aprovado": true,
       "reprovacoes": [],
       "criticas": [],
       "latencia": {
-        "p50": 4071,
-        "p90": 7275,
-        "max": 9569,
+        "p50": 3326,
+        "p90": 7269,
+        "max": 8243,
         "turnos": 25
       },
       "custo": {
-        "totalUsd": 0.003657,
+        "totalUsd": 0.010243,
         "respostasComIa": 22,
-        "medioUsd": 0.000166
+        "medioUsd": 0.000466
       },
       "turnos": 25,
       "nomeRepetido": 0,
-      "naturalidadeAjustada": 99.3,
-      "tamanhoMedio": 263,
+      "naturalidadeAjustada": 100,
+      "tamanhoMedio": 243,
       "acima450": 1,
-      "acima8s": 2
+      "acima8s": 1
     }
   },
   "mudancasPorCenario": [
@@ -67,7 +67,6 @@
       "id": "V01",
       "novasFalhas": [],
       "corrigidas": [
-        "T1 latencia_custo: resposta ≤ 8 s",
         "T2 objecoes: contém /Pix|parcel|sem juros/i",
         "T2 argumentacao: contém /Pix|parcel|sem juros/i",
         "T2 objecoes: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
@@ -83,27 +82,11 @@
       ]
     },
     {
-      "id": "V06",
-      "novasFalhas": [
-        "T1 latencia_custo: resposta ≤ 8 s"
-      ],
-      "corrigidas": []
-    },
-    {
       "id": "V08",
-      "novasFalhas": [
-        "T1 naturalidade: tamanho ≤ 600 caracteres"
-      ],
+      "novasFalhas": [],
       "corrigidas": [
         "T1 latencia_custo: resposta ≤ 8 s"
       ]
-    },
-    {
-      "id": "V09",
-      "novasFalhas": [
-        "T1 latencia_custo: resposta ≤ 8 s"
-      ],
-      "corrigidas": []
     },
     {
       "id": "V10",

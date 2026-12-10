@@ -2,6 +2,7 @@ import { detectPreIntent, isPriceObjection, detectPickAmongShown } from "../web_
 import { buildVitreSystemPrompt } from "../web_channel/vitre_brand_profile";
 import { singular, tokenize } from "../web_channel/shopify_catalog";
 import { giftProgress } from "../web_channel/conversation_context";
+import { KNOWLEDGE_TOPIC_RE } from "../web_channel/store_knowledge";
 import { intentToolFlags, stripUnconfirmedLogistics, isCareOnly, precoNoOrcamento } from "../web_channel/vitre_web_tools";
 
 describe("Fase 4.1 — playbook comercial (intenções determinísticas)", () => {
@@ -63,5 +64,41 @@ describe("Fase 4.1 — playbook comercial (intenções determinísticas)", () =>
     expect(precoNoOrcamento(p, 20000)).toMatch(/^R\$\s?198,00 \(só os tamanhos dentro do orçamento/);
     expect(precoNoOrcamento(p, 20000)).not.toMatch(/278/);
     expect(precoNoOrcamento(p, null)).toMatch(/198,00 a R\$\s?278,00/);
+  });
+  // O04 — direitos do consumidor nunca são removidos, qualquer que seja a construção da frase.
+  test.each([
+    "Você tem até 7 dias corridos após o recebimento para desistir da compra, sem precisar justificar.",
+    "Se não gostar, pode desistir em até 7 dias corridos contados do recebimento.",
+    "O prazo para devolver é de 7 dias corridos a partir da entrega.",
+    "Sim, você pode devolver em até 7 dias corridos depois de receber o pedido.",
+    "Pode cancelar a compra em até 7 dias após a entrega, conforme o Código de Defesa do Consumidor.",
+    "Se chegar quebrado, a garantia por defeito de fabricação é de 90 dias; envie fotos pelo WhatsApp da equipe.",
+    "Produtos com defeito têm garantia de 90 dias a partir do recebimento.",
+    "A troca pode ser solicitada em até 7 dias corridos do recebimento.",
+    "Você tem 7 dias corridos a partir do recebimento para se arrepender.",
+    "No caso de avaria no transporte, a garantia de 90 dias cobre defeitos de fabricação.",
+  ])("direito oficial preservado: %s", (f) => {
+    const r = stripUnconfirmedLogistics("Entendo. " + f);
+    expect(r.removed).toBe(0);
+    expect(r.text).toContain(f);
+  });
+  test.each([
+    "A troca chega em 7 dias pelo frete expresso.",
+    "A devolução é enviada pelos Correios.",
+    "O reembolso sai em 5 a 10 dias úteis.",
+    "A nova peça é entregue em até 15 dias.",
+  ])("prazo de entrega/transportadora em frase de direitos continua removido: %s", (f) => {
+    expect(stripUnconfirmedLogistics("Entendo. " + f).removed).toBe(1);
+  });
+  test("orientação de frete só quando a frase removida era de entrega/frete", () => {
+    expect(stripUnconfirmedLogistics("A entrega leva 10 dias corridos.").shippingRemoved).toBe(true);
+    expect(stripUnconfirmedLogistics("O reembolso sai em 5 a 10 dias úteis.").shippingRemoved).toBe(false);
+  });
+  test.each(["E se eu não gostar quando chegar?", "Posso devolver?", "Posso desistir da compra?", "Qual o prazo para devolver?", "E se o produto chegar quebrado?", "Quero cancelar a compra"])("pergunta de direitos libera a base oficial: %s", (t) => {
+    expect(KNOWLEDGE_TOPIC_RE.test(t) || intentToolFlags(t).loja || intentToolFlags(t).humano).toBe(true);
+  });
+  test("\"desistir\" libera a consulta à base oficial (R03: sem isso a ValerIA dizia \"vou confirmar\" e parava)", () => {
+    expect(KNOWLEDGE_TOPIC_RE.test("Posso desistir da compra?")).toBe(true);
+    expect(intentToolFlags("Posso desistir da compra?").loja).toBe(true);
   });
 });

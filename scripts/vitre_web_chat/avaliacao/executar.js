@@ -66,9 +66,13 @@ async function call(route, { method = 'GET', token, body } = {}) {
     process.stdout.write(`[regua] ${c.id} ok (${res.turnos.length} turnos)\n`);
   }
   const nota = pontuar(resultados, CENARIOS, precos);
-  const out = { versaoRegua: VERSAO_REGUA, versaoCodigo: process.env.VERSAO_CODIGO || null, executadoEm: new Date().toISOString(), modelo: prod.model, turnos: n, nota, resultados };
+  // Régua 1.2 (separada): os 42 oficiais corrigidos, ou a bateria informada com as mesmas correções de medida.
+  const { pontuar12, CENARIOS_12 } = require('./regua12');
+  const catalogo = cat.map((p) => ({ title: p.title, variants: p.variants.map((v) => ({ price: v.price })) }));
+  const nota12 = pontuar12(resultados, precos, catalogo, process.env.CENARIOS_FILE ? CENARIOS : CENARIOS_12);
+  const out = { versaoRegua: VERSAO_REGUA, versaoCodigo: process.env.VERSAO_CODIGO || null, nota12, precos, catalogo, executadoEm: new Date().toISOString(), modelo: prod.model, turnos: n, nota, resultados };
   const file = process.env.REAL_OUT || '/tmp/regua.json';
   fs.writeFileSync(file, JSON.stringify(out, (k, v) => (v instanceof RegExp ? String(v) : v), 2));
-  console.log(`[regua] geral=${nota.geral}% aprovado=${nota.aprovado} criticas=${nota.criticas.length} p90=${nota.latencia.p90}ms custo=US$${nota.custo.totalUsd} · ${file}`);
+  console.log(`[regua] geral=${nota.geral}% (1.2: ${nota12.geral}% aprovado=${nota12.aprovado} criticas=${nota12.criticas.length}) aprovado=${nota.aprovado} criticas=${nota.criticas.length} p90=${nota.latencia.p90}ms custo=US$${nota.custo.totalUsd} · ${file}`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

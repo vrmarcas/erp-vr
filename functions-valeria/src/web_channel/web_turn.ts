@@ -709,7 +709,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     finalText = cap.text;
     const logi = stripUnconfirmedLogistics(finalText);
     // Orientação acrescentada só se o texto que sobrou ainda não a dá (achado Fase 4.1: a frase de transporte saía repetida).
-    if (logi.removed) finalText = (/carrinho|CEP/i.test(logi.text) ? logi.text : logi.text + " As opções e o prazo de entrega aparecem no carrinho ao informar o CEP. Se precisar de um prazo específico, posso chamar nossa equipe para confirmar.").trim();
+    // Orientação de frete SÓ quando a frase removida falava de entrega/frete e o texto que sobrou ainda não a dá (Fase 4.1: O04 recebia
+    // nota de frete fora de contexto numa resposta sobre arrependimento).
+    if (logi.removed) finalText = (!logi.shippingRemoved || /carrinho|CEP/i.test(logi.text) ? logi.text : logi.text + " As opções e o prazo de entrega aparecem no carrinho ao informar o CEP. Se precisar de um prazo específico, posso chamar nossa equipe para confirmar.").trim() || (logi.shippingRemoved ? "As opções e o prazo de entrega aparecem no carrinho ao informar o CEP." : "");
     // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
     const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
