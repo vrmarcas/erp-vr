@@ -1,0 +1,11 @@
+{
+  "_comentario": "Fase 3.1 — codebase ISOLADO 'yeverhomolog' só para o webhook Yever em erp-vrmarcas-homolog. Sem hosting, sem rules. Só via scripts/vitre_web_chat/deploy_yever_homolog.js (o guard recusa deploy direto).",
+  "functions": [
+    {
+      "source": "functions-valeria",
+      "codebase": "yeverhomolog",
+      "predeploy": ["npm --prefix functions-valeria run build", "node scripts/vitre_web_chat/guard_yever_homolog_deploy.js"],
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ]
+}

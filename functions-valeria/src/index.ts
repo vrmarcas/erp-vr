@@ -67,3 +67,5 @@ export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_
 export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_http";
 // Fase 3.1 — webhook oficial da Yever (DESLIGADO por flag; deploy só com aprovação e secrets criados).
 export { valeriaYeverWebhook } from "./commerce_yever/yever_webhook_http";
+// Fase 3.1 — visão "ValerIA — E-commerce Vitre" do ERP (callable SOMENTE LEITURA, só master; sem secrets).
+export { valeriaEcommerceMetrics } from "./commerce_yever/ecommerce_metrics_callable";

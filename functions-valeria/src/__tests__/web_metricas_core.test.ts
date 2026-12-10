@@ -3,7 +3,7 @@
  * dias de Brasília, custo de IA filtrado por período, eventos × conversas, "não medido" ≠ zero, receitas separadas.
  */
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { computeMetrics, periodo, brtDay } = require("../../../scripts/vitre_web_chat/lib/metricas_core.js");
+const { computeMetrics, periodo, brtDay } = require("../commerce_yever/metricas_core");
 
 const ms = (iso: string) => Date.parse(iso);
 const P = { de: "2026-12-01", ate: "2026-12-10" };

@@ -4,7 +4,9 @@
  */
 import { parseWebhook, parseEnvelope, toCents, parseYeverDate } from "../commerce_yever/yever_payload";
 import { applyOrderSnapshot, applyVerification, netPaidCents, type OrderDoc } from "../commerce_yever/yever_state";
-import { fetchOrderByReference, RetryableApiError } from "../commerce_yever/yever_api";
+import { fetchOrderByReference, RetryableApiError, buildAllowedUrl, resolveBaseUrl, ALLOWED_ENDPOINTS, YEVER_API_BASE_DEFAULT, ForbiddenRequestError } from "../commerce_yever/yever_api";
+import * as fs from "fs";
+import * as path from "path";
 import { attributeOrder, classifyRecovery, ATTRIBUTION_WINDOW_DAYS } from "../commerce_yever/attribution";
 import { matchShopifyOrder } from "../commerce_yever/shopify_reconcile";
 import { tokenMatches, journeyKeyFromOrder } from "../commerce_yever/yever_webhook_http";
@@ -167,11 +169,12 @@ describe("API oficial (somente leitura) — adaptador", () => {
   });
   test("usa só GET /order/list?reference= com Bearer; confirma o pedido certo", async () => {
     const f = jest.fn(resp(200, { orders: [orderPayload({ status: "paid", reference: "1234567890" })], paginate: {} }));
-    const r = await fetchOrderByReference("1234567890", { token: API_TOKEN_FAKE, fetchImpl: f, baseUrl: "https://api.example.invalid/api/v1" });
+    const r = await fetchOrderByReference("1234567890", { token: API_TOKEN_FAKE, fetchImpl: f });
     expect(r.available && r.order?.status).toBe("paid");
-    const [url, init] = f.mock.calls[0] as unknown as [string, { method: string; headers: Record<string, string> }];
-    expect(url).toBe("https://api.example.invalid/api/v1/order/list?reference=1234567890&per_page=5");
+    const [url, init] = f.mock.calls[0] as unknown as [string, { method: string; headers: Record<string, string>; redirect: string }];
+    expect(url).toBe("https://api.yever.com.br/api/v1/order/list?reference=1234567890&per_page=5");
     expect(init.method).toBe("GET");
+    expect(init.redirect).toBe("manual");
     expect(init.headers.Authorization).toBe(`Bearer ${API_TOKEN_FAKE}`);
   });
   test("outro pedido na resposta não confirma; 401 → indisponível; 429/500 → retentável", async () => {
@@ -249,5 +252,48 @@ describe("flags da Fase 3.1", () => {
     for (const k of ["yeverEvents", "paymentReconciliation", "attributionItem", "attributionJourney", "metricsExtended", "abandonmentDetection"] as const) expect(NO_FEATURES[k]).toBe(false);
     const f = parseFeatures({ cartAdd: true, cartView: true, metrics: true, knowledge: true, yeverEvents: false, attributionItem: "true" });
     expect(f).toMatchObject({ cartAdd: true, cartView: true, metrics: true, knowledge: true, yeverEvents: false, attributionItem: false });
+  });
+});
+
+describe("adaptador Yever — restrições de segurança (só leitura NESTE código)", () => {
+  test("lista explícita: só GET /order/list e GET /cart/list; nada de cupom, cashback, assinatura ou escrita", () => {
+    expect(ALLOWED_ENDPOINTS.map((e) => `${e.method} ${e.path}`)).toEqual(["GET /order/list", "GET /cart/list"]);
+    for (const [m, p] of [["POST", "/coupon/create"], ["PUT", "/coupon/X/update"], ["DELETE", "/coupon/X"], ["GET", "/coupon/list"], ["GET", "/cashback/list"], ["GET", "/subscription/list"], ["POST", "/order/list"], ["GET", "/order/list/../coupon/list"]]) {
+      expect(() => buildAllowedUrl(YEVER_API_BASE_DEFAULT, m, p, {})).toThrow(ForbiddenRequestError);
+    }
+    expect(() => buildAllowedUrl(YEVER_API_BASE_DEFAULT, "GET", "/order/list", { customer: "x" })).toThrow(ForbiddenRequestError);
+    expect(buildAllowedUrl(YEVER_API_BASE_DEFAULT, "GET", "/order/list", { reference: "1234567890" })).toBe("https://api.yever.com.br/api/v1/order/list?reference=1234567890");
+  });
+  test("URL base fixa: override só no emulador e só 127.0.0.1; credencial nunca vai a outro domínio", async () => {
+    expect(resolveBaseUrl("https://evil.example/api/v1", false)).toBe(YEVER_API_BASE_DEFAULT);
+    expect(resolveBaseUrl("https://evil.example/api/v1", true)).toBe(YEVER_API_BASE_DEFAULT);
+    expect(resolveBaseUrl("http://127.0.0.1:18091/api/v1", false)).toBe(YEVER_API_BASE_DEFAULT);
+    expect(resolveBaseUrl("http://127.0.0.1:18091/api/v1", true)).toBe("http://127.0.0.1:18091/api/v1");
+    expect(() => buildAllowedUrl("https://api.yever.com.br.evil.example/api/v1", "GET", "/order/list", {})).toThrow(ForbiddenRequestError);
+    const f = jest.fn(async () => ({ status: 200, json: async () => ({ orders: [] }) }));
+    await fetchOrderByReference("1234567890", { token: API_TOKEN_FAKE, fetchImpl: f, baseUrl: "https://evil.example/api/v1", isEmulator: false });
+    expect((f.mock.calls[0] as unknown as [string])[0].startsWith("https://api.yever.com.br/api/v1/")).toBe(true);
+  });
+  test("redirecionamento não é seguido nem aceito", async () => {
+    const f = jest.fn(async () => ({ status: 302, json: async () => ({}) }));
+    expect(await fetchOrderByReference("1234567890", { token: API_TOKEN_FAKE, fetchImpl: f })).toEqual({ available: false, reason: "api_redirecionou_recusado" });
+  });
+  test("erro de rede não expõe URL, token nem cabeçalhos", async () => {
+    const f = jest.fn(async () => { throw new Error("falha em https://api.yever.com.br/api/v1/order/list Bearer " + API_TOKEN_FAKE); });
+    await expect(fetchOrderByReference("1234567890", { token: API_TOKEN_FAKE, fetchImpl: f })).rejects.toThrow(/^rede\/timeout$/);
+  });
+  test("estático: nenhum código chama escrita na Yever; só o webhook importa o adaptador; secrets só na Function do webhook", () => {
+    const src = path.join(__dirname, "..");
+    const api = fs.readFileSync(path.join(src, "commerce_yever", "yever_api.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(api).not.toMatch(/["'](POST|PUT|PATCH|DELETE)["']/);
+    expect(api).not.toMatch(/coupon|cupom|cashback|subscription/i);
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "__tests__" ? [] : walk(path.join(d, e.name))) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []);
+    const importers = walk(src).filter((f) => /from\s+["'][^"']*yever_api["']/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(src, f));
+    expect(importers.sort()).toEqual(["commerce_yever/yever_webhook_http.ts"]);
+    // nenhuma ferramenta de IA referencia a integração Yever
+    expect(fs.readFileSync(path.join(src, "web_channel", "vitre_web_tools.ts"), "utf8")).not.toMatch(/yever_api|YEVER_API_TOKEN/);
+    const manifest = JSON.parse(fs.readFileSync(path.join(src, "..", "functions.yaml"), "utf8")).endpoints as Record<string, { secretEnvironmentVariables?: { key: string }[] }>;
+    const comSecretYever = Object.entries(manifest).filter(([, e]) => (e.secretEnvironmentVariables || []).some((s) => /^YEVER_/.test(s.key))).map(([n]) => n);
+    expect(comSecretYever).toEqual(["valeriaYeverWebhook"]);
   });
 });

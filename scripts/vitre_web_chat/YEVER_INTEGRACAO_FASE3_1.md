@@ -312,3 +312,46 @@ E2E_CONFIG=web-alt node scripts/vitre_web_chat/run_e2e.js     # regressão 2.0 e
   - o complemento de privacidade.
 - **NO-GO** para receita atribuída em produção até a Yever responder as pendências 1–3, ou até um pedido assistido real comprovar a camada 1.
 - **NO-GO** para a 3.2 (retomada no site) até a 3.1 confirmar ao menos pedidos pagos em homologação.
+
+---
+
+## 16. Rodada de 2026-12-10: endurecimento, homologação e visão no ERP
+
+### Proteções do adaptador da API (`yever_api.ts`)
+
+Estas são as restrições **do nosso código**. Elas não mudam as permissões da credencial na Yever.
+
+- **Lista explícita de chamadas:** só `GET /order/list` e `GET /cart/list`, com parâmetros permitidos por endpoint. Hoje só `/order/list?reference=` é usado.
+- **Recusado antes de qualquer rede:** qualquer outro caminho ou método (cupom, cashback, assinatura, POST, PUT, DELETE).
+- **URL fixa:** só `https://api.yever.com.br/api/v1`.
+  - O override só vale no emulador, e só para `http://127.0.0.1`.
+  - Fora disso, o override é ignorado.
+  - Validação de origem contra domínios parecidos (por exemplo `api.yever.com.br.evil…`).
+- **Redirecionamento:** `redirect:"manual"`. Um 3xx nunca é seguido, então o token não viaja para outro destino.
+- **Erros:** a mensagem é fixa, sem URL, token nem cabeçalhos.
+- **Testes estáticos:**
+  - o arquivo não contém métodos de escrita nem rotas de cupom, cashback ou assinatura;
+  - só `yever_webhook_http.ts` importa o adaptador;
+  - as ferramentas da IA (`vitre_web_tools.ts`) não referenciam a Yever;
+  - só `valeriaYeverWebhook` tem os secrets `YEVER_*` no manifesto.
+- **Permissão efetiva da credencial na Yever:** **não** é somente leitura se a Yever não oferecer escopo. A revogação é no painel.
+- **Limitação:** a conta de serviço padrão das Functions de 1ª geração é compartilhada. Antes da produção, recomendamos uma conta de serviço dedicada.
+
+### Homologação isolada
+
+Ver `YEVER_HOMOLOGACAO_ISOLADA.md`. O smoke sintético passou 10/10.
+
+### Visão "ValerIA — E-commerce Vitre" no ERP
+
+- **Callable `valeriaEcommerceMetrics`:**
+  - somente leitura, só para master;
+  - o papel do claim é conferido em `erp_vr_usuarios`;
+  - contas restritas são negadas;
+  - não usa secrets.
+- **Núcleo de cálculo:** o mesmo do script (`commerce_yever/metricas_core.ts`, fonte única).
+- **Página no ERP:**
+  - item de menu só para master (fora de `MODULOS`, com hard-deny para os demais perfis);
+  - seleção de período, atendimento, funil, custo (inclusive médio por conversa), vendas e estado das integrações;
+  - "Aguardando integração" / "Não medido" no lugar de zero.
+- **Rules:** não foram alteradas; o navegador recebe só agregados.
+- **Publicação:** não publicada. Para usar, é preciso deploy de `valeriaEcommerceMetrics` e do Hosting de produção (autorização futura).

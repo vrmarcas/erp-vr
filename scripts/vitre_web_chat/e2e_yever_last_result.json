@@ -1,6 +1,6 @@
 {
-  "when": "2026-12-10T02:07:56.330Z",
-  "passed": 19,
+  "when": "2026-12-10T02:48:37.482Z",
+  "passed": 20,
   "failed": 0,
   "evid": [
     {
@@ -73,6 +73,10 @@
     },
     {
       "desc": "exclusão da conversa pelo titular desfaz o vínculo (pedido da loja preservado)",
+      "ok": true
+    },
+    {
+      "desc": "visão do ERP (buildEcommerceView): agregados reais do emulador, integrações verificadas, sem dado pessoal",
       "ok": true
     },
     {

@@ -275,6 +275,25 @@ const taggedProducts = () => [
     assert(o.amounts.totalCents === 34885, 'registro financeiro alterado');
   });
 
+  await test('visão do ERP (buildEcommerceView): agregados reais do emulador, integrações verificadas, sem dado pessoal', async () => {
+    const view = require(path.join(ROOT, 'functions-valeria', 'lib', 'commerce_yever', 'ecommerce_metrics_callable.js'));
+    await setFlags({ yeverEvents: true, paymentReconciliation: true, abandonmentDetection: true });
+    require(path.join(ROOT, 'functions-valeria', 'lib', 'web_channel', 'web_config.js'))._resetWebConfigCacheForTests();
+    const v = await view.buildEcommerceView({ de: '2026-12-01', ate: '2026-12-31' }, Date.parse('2026-12-15T12:00:00Z'));
+    const fin = v.metricas.financeiro;
+    assert(fin.pedidosPagos.medido === true && fin.pedidosPagos.valor >= 3, 'pedidos pagos ' + JSON.stringify(fin.pedidosPagos));
+    assert(fin.pedidosAssistidos.valor === 0, 'assistido após exclusão do vínculo deveria ser 0: ' + fin.pedidosAssistidos.valor);
+    assert(v.integracoes.yeverWebhooks.estado === 'ok' && v.integracoes.yeverApi.estado === 'ok', JSON.stringify(v.integracoes));
+    assert(v.integracoes.recuperacao.estado === 'desligado' && v.integracoes.atribuicao.estado === 'desligado', 'status');
+    const all = JSON.stringify(v);
+    for (const p of PII) assert(!all.includes(p), 'visão expõe ' + p.slice(0, 10));
+    assert(!/web_vitre_/.test(all), 'visão expõe id de conversa');
+    await setFlags({});
+    require(path.join(ROOT, 'functions-valeria', 'lib', 'web_channel', 'web_config.js'))._resetWebConfigCacheForTests(); // cache de 15 s do processo de teste
+    const off = await view.buildEcommerceView({ de: '2026-12-01', ate: '2026-12-31' }, Date.parse('2026-12-15T12:00:00Z'));
+    assert(off.integracoes.yeverWebhooks.estado === 'desligado' && off.integracoes.yeverApi.estado === 'desligado', 'flags off');
+  });
+
   await test('nenhum dado pessoal, URL de pagamento ou token persistido em nenhuma coleção da integração', async () => {
     for (const col of ['valeria_web_orders', 'valeria_commerce_events', 'valeria_commerce_failures', 'valeria_commerce_carts']) {
       const all = JSON.stringify((await db.collection(col).get()).docs.map((d) => d.data()));

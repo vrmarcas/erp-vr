@@ -2793,6 +2793,8 @@ function _authFirebaseError(code){
       <div class="sb-item" onclick="nav('preorcamentos-valeria',this)"><span class="ico">🤖</span> Pré-orçamentos Valéria</div>
       <div class="sb-item" onclick="nav('vitre-catalogo',this)"><span class="ico">🌸</span> Catálogo Vitre</div>
       <div class="sb-item" onclick="nav('comercial',this)"><span class="ico">📈</span> Dashboard Comercial</div>
+      <!-- Fase 3.1 ValerIA (2026-12-10) — visão administrativa SOMENTE LEITURA, só Master; dados agregados via callable valeriaEcommerceMetrics. -->
+      <div class="sb-item" id="sbValeriaEcom" onclick="nav('valeria-ecommerce',this)"><span class="ico">🛍️</span> ValerIA — E-commerce Vitre</div>
       <!-- Inteligência Comercial removida a pedido -->
       <div class="sb-item" onclick="nav('crm',this)"><span class="ico">🤝</span> CRM <span class="sb-badge" style="background:var(--vr-light);color:var(--vr-text)">IA</span></div>
       <div class="sb-item" onclick="nav('tarefas',this)"><span class="ico">📅</span> Tarefas <span class="sb-badge red" id="sbBadgeTarefas" style="display:none">0</span></div>
@@ -4733,6 +4735,17 @@ function _authFirebaseError(code){
           <button onclick="atdFecharModalEnvioOrcamentoOficial()" style="background:var(--surface);border:1.5px solid var(--border);border-radius:8px;padding:10px 18px;font-size:13px;cursor:pointer">Cancelar</button>
         </div>
       </div>
+    </div>
+
+    <!-- ═══ ValerIA — E-commerce Vitre (Fase 3.1; somente leitura; só Master) ═══ -->
+    <div id="pg-valeria-ecommerce" style="display:none">
+      <div class="exec-filter-bar" style="gap:8px;flex-wrap:wrap">
+        <label style="font-size:12px;color:var(--muted)">De <input type="date" id="vecDe" style="margin-left:4px"></label>
+        <label style="font-size:12px;color:var(--muted)">Até <input type="date" id="vecAte" style="margin-left:4px"></label>
+        <button class="exec-fb on" onclick="vecRender()">Atualizar</button>
+        <div class="exec-ts-lbl" id="vecInfo">🛍️ Somente conversas reais · dias de Brasília</div>
+      </div>
+      <div id="vecBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
     </div>
 
     <div id="pg-comercial" style="display:none">
@@ -9501,9 +9514,9 @@ document.addEventListener('DOMContentLoaded', function(){ setTimeout(sbRestoreSt
 // escondido da sidebar) e não bloqueava 'dashboard' para comercial/producao
 // como as outras duas listas já faziam.
 var PERFIL_HARD_DENY = {
-  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1},
-  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1},
-  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1}
+  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'valeria-ecommerce':1},
+  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'valeria-ecommerce':1},
+  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'valeria-ecommerce':1}
 };
 
 function nav(page, el) {
@@ -9524,7 +9537,7 @@ function nav(page, el) {
   // então só Master alcançava a página pela sidebar, e raramente saía dela
   // sem recarregar). Agora que Produção/Financeiro navegam para Compras
   // rotineiramente, o conteúdo ficava vazando por baixo de outras páginas.
-  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
+  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','valeria-ecommerce','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
   allPages.forEach(function(p) {
     var pgEl = document.getElementById('pg-' + p);
     if (pgEl) { pgEl.style.display = 'none'; pgEl.classList.remove('on'); }
@@ -9546,7 +9559,7 @@ function nav(page, el) {
     'orcamentos-enviados': 'Orçamentos Enviados',
     'preorcamentos-valeria': '🤖 Pré-orçamentos Valéria (protótipo local)',
     'vitre-catalogo': '🌸 Catálogo Vitre',
-    comercial: 'Dashboard Comercial',
+    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre',
     inteligencia: '🧠 Inteligência Comercial',
     crm: 'CRM',
     atendimentos: '💬 Atendimentos',
@@ -9589,6 +9602,7 @@ function nav(page, el) {
   if (page === 'orcamentos-enviados') { setTimeout(function(){ orcEnviadosRender(); }, 0); }
   if (page === 'vitre-catalogo') { setTimeout(function(){ if(typeof vitreCatalogoInit==='function') vitreCatalogoInit(); if(typeof vitreCatalogoRender==='function') vitreCatalogoRender(); }, 0); }
   if (page === 'comercial') { setTimeout(function(){ comercialRender(); }, 0); }
+  if (page === 'valeria-ecommerce') { setTimeout(function(){ if(typeof vecRender==='function') vecRender(); }, 0); }
   if (page === 'estoque')   { setTimeout(function(){ stockRenderItems(); retalhoRender(); stockRenderHistorico(); if(typeof dashRender==='function') dashRender(); stockPopulateOsChips(); }, 0); }
   if (page === 'compras')   { setTimeout(function(){ comprasRender(); }, 0); }
   if (page === 'seguranca')  { setTimeout(function(){ secRenderAudit(); }, 0); }
@@ -35729,6 +35743,81 @@ window.cfgGetPrecos = function() { return cfgLoad(); };
 // ══════════════════════════════════════
 var USR_KEY  = 'erp_usuarios';
 var PERM_KEY = 'erp_permissoes';
+
+// ═══ ValerIA — E-commerce Vitre (Fase 3.1) ════════════════════════════════════
+// Lê SÓ agregados pela callable valeriaEcommerceMetrics (master; Rules não foram ampliadas).
+// "Não medido"/"Aguardando integração" nunca viram zero.
+function vecEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function vecHojeBrt(){ return new Date(Date.now()-3*3600e3).toISOString().slice(0,10); }
+function vecVal(v, fmt){
+  if(v && typeof v==='object' && v.medido===false){
+    var aguard = /integra|desligad|flag|n[aã]o recebido|Yever/i.test(v.motivo||'');
+    return '<span style="color:var(--muted);font-size:13px" title="'+vecEsc(v.motivo)+'">'+(aguard?'Aguardando integração':'Não medido')+'</span>';
+  }
+  var n = (v && typeof v==='object') ? ('valor' in v ? v.valor : ('conversas' in v ? v.conversas : null)) : v;
+  if(n==null) return '<span style="color:var(--muted)">Não medido</span>';
+  if(fmt==='brl') return 'R$ '+(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(fmt==='usd') return 'US$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4});
+  if(fmt==='pct') return Number(n).toLocaleString('pt-BR')+'%';
+  return Number(n).toLocaleString('pt-BR');
+}
+function vecCard(lbl, html, sub){
+  return '<div class="ekpi"><div class="ekpi-lbl">'+vecEsc(lbl)+'</div><div class="ekpi-val" style="font-size:20px">'+html+'</div>'+(sub?'<div class="ekpi-trend">'+sub+'</div>':'')+'</div>';
+}
+function vecSec(t, cards){ return '<h3 style="margin:18px 0 8px;font-size:13px;letter-spacing:.3px;color:var(--vr-text,#333)">'+vecEsc(t)+'</h3><div class="ekpi-grid">'+cards.join('')+'</div>'; }
+function vecRender(){
+  var de=document.getElementById('vecDe'), ate=document.getElementById('vecAte'), body=document.getElementById('vecBody');
+  if(!de||!ate||!body) return;
+  if(!ate.value) ate.value=vecHojeBrt();
+  if(!de.value) de.value=new Date(Date.parse(ate.value)-29*86400e3).toISOString().slice(0,10);
+  body.innerHTML='<div style="color:var(--muted);padding:20px">Calculando…</div>';
+  if(typeof firebase==='undefined'||typeof firebase.functions!=='function'){ body.innerHTML='<div style="padding:20px;color:var(--danger)">Funções indisponíveis neste ambiente.</div>'; return; }
+  firebase.functions().httpsCallable('valeriaEcommerceMetrics')({ de: de.value, ate: ate.value }).then(function(res){
+    var d=res.data||{}, m=d.metricas||{}, a=m.atendimento||{}, f=m.funil||{}, c=m.custo||{}, fin=m.financeiro||{}, ab=m.abandono||{}, st=d.integracoes||{};
+    var conv=function(x){ return x&&x.eventos!=null ? vecEsc(x.eventos)+' eventos' : ''; };
+    var h='';
+    h+=vecSec('Atendimento',[
+      vecCard('Conversas reais', vecVal(a.conversasReais), 'testes excluídos: '+vecEsc(a.conversasTesteExcluidas||0)),
+      vecCard('Encaminhamentos à equipe', vecVal(a.encaminhamentosHumanos)),
+      vecCard('Personalização (resumo p/ WhatsApp)', vecVal(a.solicitacoesPersonalizacao), 'conversas · clique ≠ mensagem enviada'),
+      vecCard('Informaram o nome', vecVal(a.visitantesQueInformaramNome))
+    ]);
+    h+=vecSec('Funil no chat (conversas)',[
+      vecCard('Recomendações', vecVal(f.recomendacoes), conv(f.recomendacoes)),
+      vecCard('Adições ao carrinho', vecVal(f.adicoesAoCarrinho), conv(f.adicoesAoCarrinho)+(f.adicoesAoCarrinho?' · '+vecEsc(f.adicoesAoCarrinho.itens)+' itens':'')),
+      vecCard('Valor de catálogo adicionado', vecVal(f.adicoesAoCarrinho&&f.adicoesAoCarrinho.valorCatalogo,'brl'), 'não é venda'),
+      vecCard('Cliques “Finalizar compra”', vecVal(f.cliquesFinalizarCompra), conv(f.cliquesFinalizarCompra)),
+      vecCard('Recomendação → adição', vecVal(f.conversao&&f.conversao.recomendacaoParaAdicao,'pct'))
+    ]);
+    h+=vecSec('Custo de IA no período',[
+      vecCard('Conversas reais', vecVal(c.conversasReaisUsd,'usd')),
+      vecCard('Médio por conversa', vecVal(c.mediaPorConversaUsd,'usd'), c.cotacaoUsdBrl?'≈ R$ '+((c.mediaPorConversaUsd&&c.mediaPorConversaUsd.valor||0)*c.cotacaoUsdBrl).toFixed(3).replace('.',',')+' (cotação configurada)':''),
+      vecCard('Total do canal (limite diário)', vecVal(c.canalTotalUsd,'usd'), 'inclui testes e conversas apagadas')
+    ]);
+    h+=vecSec('Vendas (Yever) — só pagamento confirmado',[
+      vecCard('Pedidos pagos', vecVal(fin.pedidosPagos), fin.pedidosPagos&&fin.pedidosPagos.medido!==false?'pendentes de verificação: '+vecEsc(fin.pedidosPagos.pendentesDeVerificacao||0):''),
+      vecCard('Pedidos assistidos', vecVal(fin.pedidosAssistidos), 'só atribuição confirmada'),
+      vecCard('Receita assistida', vecVal(fin.receitaPedidosAssistidosCents,'brl')),
+      vecCard('Receita de itens do chat', vecVal(fin.receitaItensAdicionadosPeloChatCents,'brl')),
+      vecCard('Ticket médio assistido', vecVal(fin.ticketMedioAssistidoCents,'brl')),
+      vecCard('Vendas recuperadas', vecVal(fin.vendasRecuperadas)),
+      vecCard('Receita recuperada', vecVal(fin.receitaRecuperadaCents,'brl'), 'parte da assistida — não somar'),
+      vecCard('Cancelamentos/reembolsos', vecVal(fin.cancelamentosEReembolsos)),
+      vecCard('Receita líquida assistida', vecVal(fin.receitaLiquidaAssistidaCents,'brl')),
+      vecCard('Abandonos verificados (Yever)', vecVal(ab.abandonosVerificadosYever))
+    ]);
+    var cor={ok:'#059669',atencao:'#B45309',desligado:'#6B7280',desconhecido:'#6B7280'};
+    var lbl={shopify:'Shopify (catálogo)',valeria:'ValerIA',yeverApi:'Yever API',yeverWebhooks:'Yever Webhooks',atribuicao:'Atribuição',recuperacao:'Recuperação de vendas'};
+    h+='<h3 style="margin:18px 0 8px;font-size:13px">Integrações (estado verificado nos dados)</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">';
+    Object.keys(lbl).forEach(function(k){ var s=st[k]||{estado:'desconhecido',detalhe:'sem dados'};
+      h+='<div style="border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px;background:#fff"><div style="font-weight:700;font-size:12px"><span style="color:'+(cor[s.estado]||'#6B7280')+'">●</span> '+vecEsc(lbl[k])+'</div><div style="font-size:11px;color:var(--muted);margin-top:3px">'+vecEsc(s.detalhe)+'</div></div>'; });
+    h+='</div><div style="font-size:11px;color:var(--muted);margin:14px 0 4px">Receita assistida não é lucro nem receita incremental. Gerado em '+vecEsc(new Date((d.geradoEm||Date.now())-3*3600e3).toISOString().slice(0,16).replace('T',' '))+' (Brasília).</div>';
+    body.innerHTML=h;
+  }).catch(function(e){
+    var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':'Não foi possível carregar agora. Tente novamente.';
+    body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
+  });
+}
 
 var MODULOS = [
   { id:'dashboard',    nome:'Dashboard' },

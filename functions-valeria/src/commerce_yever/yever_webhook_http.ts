@@ -156,7 +156,7 @@ export async function processOrder(o: YeverOrder, eventType: string, f: Flags, d
   // Confirmação financeira pela API autenticada (só quando a flag está ligada e o estado ainda não foi confirmado).
   let current = doc;
   if (f.paymentReconciliation && doc.verification.state !== "confirmado") {
-    const api: ApiResult = await fetchOrderByReference(o.reference, { token: deps.apiToken(), baseUrl: deps.apiBaseUrl(), fetchImpl: deps.fetchImpl });
+    const api: ApiResult = await fetchOrderByReference(o.reference, { token: deps.apiToken(), baseUrl: deps.apiBaseUrl(), isEmulator: process.env.FUNCTIONS_EMULATOR === "true", fetchImpl: deps.fetchImpl });
     current = await db().runTransaction(async (tx) => {
       const s = await tx.get(ref);
       const v = applyVerification(s.data() as OrderDoc, api, deps.now());
