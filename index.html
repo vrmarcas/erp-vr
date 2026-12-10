@@ -6979,32 +6979,8 @@ function _authFirebaseError(code){
 
         <!-- IA Config -->
         <div class="card" style="margin-top:14px">
-          <div class="card-h"><div class="card-h-left">🤖 Configuração de IA</div></div>
-          <p style="font-size:12px;color:var(--muted);margin:0 0 12px 0">Configure a IA para geração de mensagens no CRM. Você pode escolher o provedor depois.</p>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-            <div>
-              <label style="font-size:11px;font-weight:700;color:var(--muted);display:block;margin-bottom:3px">PROVEDOR</label>
-              <select id="iaProvedor" onchange="iaCfgSalvar()" style="width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;background:var(--bg)">
-                <option value="">— Definir depois —</option>
-                <option value="gemini">Gemini (Google) — Grátis</option>
-                <option value="claude">Claude Haiku (Anthropic)</option>
-                <option value="openai">GPT-4o mini (OpenAI)</option>
-              </select>
-            </div>
-            <div>
-              <label style="font-size:11px;font-weight:700;color:var(--muted);display:block;margin-bottom:3px">MODELO</label>
-              <input id="iaModelo" type="text" placeholder="Ex: gemini-1.5-flash" onchange="iaCfgSalvar()" style="width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;background:var(--bg);box-sizing:border-box">
-            </div>
-          </div>
-          <div style="margin-bottom:10px">
-            <label style="font-size:11px;font-weight:700;color:var(--muted);display:block;margin-bottom:3px">CHAVE DE API</label>
-            <input id="iaApiKey" type="password" placeholder="Cole sua chave aqui" onchange="iaCfgSalvar()" style="width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;background:var(--bg);box-sizing:border-box">
-          </div>
-          <div style="font-size:11px;color:var(--muted)">
-            Gemini: <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:var(--brand)">aistudio.google.com</a> ·
-            Claude: <a href="https://console.anthropic.com" target="_blank" style="color:var(--brand)">console.anthropic.com</a> ·
-            OpenAI: <a href="https://platform.openai.com/api-keys" target="_blank" style="color:var(--brand)">platform.openai.com</a>
-          </div>
+          <div class="card-h"><div class="card-h-left">🤖 IA do CRM</div></div>
+          <p style="font-size:12px;color:var(--muted);margin:0">A geração de mensagens com IA do CRM roda no servidor do ERP (modelo GPT-6 Luna), com limites diários de uso. Nenhuma chave de API fica no navegador — não é preciso configurar nada aqui.</p>
         </div>
 
         <!-- Vendedores -->
@@ -35999,7 +35975,6 @@ function _crmBaseCalcColuna(tipo, ultCompra) {
 }
 
 // ── IA config (plug-in futuro) ──────────────────────────────────────────
-var _IA_CONFIG = { provider: '', key: '', model: '' }; // preenchido via Config → IA
 
 // ── Helpers Firestore crm_base ──────────────────────────────────────────
 function crmBaseDoc(id) {
@@ -36860,47 +36835,18 @@ function crmBaseAbrirWhatsApp() {
 // ── IA — slot plugável ────────────────────────────────────────────────────
 function crmBaseGerarMsgIA() {
   var c = _CRM_BASE_PERFIL_ATUAL;
-  if(!c) return;
+  if(!c || !c.id) return;
   var out = document.getElementById('crmBaseIAOutput');
-  if(!_IA_CONFIG.key) {
-    out.style.display='';
-    out.innerHTML='<strong>⚙️ IA não configurada ainda.</strong><br>Vá em <strong>Config → IA</strong> para adicionar sua chave de API (Gemini, Claude ou OpenAI). Depois a IA gerará mensagens personalizadas baseadas no histórico deste contato.';
-    return;
-  }
   out.style.display='';
   out.innerHTML='⏳ Gerando mensagem personalizada...';
-  var prods = (c.produtos||[]).join(', ')||'produtos da empresa';
-  var prompt = c.tipo==='cliente'
-    ? 'Crie uma mensagem de reativação curta e personalizada no WhatsApp para o cliente '+c.nome+' de '+c.cidade+' que já comprou: '+prods+'. Tom: amigável, direto, máximo 3 linhas.'
-    : 'Crie uma mensagem de primeiro contato para o prospect '+c.nome+' de '+c.cidade+'. A empresa vende displays e letreiros em acrílico. Tom: profissional, curto, máximo 2 linhas.';
-  _crmBaseCallIA(prompt, function(resp){
+  // IA no SERVIDOR (crmGerarMensagemIA): o navegador manda só o id do contato; a chave nunca passa por aqui.
+  firebase.functions().httpsCallable('crmGerarMensagemIA')({ contatoId: c.id }).then(function(res){
+    var resp = (res && res.data && res.data.texto) || 'Sem resposta';
     out.innerHTML='<strong>💬 Sugestão da IA:</strong><br><br>'+cfgEsc(resp)
-      +'<br><br><button onclick="navigator.clipboard.writeText('+JSON.stringify(resp)+')" style="background:var(--brand-mid);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:11px;cursor:pointer">📋 Copiar</button>';
+      +'<br><br><button onclick="navigator.clipboard.writeText('+cfgEsc(JSON.stringify(resp))+')" style="background:var(--brand-mid);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:11px;cursor:pointer">📋 Copiar</button>';
+  }).catch(function(e){
+    out.innerHTML='<strong>⚠️ Não foi possível gerar a mensagem.</strong><br>'+cfgEsc((e && e.message) || 'Tente novamente.');
   });
-}
-
-function _crmBaseCallIA(prompt, cb) {
-  var cfg = _IA_CONFIG;
-  if(cfg.provider==='gemini') {
-    var url='https://generativelanguage.googleapis.com/v1beta/models/'+(cfg.model||'gemini-1.5-flash')+':generateContent?key='+cfg.key;
-    fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})})
-      .then(function(r){return r.json();}).then(function(d){
-        var txt=(((d.candidates||[])[0]||{}).content||{}).parts;
-        cb(txt&&txt[0]?txt[0].text:'Sem resposta');
-      }).catch(function(e){ cb('Erro: '+e.message); });
-  } else if(cfg.provider==='claude') {
-    fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':cfg.key,'anthropic-version':'2023-06-01','content-type':'application/json'},
-      body:JSON.stringify({model:cfg.model||'claude-haiku-4-5-20251001',max_tokens:300,messages:[{role:'user',content:prompt}]})})
-      .then(function(r){return r.json();}).then(function(d){ cb(((d.content||[])[0]||{}).text||'Sem resposta'); })
-      .catch(function(e){ cb('Erro: '+e.message); });
-  } else if(cfg.provider==='openai') {
-    fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+cfg.key,'Content-Type':'application/json'},
-      body:JSON.stringify({model:cfg.model||'gpt-4o-mini',messages:[{role:'user',content:prompt}],max_tokens:200})})
-      .then(function(r){return r.json();}).then(function(d){ cb(((d.choices||[])[0]||{}).message&&d.choices[0].message.content||'Sem resposta'); })
-      .catch(function(e){ cb('Erro: '+e.message); });
-  } else {
-    cb('Provedor de IA não configurado. Vá em Config → IA.');
-  }
 }
 
 // ── Novo contato manual ───────────────────────────────────────────────────
@@ -37213,24 +37159,10 @@ function crmBaseInit() {
 // ════════════════════════════════════════════════════════════════════════
 
 // ── IA Config ─────────────────────────────────────────────────────────────
-function iaCfgSalvar() {
-  var p=(document.getElementById('iaProvedor')||{}).value||'';
-  var k=(document.getElementById('iaApiKey')||{}).value||'';
-  var m=(document.getElementById('iaModelo')||{}).value||'';
-  _IA_CONFIG={provider:p,key:k,model:m};
-  localStorage.setItem('erp_ia_cfg', JSON.stringify({provider:p,key:k,model:m}));
-  showToast('Config IA salva','ok');
-}
-function iaCfgLoad() {
-  try{
-    var d=JSON.parse(localStorage.getItem('erp_ia_cfg')||'{}');
-    if(d.provider) _IA_CONFIG=d;
-    var pEl=document.getElementById('iaProvedor'),kEl=document.getElementById('iaApiKey'),mEl=document.getElementById('iaModelo');
-    if(pEl&&d.provider) pEl.value=d.provider;
-    if(kEl&&d.key) kEl.value=d.key;
-    if(mEl&&d.model) mEl.value=d.model;
-  }catch(e){}
-}
+// A IA do CRM roda no servidor. Remove a chave que versões antigas guardavam no navegador (localStorage).
+function iaCfgSalvar() {}
+function iaCfgLoad() { try { localStorage.removeItem('erp_ia_cfg'); } catch(e){} }
+try { localStorage.removeItem('erp_ia_cfg'); } catch(e){}
 // ─────────────────────────────────────────────────────────────────────────
 
 

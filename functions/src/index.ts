@@ -210,3 +210,6 @@ export { valeriaCriarRascunhoPersonalizado } from "./valeria_pre_orcamento_perso
 
 // ── P0 2026-12-08 — sincronização de clientes Shopify server-side (token Admin no Secret Manager, nunca no navegador).
 export { shopifySincronizarClientes } from "./shopify_admin_sync";
+
+// IA do CRM Base no servidor (2026-12-10): chave só no Secret Manager, nunca no navegador.
+export { crmGerarMensagemIA } from "./crm_ia";
