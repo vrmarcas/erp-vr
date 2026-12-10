@@ -30,7 +30,7 @@ describe("payload Yever — validação estrita e minimização", () => {
     expect(o.amounts).toEqual({ productsCents: 34300, discountsCents: 1715, shippingCents: 2300, shippingDiscountCents: 0, totalCents: 34885 });
     const json = JSON.stringify(o);
     for (const pii of ["ficticio@example.invalid", "00000000000", "+5511900000000", "Rua Ficticia", "Cliente Ficticio", "FAKE-PIX", "checkout/pix", "1689632475.1712345678"]) expect(json).not.toContain(pii);
-    expect(o.gaClientIdHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(o.gaClientIdHash).toBeNull(); // 2026-12-10: identificadores do Google Analytics desativados (nem hash)
     expect(o.hasRecoveryUrl).toBe(true);
     expect(o.utms).toEqual({ source: "teste", campaign: "campanha_teste" });
   });
@@ -207,11 +207,11 @@ describe("atribuição", () => {
   test("compra sem marca técnica → não atribuída", () => {
     expect(attributeOrder({ order: confirmed(), tagOwners: {}, orderCartTokenHash: null, interacoes: [add()], enabled: on }).nivel).toBe("nao_atribuida");
   });
-  test("apenas cookie de analytics coincide → possível (nunca confirmada)", () => {
+  test("cookie de analytics: DESATIVADO — nem 'possível' (sem atribuição probabilística)", () => {
     const o = confirmed();
     const r = attributeOrder({ order: o, tagOwners: {}, orderCartTokenHash: null, interacoes: [{ ...add(), type: "checkout_click", gaClientIdHash: o.gaClientIdHash }], enabled: on });
-    expect(r.nivel).toBe("possivel");
-    expect(r.mecanismo).toBe("ga_cookie");
+    expect(r.nivel).toBe("nao_atribuida"); // 2026-12-10: indício por analytics desativado (sem atribuição probabilística)
+    expect(r.mecanismo).toBeNull();
   });
   test("camada 2 só com identificador de carrinho comprovado e clique no chat dentro da janela", () => {
     const o = confirmed();
@@ -289,7 +289,7 @@ describe("adaptador Yever — restrições de segurança (só leitura NESTE cód
     expect(api).not.toMatch(/coupon|cupom|cashback|subscription/i);
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "__tests__" ? [] : walk(path.join(d, e.name))) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []);
     const importers = walk(src).filter((f) => /from\s+["'][^"']*yever_api["']/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(src, f));
-    expect(importers.sort()).toEqual(["commerce_yever/yever_webhook_http.ts"]);
+    expect(importers.sort()).toEqual(["commerce_yever/conciliacao_diaria.ts", "commerce_yever/yever_webhook_http.ts"]); // conciliação: só leitura
     // nenhuma ferramenta de IA referencia a integração Yever
     expect(fs.readFileSync(path.join(src, "web_channel", "vitre_web_tools.ts"), "utf8")).not.toMatch(/yever_api|YEVER_API_TOKEN/);
     const manifest = JSON.parse(fs.readFileSync(path.join(src, "..", "functions.yaml"), "utf8")).endpoints as Record<string, { secretEnvironmentVariables?: { key: string }[] }>;

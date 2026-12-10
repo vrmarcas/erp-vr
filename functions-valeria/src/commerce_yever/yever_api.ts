@@ -96,3 +96,31 @@ export async function fetchOrderByReference(reference: string, opts: { token: st
   }
   return { available: true, order: null };
 }
+
+/**
+ * Conciliação diária (2026-12-10): pedidos ATUALIZADOS num intervalo de datas (doc: updated_at_inicial/final, sem
+ * horário), paginados (per_page ≤ 500, page ≤ 100 — limites oficiais). Só leitura; mesma trava de destino/credencial.
+ */
+export async function listOrdersUpdatedBetween(dataInicial: string, dataFinal: string, opts: { token: string | undefined | null; baseUrl?: string; isEmulator?: boolean; fetchImpl?: FetchLike; timeoutMs?: number; maxPaginas?: number }): Promise<{ available: false; reason: string } | { available: true; orders: YeverOrder[]; invalidos: number; paginas: number }> {
+  if (!opts.token) return { available: false, reason: "sem_credencial_api" };
+  if (!TOKEN_FORMAT.test(opts.token)) return { available: false, reason: "credencial_formato_invalido" };
+  const DIA = /^\d{4}-\d{2}-\d{2}$/;
+  if (!DIA.test(dataInicial) || !DIA.test(dataFinal) || dataInicial > dataFinal) return { available: false, reason: "periodo_invalido" };
+  const base = resolveBaseUrl(opts.baseUrl, opts.isEmulator === true);
+  const f: FetchLike = opts.fetchImpl ?? ((u, init) => fetch(u, init) as unknown as ReturnType<FetchLike>);
+  const orders: YeverOrder[] = []; let invalidos = 0; let pagina = 1; const max = Math.min(opts.maxPaginas ?? 100, 100);
+  for (;;) {
+    const url = buildAllowedUrl(base, "GET", "/order/list", { updated_at_inicial: dataInicial, updated_at_final: dataFinal, per_page: "500", page: String(pagina) });
+    const r = await getJson(url, opts.token, f, opts.timeoutMs ?? 15000);
+    if (r.status >= 300 && r.status < 400) return { available: false, reason: "api_redirecionou_recusado" };
+    if (r.status === 401 || r.status === 403) return { available: false, reason: `api_recusou_${r.status}` };
+    if (r.status === 429 || r.status >= 500) throw new RetryableApiError(`http_${r.status}`);
+    if (r.status !== 200) return { available: false, reason: `api_http_${r.status}` };
+    const body = r.body as { orders?: unknown[]; paginate?: { current?: number; last?: number } } | null;
+    if (!body || !Array.isArray(body.orders)) return { available: false, reason: "api_resposta_inesperada" };
+    for (const raw of body.orders) { const o = raw && typeof raw === "object" ? parseOrder(raw as Record<string, unknown>) : null; if (o) orders.push(o); else invalidos++; }
+    const last = Number(body.paginate?.last ?? pagina);
+    if (pagina >= last || pagina >= max) return { available: true, orders, invalidos, paginas: pagina };
+    pagina++;
+  }
+}

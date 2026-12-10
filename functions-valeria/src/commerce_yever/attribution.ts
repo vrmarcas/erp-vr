@@ -17,6 +17,7 @@
 import type { OrderDoc } from "./yever_state";
 
 export const ATTRIBUTION_WINDOW_DAYS = 7;
+export const GA_INDICIO_HABILITADO = false as const;
 const WINDOW_MS = ATTRIBUTION_WINDOW_DAYS * 86400_000;
 
 export type Nivel = "confirmada" | "possivel" | "nao_atribuida";
@@ -87,8 +88,8 @@ export function attributeOrder(inp: AttributionInput): AttributionResult {
     if (hit) return { ...base, nivel: "confirmada", mecanismo: "journey_cart", atendimentoId: hit.atendimentoId, motivo: "mesmo_carrinho_clique_no_chat" };
   }
 
-  // Indício apenas — cookie de analytics coincide (NUNCA prova).
-  if (o.gaClientIdHash) {
+  // Indício por cookie de analytics: DESATIVADO (2026-12-10 — sem atribuição probabilística). Mantido só para documentar.
+  if (GA_INDICIO_HABILITADO && o.gaClientIdHash) {
     const hint = inp.interacoes
       .filter((x) => !x.isTeste && x.gaClientIdHash && x.gaClientIdHash === o.gaClientIdHash && inWindow(x.createdAtMs, orderAt))
       .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];

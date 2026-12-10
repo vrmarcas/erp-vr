@@ -167,7 +167,10 @@ export function parseOrder(o: Record<string, unknown>): YeverOrder | null {
   const pm = o.payment_method === "pix" || o.payment_method === "billet" || o.payment_method === "credit_card" ? o.payment_method : null;
   const inst = typeof o.installments === "number" && Number.isInteger(o.installments) && o.installments >= 1 && o.installments <= 24 ? o.installments : null;
   const mt = o.marketing_tracking && typeof o.marketing_tracking === "object" && !Array.isArray(o.marketing_tracking) ? (o.marketing_tracking as Record<string, unknown>) : {};
-  const ga = typeof mt.ga_client_id === "string" && /^[0-9.]{5,40}$/.test(mt.ga_client_id) ? sha256Hex(mt.ga_client_id) : null;
+  // 2026-12-10 (decisão): identificadores do Google Analytics DESATIVADOS — nem o hash é guardado (sem atribuição
+  // probabilística). O campo marketing_tracking é ignorado por inteiro.
+  void mt; void sha256Hex;
+  const ga: string | null = null;
   return {
     reference, cartReference, status: o.status as OrderStatus, paymentMethod: pm, installments: inst, items,
     amounts: { productsCents, discountsCents, shippingCents, shippingDiscountCents, totalCents },

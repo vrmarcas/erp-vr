@@ -20,9 +20,24 @@ import { netPaidCents, type OrderDoc } from "./yever_state";
 
 export interface CartDoc { reference: string; lastStep: string | null; totalCents: number | null; abandonedAtMs: number | null; recuperado?: { tipo: string } | null }
 
+/**
+ * Regras DETERMINÍSTICAS de "outro canal" (configuradas pela Vitre, ex.: UTMs fixas nos e-mails de recuperação da Yever
+ * ou no link do WhatsApp manual). Sem regra configurada, nada é "outro canal comprovado". Nunca por probabilidade.
+ */
+export interface RegraOutroCanal { campo: "source" | "medium" | "campaign"; valor: string; canal: string }
+
+export type OrigemRecuperacao = "valeria_comprovada" | "outro_canal_comprovado" | "sem_origem_confirmada";
+
+export function origemRecuperacao(order: OrderDoc, cart: CartDoc, regras: RegraOutroCanal[]): { origem: OrigemRecuperacao; canal: string | null } {
+  if (cart.recuperado?.tipo === "valeria") return { origem: "valeria_comprovada", canal: "ValerIA" };
+  const r = regras.find((x) => (order.utms[x.campo] ?? "").toLowerCase() === x.valor.toLowerCase());
+  if (r) return { origem: "outro_canal_comprovado", canal: r.canal };
+  return { origem: "sem_origem_confirmada", canal: null };
+}
+
 const med = (a: number[]) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor((s.length - 1) / 2)]; };
 
-export function computeFunilYever(orders: OrderDoc[], carts: CartDoc[], periodo: { deMs: number; ateMs: number }) {
+export function computeFunilYever(orders: OrderDoc[], carts: CartDoc[], periodo: { deMs: number; ateMs: number }, regras: RegraOutroCanal[] = []) {
   const inP = (t: number | null) => t != null && t >= periodo.deMs && t <= periodo.ateMs;
   // 1 pedido por reference (defensivo: mesmo que a fonte traga duplicado).
   const porRef = new Map<string, OrderDoc>();
@@ -38,14 +53,19 @@ export function computeFunilYever(orders: OrderDoc[], carts: CartDoc[], periodo:
 
   const abandonados = carts.filter((c) => inP(c.abandonedAtMs));
   const porEtapa: Record<string, number> = {};
-  const recuperados: Array<{ tipo: string; cents: number; minutos: number | null }> = [];
+  const recuperados: Array<{ origem: OrigemRecuperacao; canal: string | null; cents: number; minutos: number | null }> = [];
+  const tardios: Array<{ cents: number }> = [];
   let emAbertoCents = 0, emAberto = 0;
   for (const c of abandonados) {
     porEtapa[c.lastStep ?? "desconhecida"] = (porEtapa[c.lastStep ?? "desconhecida"] ?? 0) + 1;
     const o = pagoPorCart.get(c.reference);
     const orderAt = o ? (o.createdAtYever ?? o.paidAtMs) : null;
     if (o && (c.abandonedAtMs == null || orderAt == null || orderAt >= c.abandonedAtMs)) {
-      recuperados.push({ tipo: c.recuperado?.tipo === "valeria" ? "valeria" : "nativa_ou_espontanea", cents: netPaidCents(o), minutos: orderAt != null && c.abandonedAtMs != null ? Math.round((orderAt - c.abandonedAtMs) / 60000) : null });
+      const og = origemRecuperacao(o, c, regras);
+      recuperados.push({ ...og, cents: netPaidCents(o), minutos: orderAt != null && c.abandonedAtMs != null ? Math.round((orderAt - c.abandonedAtMs) / 60000) : null });
+    } else if (o) {
+      // Pedido (ex.: Pix/boleto) criado ANTES do abandono e pago depois: pagamento tardio — NÃO é recuperação.
+      tardios.push({ cents: netPaidCents(o) });
     } else { emAberto++; emAbertoCents += c.totalCents ?? 0; }
   }
   const soma = (l: OrderDoc[], f: (o: OrderDoc) => number) => l.reduce((s, o) => s + f(o), 0);
@@ -61,7 +81,14 @@ export function computeFunilYever(orders: OrderDoc[], carts: CartDoc[], periodo:
       carrinhosAbandonados: abandonados.length,
       porEtapa,
       emAberto: { quantidade: emAberto, valorEmRiscoCents: emAbertoCents },
-      recuperados: { quantidade: recuperados.length, valorCents: recuperados.reduce((s, r) => s + r.cents, 0), pelaValeria: recuperados.filter((r) => r.tipo === "valeria").length, nativaOuEspontanea: recuperados.filter((r) => r.tipo !== "valeria").length, minutosMedianaAteCompra: med(recuperados.map((r) => r.minutos).filter((x): x is number => x != null)) },
+      recuperados: {
+        quantidade: recuperados.length, valorCents: recuperados.reduce((s, r) => s + r.cents, 0),
+        valeriaComprovada: recuperados.filter((r) => r.origem === "valeria_comprovada").length,
+        outroCanalComprovado: recuperados.filter((r) => r.origem === "outro_canal_comprovado").reduce((m: Record<string, number>, r) => { m[r.canal as string] = (m[r.canal as string] ?? 0) + 1; return m; }, {}),
+        semOrigemConfirmada: recuperados.filter((r) => r.origem === "sem_origem_confirmada").length,
+        minutosMedianaAteCompra: med(recuperados.map((r) => r.minutos).filter((x): x is number => x != null)),
+      },
+      pagamentoTardio: { quantidade: tardios.length, valorCents: tardios.reduce((s, t) => s + t.cents, 0), nota: "pedido criado antes do abandono e pago depois — não é recuperação" },
       taxaRecuperacaoPct: abandonados.length ? Math.round((recuperados.length / abandonados.length) * 1000) / 10 : null,
     },
   };
