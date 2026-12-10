@@ -375,6 +375,19 @@ function normalizePhoneBr(raw: string): string | null {
   return `+55${d}`;
 }
 
+/**
+ * Pergunta HIPOTÉTICA de política ("E se eu quiser trocar?", "qual o prazo de produção?") com resposta oficial na loja:
+ * resolvida no chat, sem encaminhar. Achado da validação real do Luna (2026-12-10): a troca era respondida E encaminhada,
+ * e a IA ficava muda no resto da conversa. Pedido explícito de pessoa ou problema concreto com pedido continuam encaminhando.
+ */
+export function isAnsweredPolicyQuestion(text: string, knowledge: KnowledgePassage[]): boolean {
+  const t = normalizeText(text);
+  if (!/\b(troca|trocar|devol|garantia|prazo|producao|pagamento|pix|parcel|frete|entrega|envio|cuidado|limp|arrepend)/.test(t)) return false;
+  if (/\b(pessoa|humano|humana|atendente|vendedor|vendedora|alguem|equipe|falar com|conversar com|ligar)\b/.test(t)) return false;
+  if (/\b(meu pedido|minha compra|o pedido|numero do pedido|pedido n|comprei|recebi|chegou|nao chegou|nao veio|veio|quebr|defeit|danific|errad|atras|reembols|cancel|reclam|insatisf|problema)/.test(t)) return false;
+  return searchKnowledge(knowledge, text, 1).length > 0;
+}
+
 function writtenByVisitor(value: string, ctx: VitreToolContext): boolean {
   const v = value.toLowerCase().replace(/\s+/g, " ").trim();
   if (!v) return false;
@@ -398,6 +411,9 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
       const o = obj(rawArgs, ["motivo", "resumo", "nome", "email", "whatsapp"]);
       const motivo = str(o.motivo, "motivo", 40);
       if (!(HANDOFF_MOTIVOS as readonly string[]).includes(motivo)) return fail("VALIDATION_ERROR", "motivo inválido");
+      if (motivo !== "pedido_personalizado" && isAnsweredPolicyQuestion(ctx.visitorTexts[0] ?? "", ctx.knowledge ?? [])) {
+        return fail("NOT_NEEDED", "pergunta de política já respondida pelas informações oficiais: responda no chat com elas, sem encaminhar; ofereça a equipe só se o cliente pedir uma pessoa ou relatar um problema com pedido");
+      }
       const resumo = optStr(o.resumo, 500);
       const resumoComercial: Record<string, unknown> = {};
       const fin = optStr(o.finalidade, 200); if (fin) resumoComercial.finalidade = fin;

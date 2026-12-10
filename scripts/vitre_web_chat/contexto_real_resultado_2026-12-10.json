@@ -1,0 +1,423 @@
+{
+  "turns": 15,
+  "results": [
+    {
+      "nome": "K1 maquiagem",
+      "text": "Quero algo para organizar maquiagem",
+      "status": 200,
+      "ms": 12712,
+      "reply": "Para organizar maquiagem, estas opções estão disponíveis: - **Organizador de Maquiagem Cesena — R$ 265,00:** 30 × 10 × 17 cm, com gavetas, nichos frontais e níveis para deixar os itens à vista. - **Organizador de Maquiagem Ancona — R$ 420,00** (de R$ 480,00): 25 × 25 × 22 cm, em acrílico de 4 mm e com vários níveis e compartimentos. - **Organizador Multiuso Siena — R$ 550,00:** 32 × 20 × 55 cm, formato vertical para maquiagens, cosméticos e outros itens. Se me disser quanto espaço você tem na bancada, ajudo a escolher o mais adequado. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000",
+        "Organizador Multiuso Siena em Acrílico 55000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "Qual desses é o maior?",
+      "status": 200,
+      "ms": 4891,
+      "reply": "O **Organizador Multiuso Siena** é o maior: mede **55 cm de altura × 20 cm de largura × 32 cm de comprimento**.",
+      "cards": [
+        "Organizador Multiuso Siena em Acrílico 55000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "E o mais barato?",
+      "status": 200,
+      "ms": 324,
+      "reply": "Entre as opções que te mostrei, a de menor preço é **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "Qual desses você recomenda?",
+      "status": 200,
+      "ms": 3939,
+      "reply": "Eu recomendo o **Cesena** para a penteadeira: tem três níveis na base, degraus na parte superior, gavetas e nichos frontais para deixar a maquiagem visível e ao alcance. É também a opção mais barata das três, por **R$ 265,00**.",
+      "cards": [
+        "Potes Organizadores em Acrílico Matera 17500",
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "Qual a diferença entre eles?",
+      "status": 200,
+      "ms": 8390,
+      "reply": "Entre as opções para maquiagem, o **Cesena** é o mais compacto e barato: **30 × 10 × 17 cm**, por **R$ 265,00**, com gavetas e nichos frontais. O **Ancona** é mais largo e alto (**25 × 25 × 22 cm**), tem vários níveis e compartimentos e custa **R$ 420,00**. O **Siena** é o maior, com **55 × 20 × 32 cm**, por **R$ 550,00**, e é multiuso.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000",
+        "Organizador Multiuso Siena em Acrílico 55000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "E aquele primeiro?",
+      "status": 200,
+      "ms": 3046,
+      "reply": "O primeiro é o **Organizador de Maquiagem em Acrílico Cesena**: mede **30 × 10 × 17 cm** e custa **R$ 265,00**.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K1 maquiagem",
+      "text": "Tem outra cor?",
+      "status": 200,
+      "ms": 2683,
+      "reply": "O Cesena é feito em acrílico transparente e aparece com uma única variante, então não há outra cor disponível para essa peça.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K2 bonés",
+      "text": "Preciso organizar meus bonés",
+      "status": 200,
+      "ms": 4259,
+      "reply": "O Organizador de Bonés em Acrílico Asti mantém os bonés alinhados e à mostra; mede 29 × 8 × 5 cm e custa R$ 65. Se também quiser organizar bolsas no closet, o Organizador de Bolsas Catânia pode complementar. Quer seguir com o Asti?",
+      "cards": [
+        "Organizador de Bolsas em Acrílico Catânia 19800",
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K2 bonés",
+      "text": "E o maior?",
+      "status": 200,
+      "ms": 4699,
+      "reply": "O Asti é o único organizador de bonés que encontrei, e a ficha informa 29 × 8 × 5 cm. Não encontrei uma versão maior; posso ajudar a buscar uma solução sob medida pelo WhatsApp, se preferir. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K2 bonés",
+      "text": "E o mais caro?",
+      "status": 200,
+      "ms": 286,
+      "reply": "Entre as opções que te mostrei, a de maior valor é **Organizador de Bolsas em Acrílico Catânia**, por a partir de R$ 198,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+      "cards": [
+        "Organizador de Bolsas em Acrílico Catânia 19800"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K3 políticas",
+      "text": "Qual o prazo de produção?",
+      "status": 200,
+      "ms": 1818,
+      "reply": "O prazo de produção é de 6 a 8 dias úteis. O transporte é acrescentado a esse período e varia conforme o destino; o prazo total aparece no cálculo do frete no carrinho. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K3 políticas",
+      "text": "E se eu quiser trocar?",
+      "status": 200,
+      "ms": 6766,
+      "reply": "Se for arrependimento, você tem 7 dias corridos após receber o produto para solicitar a devolução, sem precisar justificar. Ele deve estar sem uso ou danos, na embalagem original e com as películas de proteção, quando houver; a primeira devolução dentro do prazo é gratuita. Para trocar por outro modelo ou cor, a peça original precisa ser devolvida ao centro de distribuição.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K3 políticas",
+      "text": "Tem desconto no Pix?",
+      "status": 200,
+      "ms": 3648,
+      "reply": "Sim, há 5% de desconto no Pix. O valor final aparece na página do produto e no checkout; não tenho confirmação de que o desconto seja acumulado com outras promoções.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K4 problema real",
+      "text": "Comprei um porta vinho e ele chegou quebrado, quero trocar",
+      "status": 200,
+      "ms": 2711,
+      "reply": "A equipe vai continuar seu atendimento; a resposta pode não ser imediata. Para tratar do produto que chegou quebrado, envie fotos pelo WhatsApp da Vitre Decor.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "K5 pessoa",
+      "text": "Quero falar com uma vendedora, por favor",
+      "status": 200,
+      "ms": 2482,
+      "reply": "A equipe continuará seu atendimento pelo chat; a resposta pode não ser imediata.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    }
+  ],
+  "traces": [
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007062300000000001,
+      "inputTokens": 16152,
+      "cachedInputTokens": 11433,
+      "outputTokens": 240,
+      "durationMs": 11933,
+      "tools": [
+        "detalhar_produto:ok",
+        "detalhar_produto:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00045478,
+      "inputTokens": 7360,
+      "cachedInputTokens": 3458,
+      "outputTokens": 60,
+      "durationMs": 4604,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "FAST",
+      "stopReason": "FAST_PICK_SHOWN",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 31,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0005874399999999999,
+      "inputTokens": 12624,
+      "cachedInputTokens": 8144,
+      "outputTokens": 116,
+      "durationMs": 3641,
+      "tools": [
+        "detalhar_produto:ok",
+        "sugerir_complementares:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007593,
+      "inputTokens": 14028,
+      "cachedInputTokens": 8600,
+      "outputTokens": 261,
+      "durationMs": 8083,
+      "tools": [
+        "comparar_produtos:ok",
+        "buscar_produtos:ok",
+        "buscar_produtos:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00047880000000000004,
+      "inputTokens": 7795,
+      "cachedInputTokens": 3780,
+      "outputTokens": 79,
+      "durationMs": 2763,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00049455,
+      "inputTokens": 8122,
+      "cachedInputTokens": 3835,
+      "outputTokens": 55,
+      "durationMs": 2399,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00052273,
+      "inputTokens": 10890,
+      "cachedInputTokens": 6953,
+      "outputTokens": 119,
+      "durationMs": 3995,
+      "tools": [
+        "detalhar_produto:ok",
+        "sugerir_complementares:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00052401,
+      "inputTokens": 11055,
+      "cachedInputTokens": 7111,
+      "outputTokens": 117,
+      "durationMs": 4440,
+      "tools": [
+        "detalhar_produto:ok",
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "FAST",
+      "stopReason": "FAST_PICK_SHOWN",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 22,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0003771,
+      "inputTokens": 3551,
+      "cachedInputTokens": 0,
+      "outputTokens": 44,
+      "durationMs": 1575,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006004200000000001,
+      "inputTokens": 12383,
+      "cachedInputTokens": 7982,
+      "outputTokens": 161,
+      "durationMs": 6508,
+      "tools": [
+        "consultar_loja:ok",
+        "solicitar_atendimento_humano:NOT_NEEDED"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00049191,
+      "inputTokens": 8097,
+      "cachedInputTokens": 3881,
+      "outputTokens": 63,
+      "durationMs": 3352,
+      "tools": [
+        "consultar_loja:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007052,
+      "inputTokens": 6572,
+      "cachedInputTokens": 0,
+      "outputTokens": 96,
+      "durationMs": 2472,
+      "tools": [
+        "solicitar_atendimento_humano:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006139000000000001,
+      "inputTokens": 5779,
+      "cachedInputTokens": 0,
+      "outputTokens": 72,
+      "durationMs": 2211,
+      "tools": [
+        "solicitar_atendimento_humano:ok"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "web_vitre__luna_real_1796905856590",
+      "dayKey": "luna_real_1796905856590",
+      "maxCostUsdPerDay": 0.3076,
+      "channelId": "web_vitre",
+      "calls": 15,
+      "inputTokens": 124408,
+      "outputTokens": 1483,
+      "costUsdActual": 0.007316370000000001,
+      "costUsdReserved": 0.007316370000000003,
+      "updatedAt": 1796905963597
+    }
+  ]
+}

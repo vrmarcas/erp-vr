@@ -18,14 +18,14 @@ import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_clie
 import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
-import { detectPreIntent, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
+import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
 import { usageGroups } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
 import { reserveChannelBudget, reconcileChannelBudget, reconcileStaleReservations, type ChannelBudgetConfig } from "../valeria_core/channel_budget_guard";
 import { extractMentionedAmountsCents, guardCommercialOutput, numbersIn, stripUnverifiedMeasures, stripUnverifiedPriceSentences } from "../valeria_core/commercial_output_guard";
-import { buildContextBlock, EMPTY_STATE, extractContact, nextState, type WebConversationState } from "./conversation_context";
+import { buildContextBlock, EMPTY_STATE, extractContact, nextState, nextUltimosProdutos, type WebConversationState } from "./conversation_context";
 import { findProduct, normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_config";
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
@@ -492,6 +492,22 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       if (fr.length) { fr.push("As condições finais, com frete e eventuais cupons, aparecem no checkout."); fastReply = fr.join(" "); stopReason = "FAST_PARCEL"; }
     }
   }
+  // "E o mais barato?" / "qual desses é o mais caro?" sobre os produtos já mostrados: escolha determinística (sem IA).
+  let fastCards: ProductCard[] | null = null;
+  const pick = !sendNow && !measNow && !fastReply && lastProducts.length >= 2 ? detectPickAmongShown(p.text) : null;
+  if (pick) {
+    const win = pickAmongShown(lastProducts, pick);
+    if (win.length) {
+      const nome = (x: CatalogProduct) => `**${x.title.split(" | ")[0]}**`;
+      const preco = (x: CatalogProduct) => (x.priceMinCents !== x.priceMaxCents ? `a partir de ${formatBrl(x.priceMinCents)}` : `por ${formatBrl(x.priceMinCents)}`);
+      const qual = pick === "cheapest" ? "menor preço" : "maior valor";
+      fastReply = win.length === 1
+        ? `Entre as opções que te mostrei, a de ${qual} é ${nome(win[0])}, ${preco(win[0])}. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.`
+        : `Entre as opções que te mostrei, ${win.map(nome).join(" e ")} empatam com o ${qual} (${preco(win[0]).replace(/^por /, "")}). Se quiser, comparo as duas para você.`;
+      fastCards = win.slice(0, 3).map(toCard);
+      stopReason = "FAST_PICK_SHOWN";
+    }
+  }
   const leanFlags = cfg.perf.leanTools ? intentToolFlags(p.text, { personalizacao: !!state.personalizacao }) : null;
   let preSearch = { block: "", n: 0 };
   // Intenção comercial clara (complemento / opção superior / mais barato): o backend roda a consulta verificada ANTES do modelo.
@@ -622,7 +638,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   let replyText: string;
   let cards: ProductCard[] = ctx.cards;
   if (fastReply) {
-    replyText = fastReply; cards = []; guardResult = "FAST";
+    replyText = fastReply; cards = fastCards ?? []; guardResult = "FAST";
   } else if (finalText) {
     // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
     finalText = stripInternalMentions(finalText);
@@ -702,7 +718,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (!state.nomeCliente && !state.nomePerguntado && !ctx.handoff && !ctx.whatsapp && !ctx.proposal && !fastReply && !careOnly && !/\?/.test(replyText) && replyText.length < 700) {
     replyText = `${replyText} E, a propósito, como posso te chamar?`.trim(); nomeAsk = true;
   }
-  const newState: WebConversationState = { ...state, ultimosProdutosIds: cards.length ? cards.map((c) => c.productId) : state.ultimosProdutosIds, contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk || giftNameAsk };
+  const newState: WebConversationState = { ...state, ultimosProdutosIds: nextUltimosProdutos(state.ultimosProdutosIds, cards.map((c) => c.productId)), contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk || giftNameAsk };
   const resumoPatch: Record<string, unknown> = {
     orcamentoMaxCents: newState.orcamentoMaxCents,
     quantidade: newState.quantidade,

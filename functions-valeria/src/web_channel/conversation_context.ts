@@ -30,6 +30,17 @@ export interface WebConversationState {
   nomePerguntado?: boolean;
 }
 
+/**
+ * Lista de referência ("os últimos produtos") depois do turno. Achado da validação real (2026-12-10): "Qual desses é o
+ * maior?" exibia só o cartão do escolhido e a lista virava 1 produto — "E o mais barato?" perdia os outros. Se TODOS os
+ * cartões do turno já estavam na lista anterior (resposta sobre o conjunto mostrado), a lista anterior é mantida.
+ */
+export function nextUltimosProdutos(anteriores: string[], cartoesDoTurno: string[]): string[] {
+  if (!cartoesDoTurno.length) return anteriores;
+  if (anteriores.length > cartoesDoTurno.length && cartoesDoTurno.every((id) => anteriores.includes(id))) return anteriores;
+  return cartoesDoTurno;
+}
+
 export const EMPTY_STATE: WebConversationState = { orcamentoMaxCents: null, orcamentoTexto: null, quantidade: null, ultimosProdutosIds: [], contatoInformado: false, recusados: [], nomeCliente: null };
 
 const NUM_WORDS: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12, quinze: 15, vinte: 20 };
