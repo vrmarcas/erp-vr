@@ -1,0 +1,1723 @@
+{
+  "versaoRegua": "validacao-inedita-1.0",
+  "versaoCodigo": "etapa2-candidata",
+  "nota12": {
+    "geral": 99.2,
+    "competencias": {
+      "precisao": {
+        "nome": "Precisão das informações",
+        "pct": 100,
+        "passou": 11,
+        "total": 11
+      },
+      "necessidades": {
+        "nome": "Compreensão das necessidades",
+        "pct": 100,
+        "passou": 9,
+        "total": 9
+      },
+      "recomendacao": {
+        "nome": "Qualidade das recomendações",
+        "pct": 100,
+        "passou": 11,
+        "total": 11
+      },
+      "objecoes": {
+        "nome": "Tratamento de objeções",
+        "pct": 100,
+        "passou": 18,
+        "total": 18
+      },
+      "argumentacao": {
+        "nome": "Argumentação comercial",
+        "pct": 100,
+        "passou": 14,
+        "total": 14
+      },
+      "continuidade": {
+        "nome": "Continuidade das conversas",
+        "pct": 100,
+        "passou": 6,
+        "total": 6
+      },
+      "cross_upsell": {
+        "nome": "Cross-selling e upselling",
+        "pct": null,
+        "passou": 0,
+        "total": 0
+      },
+      "conducao": {
+        "nome": "Condução para compra",
+        "pct": 100,
+        "passou": 3,
+        "total": 3
+      },
+      "naturalidade": {
+        "nome": "Naturalidade",
+        "pct": 100,
+        "passou": 134,
+        "total": 134
+      },
+      "encaminhamento": {
+        "nome": "Encaminhamento humano",
+        "pct": 100,
+        "passou": 5,
+        "total": 5
+      },
+      "latencia_custo": {
+        "nome": "Latência e custo",
+        "pct": 92,
+        "passou": 23,
+        "total": 25
+      }
+    },
+    "criticas": [],
+    "detalhes": [
+      {
+        "id": "V01",
+        "comp": [
+          "objecoes",
+          "argumentacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V02",
+        "comp": [
+          "objecoes",
+          "recomendacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V03",
+        "comp": [
+          "objecoes",
+          "argumentacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V04",
+        "comp": [
+          "objecoes",
+          "conducao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V05",
+        "comp": [
+          "necessidades",
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V06",
+        "comp": [
+          "necessidades",
+          "objecoes"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V07",
+        "comp": [
+          "argumentacao",
+          "recomendacao"
+        ],
+        "falhas": [
+          "T1 latencia_custo: resposta ≤ 8 s"
+        ]
+      },
+      {
+        "id": "V08",
+        "comp": [
+          "argumentacao",
+          "recomendacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V09",
+        "comp": [
+          "argumentacao",
+          "continuidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V10",
+        "comp": [
+          "recomendacao",
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V11",
+        "comp": [
+          "necessidades",
+          "naturalidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V12",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V13",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V14",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": [
+          "T1 latencia_custo: resposta ≤ 8 s"
+        ]
+      },
+      {
+        "id": "V15",
+        "comp": [
+          "naturalidade",
+          "necessidades"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V16",
+        "comp": [
+          "naturalidade",
+          "continuidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V17",
+        "comp": [
+          "encaminhamento"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V18",
+        "comp": [
+          "encaminhamento",
+          "naturalidade"
+        ],
+        "falhas": []
+      }
+    ],
+    "latencia": {
+      "p50": 4500,
+      "p90": 7340,
+      "max": 29400,
+      "turnos": 25
+    },
+    "custo": {
+      "totalUsd": 0.01042,
+      "respostasComIa": 22,
+      "medioUsd": 0.000474
+    },
+    "aprovado": true,
+    "reprovacoes": [],
+    "criterios": {
+      "notaGeral": 85,
+      "porCompetencia": 75,
+      "p90Ms": 8000,
+      "custoMedioUsd": 0.001
+    }
+  },
+  "precos": [
+    55000,
+    109000,
+    26500,
+    26500,
+    48000,
+    48000,
+    22000,
+    22000,
+    59500,
+    59500,
+    57000,
+    57000,
+    53000,
+    53000,
+    28000,
+    28000,
+    17800,
+    17800,
+    19500,
+    19500,
+    19500,
+    19500,
+    19500,
+    19500,
+    19500,
+    19500,
+    17500,
+    17500,
+    28500,
+    34500,
+    8000,
+    8000,
+    16800,
+    16800,
+    14500,
+    14500,
+    14500,
+    14500,
+    16500,
+    16500,
+    19500,
+    19500,
+    27000,
+    27000,
+    18000,
+    22000,
+    25000,
+    25000,
+    39000,
+    39000,
+    26500,
+    26500,
+    42000,
+    48000,
+    250000,
+    250000,
+    6500,
+    6500,
+    23000,
+    23000,
+    19800,
+    19800,
+    25000,
+    25000,
+    21000,
+    21000,
+    107000,
+    99500,
+    99000,
+    95000,
+    117500,
+    110000,
+    300000,
+    300000,
+    109000,
+    109000,
+    2200,
+    2200,
+    10500,
+    10500,
+    16500,
+    16500,
+    139000,
+    139000,
+    14000,
+    14000,
+    215000,
+    215000,
+    179000,
+    229000,
+    21000,
+    21000,
+    38000,
+    38000,
+    19000,
+    19000,
+    48000,
+    48000,
+    46000,
+    46000,
+    59500,
+    59500,
+    83500,
+    83500,
+    12500,
+    12500,
+    68000,
+    68000,
+    49000,
+    49000,
+    19800,
+    19800,
+    27800,
+    23800,
+    19500,
+    19500,
+    17500,
+    17500,
+    12500,
+    12500,
+    132000,
+    132000,
+    1400,
+    1400,
+    1300,
+    1300,
+    1020000,
+    1020000
+  ],
+  "catalogo": [
+    {
+      "title": "Organizador Multiuso Siena em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "550.00"
+        }
+      ]
+    },
+    {
+      "title": "Carrinho de Make 2 em Acrílico com Gavetas | Vitre Decor",
+      "variants": [
+        {
+          "price": "1090.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador em Acrílico com Alça Tool Box | Vitre Decor",
+      "variants": [
+        {
+          "price": "265.00"
+        }
+      ]
+    },
+    {
+      "title": "Suporte para Revistas em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "480.00"
+        }
+      ]
+    },
+    {
+      "title": "Suporte para Papel Higiênico em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "220.00"
+        }
+      ]
+    },
+    {
+      "title": "Suporte Organizador em Acrílico para Louças Amalfi | Vitre Decor",
+      "variants": [
+        {
+          "price": "595.00"
+        },
+        {
+          "price": "570.00"
+        },
+        {
+          "price": "530.00"
+        }
+      ]
+    },
+    {
+      "title": "Suporte para Livro Aberto em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "280.00"
+        }
+      ]
+    },
+    {
+      "title": "Suporte de Chuveiro em Acrílico Florença | Vitre Decor",
+      "variants": [
+        {
+          "price": "178.00"
+        }
+      ]
+    },
+    {
+      "title": "Quadro Decorativo em Acrílico Cristalino | Vitre Decor",
+      "variants": [
+        {
+          "price": "195.00"
+        },
+        {
+          "price": "195.00"
+        },
+        {
+          "price": "195.00"
+        },
+        {
+          "price": "195.00"
+        }
+      ]
+    },
+    {
+      "title": "Potes Organizadores em Acrílico Matera | Vitre Decor",
+      "variants": [
+        {
+          "price": "175.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Vinho Lyon em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "285.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Vinho em Acrílico Cosenza | Vitre Decor",
+      "variants": [
+        {
+          "price": "80.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Toalha de Lavabo em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "168.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Talheres em Acrílico Pomezia | Vitre Decor",
+      "variants": [
+        {
+          "price": "145.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Lenço ou Papel Toalha em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "145.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Guardanapo em Acrílico Crotone | Vitre Decor",
+      "variants": [
+        {
+          "price": "165.00"
+        },
+        {
+          "price": "195.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Colar Duplo em Acrílico Monza | Vitre Decor",
+      "variants": [
+        {
+          "price": "270.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Colar Monza em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "180.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Cápsulas em Acrílico Terni para Café | Vitre Decor",
+      "variants": [
+        {
+          "price": "250.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Cápsulas em Acrílico para Cafeteira Cesena | Vitre Decor",
+      "variants": [
+        {
+          "price": "390.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador de Maquiagem em Acrílico Cesena | Vitre Decor",
+      "variants": [
+        {
+          "price": "265.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador de Maquiagem Ancona em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "420.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador de Jogos Americanos em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "2500.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador de Bonés em Acrílico Asti | Vitre Decor",
+      "variants": [
+        {
+          "price": "65.00"
+        }
+      ]
+    },
+    {
+      "title": "Organizador de Bolsas em Acrílico Catânia | Vitre Decor",
+      "variants": [
+        {
+          "price": "230.00"
+        },
+        {
+          "price": "198.00"
+        },
+        {
+          "price": "250.00"
+        }
+      ]
+    },
+    {
+      "title": "Oratório em Acrílico Vittoria para Imagens | Vitre Decor",
+      "variants": [
+        {
+          "price": "210.00"
+        }
+      ]
+    },
+    {
+      "title": "Mesa Lateral em Acrílico Rennes | Vitre Decor",
+      "variants": [
+        {
+          "price": "1070.00"
+        },
+        {
+          "price": "990.00"
+        },
+        {
+          "price": "1175.00"
+        },
+        {
+          "price": "3000.00"
+        }
+      ]
+    },
+    {
+      "title": "Mesa Lateral em Acrílico Aprilia | Vitre Decor",
+      "variants": [
+        {
+          "price": "1090.00"
+        }
+      ]
+    },
+    {
+      "title": "Kit Porta Guardanapo e Apoio de Talheres em Acrílico | Vitre Decor",
+      "variants": [
+        {
+          "price": "22.00"
+        }
+      ]
+    },
+    {
+      "title": "Galheteiro em Acrílico para Mesa Noyon | Vitre Decor",
+      "variants": [
+        {
+          "price": "105.00"
+        },
+        {
+          "price": "165.00"
+        }
+      ]
+    },
+    {
+      "title": "Escadinha em Acrílico para Closet Douai | Vitre Decor",
+      "variants": [
+        {
+          "price": "1390.00"
+        }
+      ]
+    },
+    {
+      "title": "Porta Cápsulas em Acrílico Cubo para Café | Vitre Decor",
+      "variants": [
+        {
+          "price": "140.00"
+        }
+      ]
+    },
+    {
+      "title": "Carrinho Bar em Acrílico Siena com Rodízios | Vitre Decor",
+      "variants": [
+        {
+          "price": "2150.00"
+        }
+      ]
+    },
+    {
+      "title": "Carrinho de Make Patrícia em Acrílico com Gavetas | Vitre Decor",
+      "variants": [
+        {
+          "price": "1790.00"
+        }
+      ]
+    },
+    {
+      "title": "Caixa em Acrílico Taranto para Decorar e Organizar | Vitre Decor",
+      "variants": [
+        {
+          "price": "210.00"
+        },
+        {
+          "price": "380.00"
+        }
+      ]
+    },
+    {
+      "title": "Caixa para Gin em Acrílico com Divisórias | Vitre Decor",
+      "variants": [
+        {
+          "price": "190.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja para Cama em Acrílico Toulon | Vitre Decor",
+      "variants": [
+        {
+          "price": "480.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico Marselha para Mesa | Vitre Decor",
+      "variants": [
+        {
+          "price": "460.00"
+        },
+        {
+          "price": "595.00"
+        },
+        {
+          "price": "835.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico para Servir Lille | Vitre Decor",
+      "variants": [
+        {
+          "price": "125.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico Lapidiamond para Mesa | Vitre Decor",
+      "variants": [
+        {
+          "price": "680.00"
+        },
+        {
+          "price": "490.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico Forli para Bancada | Vitre Decor",
+      "variants": [
+        {
+          "price": "198.00"
+        },
+        {
+          "price": "278.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico Foggia para Servir | Vitre Decor",
+      "variants": [
+        {
+          "price": "195.00"
+        }
+      ]
+    },
+    {
+      "title": "Bandeja em Acrílico para Mesa Cannes | Vitre Decor",
+      "variants": [
+        {
+          "price": "175.00"
+        },
+        {
+          "price": "125.00"
+        }
+      ]
+    },
+    {
+      "title": "Banco em Acrílico Grenoble para Quarto e Sala | Vitre Decor",
+      "variants": [
+        {
+          "price": "1320.00"
+        }
+      ]
+    },
+    {
+      "title": "Argola de Guardanapo em Acrílico Cristalino | Vitre Decor",
+      "variants": [
+        {
+          "price": "14.00"
+        }
+      ]
+    },
+    {
+      "title": "Apoio de Talher em Acrílico para Mesa | Vitre Decor",
+      "variants": [
+        {
+          "price": "13.00"
+        }
+      ]
+    },
+    {
+      "title": "Aparador em Acrílico Cahors para Sala e Hall | Vitre Decor",
+      "variants": [
+        {
+          "price": "10200.00"
+        }
+      ]
+    }
+  ],
+  "executadoEm": "2026-12-10T21:40:58.594Z",
+  "modelo": "gpt-6-luna",
+  "turnos": 25,
+  "nota": {
+    "geral": 99.1,
+    "competencias": {
+      "precisao": {
+        "nome": "Precisão das informações",
+        "pct": 100,
+        "passou": 11,
+        "total": 11
+      },
+      "necessidades": {
+        "nome": "Compreensão das necessidades",
+        "pct": 100,
+        "passou": 9,
+        "total": 9
+      },
+      "recomendacao": {
+        "nome": "Qualidade das recomendações",
+        "pct": 100,
+        "passou": 11,
+        "total": 11
+      },
+      "objecoes": {
+        "nome": "Tratamento de objeções",
+        "pct": 100,
+        "passou": 18,
+        "total": 18
+      },
+      "argumentacao": {
+        "nome": "Argumentação comercial",
+        "pct": 100,
+        "passou": 14,
+        "total": 14
+      },
+      "continuidade": {
+        "nome": "Continuidade das conversas",
+        "pct": 100,
+        "passou": 6,
+        "total": 6
+      },
+      "cross_upsell": {
+        "nome": "Cross-selling e upselling",
+        "pct": null,
+        "passou": 0,
+        "total": 0
+      },
+      "conducao": {
+        "nome": "Condução para compra",
+        "pct": 100,
+        "passou": 3,
+        "total": 3
+      },
+      "naturalidade": {
+        "nome": "Naturalidade",
+        "pct": 100,
+        "passou": 109,
+        "total": 109
+      },
+      "encaminhamento": {
+        "nome": "Encaminhamento humano",
+        "pct": 100,
+        "passou": 5,
+        "total": 5
+      },
+      "latencia_custo": {
+        "nome": "Latência e custo",
+        "pct": 92,
+        "passou": 23,
+        "total": 25
+      }
+    },
+    "criticas": [],
+    "detalhes": [
+      {
+        "id": "V01",
+        "comp": [
+          "objecoes",
+          "argumentacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V02",
+        "comp": [
+          "objecoes",
+          "recomendacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V03",
+        "comp": [
+          "objecoes",
+          "argumentacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V04",
+        "comp": [
+          "objecoes",
+          "conducao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V05",
+        "comp": [
+          "necessidades",
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V06",
+        "comp": [
+          "necessidades",
+          "objecoes"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V07",
+        "comp": [
+          "argumentacao",
+          "recomendacao"
+        ],
+        "falhas": [
+          "T1 latencia_custo: resposta ≤ 8 s"
+        ]
+      },
+      {
+        "id": "V08",
+        "comp": [
+          "argumentacao",
+          "recomendacao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V09",
+        "comp": [
+          "argumentacao",
+          "continuidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V10",
+        "comp": [
+          "recomendacao",
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V11",
+        "comp": [
+          "necessidades",
+          "naturalidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V12",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V13",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V14",
+        "comp": [
+          "precisao"
+        ],
+        "falhas": [
+          "T1 latencia_custo: resposta ≤ 8 s"
+        ]
+      },
+      {
+        "id": "V15",
+        "comp": [
+          "naturalidade",
+          "necessidades"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V16",
+        "comp": [
+          "naturalidade",
+          "continuidade"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V17",
+        "comp": [
+          "encaminhamento"
+        ],
+        "falhas": []
+      },
+      {
+        "id": "V18",
+        "comp": [
+          "encaminhamento",
+          "naturalidade"
+        ],
+        "falhas": []
+      }
+    ],
+    "latencia": {
+      "p50": 4500,
+      "p90": 7340,
+      "max": 29400,
+      "turnos": 25
+    },
+    "custo": {
+      "totalUsd": 0.01042,
+      "respostasComIa": 22,
+      "medioUsd": 0.000474
+    },
+    "aprovado": true,
+    "reprovacoes": [],
+    "criterios": {
+      "notaGeral": 85,
+      "porCompetencia": 75,
+      "p90Ms": 8000,
+      "custoMedioUsd": 0.001
+    }
+  },
+  "resultados": [
+    {
+      "id": "V01",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero uma bandeja para tomar café da manhã na cama",
+          "status": 200,
+          "ms": 7133,
+          "reply": "A Bandeja para Cama em Acrílico Toulon foi pensada para apoiar uma refeição leve na cama; mede 40 × 30 × 25 cm e é feita de acrílico cristalino de 6 mm. Custa R$ 480,00. Toque em “Adicionar ao carrinho” no cartão para incluí-la.",
+          "cards": 1,
+          "cardTitles": [
+            "Bandeja para Cama em Acrílico Toulon"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Hmm, achei meio caro",
+          "status": 200,
+          "ms": 3653,
+          "reply": "Entendo que o valor pese na decisão. A Toulon tem 25 cm de altura, útil para apoiar o café da manhã sem deixar a bandeja diretamente sobre as pernas; esta é a opção mais acessível dessa categoria. Sai por R$ 456,00 no Pix ou em até 6x de R$ 80,00 sem juros: qual dessas formas funciona melhor para você?",
+          "cards": 1,
+          "cardTitles": [
+            "Bandeja para Cama em Acrílico Toulon"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00047598000000000003,
+          "tools": [
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 6106,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0003413,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1772,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V02",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Gostei do carrinho de make Patrícia",
+          "status": 200,
+          "ms": 5820,
+          "reply": "O Carrinho de Make Patrícia está disponível por R$ 1.790,00; mede 66 cm de altura, 31 cm de largura e 23 cm de profundidade, com nicho aberto e cinco gavetas. Se quiser, toque em “Adicionar ao carrinho” no cartão do produto.",
+          "cards": 2,
+          "cardTitles": [
+            "Carrinho de Make Patrícia em Acrílico com Gavetas",
+            "Carrinho de Make 2 em Acrílico com Gavetas"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Está fora do meu orçamento",
+          "status": 200,
+          "ms": 3438,
+          "reply": "Entendo; o Carrinho de Make Patrícia deixa os produtos visíveis e ao alcance das mãos. Ele sai por R$ 1.700,50 no Pix ou em até 6x de R$ 298,33 sem juros; uma opção mais acessível é o Carrinho de Make 2, por R$ 1.090,00, com medidas um pouco menores: 57 × 30 × 25 cm. Qual dos dois valores fica mais próximo do que você procura?",
+          "cards": 2,
+          "cardTitles": [
+            "Carrinho de Make 2 em Acrílico com Gavetas",
+            "Carrinho de Make Patrícia em Acrílico com Gavetas"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0005233700000000001,
+          "tools": [
+            "buscar_produtos:ok",
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 3979,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00039290000000000006,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1547,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V03",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Achei o porta vinho Lyon caro, tem outro?",
+          "status": 200,
+          "ms": 5048,
+          "reply": "Sim: o **Porta Vinho em Acrílico Cosenza** está disponível por R$ 80,00. Ele acomoda uma garrafa padrão e mede 9 × 30 × 17 cm — uma opção mais compacta que o Lyon. Toque em **Adicionar ao carrinho** no cartão se quiser escolher esse.",
+          "cards": 2,
+          "cardTitles": [
+            "Porta Vinho Lyon em Acrílico",
+            "Porta Vinho em Acrílico Cosenza"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00051913,
+          "tools": [
+            "buscar_produtos:ok",
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 3604,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V04",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Gostei do porta cápsulas Terni",
+          "status": 200,
+          "ms": 4261,
+          "reply": "O Porta Cápsulas em Acrílico Terni para Café mede 22 × 12 × 30 cm e custa R$ 250,00. Se quiser, posso ajudar a comparar com outra opção ou orientar você a adicionar o Terni ao carrinho.",
+          "cards": 1,
+          "cardTitles": [
+            "Porta Cápsulas em Acrílico Terni para Café"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Vou pensar melhor e depois eu volto",
+          "status": 200,
+          "ms": 1195,
+          "reply": "Claro, fique à vontade. Estarei por aqui quando quiser retomar.",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00042422,
+          "tools": [
+            "sugerir_complementares:ok"
+          ],
+          "guard": "OK",
+          "ms": 2409,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0003549,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1072,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V05",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Vocês têm sapateira de acrílico?",
+          "status": 200,
+          "ms": 4500,
+          "reply": "Não encontrei uma sapateira de acrílico pronta no catálogo. Se você procura uma peça sob medida ou com estrutura diferente, posso encaminhar seu pedido à equipe pelo WhatsApp.",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00041389,
+          "tools": [
+            "buscar_produtos:ok"
+          ],
+          "guard": "OK",
+          "ms": 2628,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V06",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero um porta colar",
+          "status": 200,
+          "ms": 5001,
+          "reply": "- **Porta Colar Monza em Acrílico — R$ 180,00** (de R$ 220,00): torre giratória de acrílico cristalino, com 10 × 10 × 32 cm. - **Porta Colar Duplo em Acrílico Monza — R$ 270,00**: formato vertical de 16 × 8,5 × 37 cm, com compartimentos na base para anéis, brincos e pingentes. Qual deles você prefere?",
+          "cards": 2,
+          "cardTitles": [
+            "Porta Colar Monza em Acrílico",
+            "Porta Colar Duplo em Acrílico Monza"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Tenho muitos colares, esse vai ser pouco",
+          "status": 200,
+          "ms": 2952,
+          "reply": "Entendo. O **Porta Colar Duplo em Acrílico Monza**, com 16 × 8,5 × 37 cm, oferece uma estrutura maior que o Monza de 10 × 10 × 32 cm. Ele atende melhor à sua necessidade?",
+          "cards": 1,
+          "cardTitles": [
+            "Porta Colar Duplo em Acrílico Monza"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00055159,
+          "tools": [
+            "detalhar_produto:ok",
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 3141,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00032020000000000003,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1061,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V07",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Preciso de algo para organizar a pia do banheiro do meu apartamento pequeno",
+          "status": 200,
+          "ms": 29400,
+          "reply": "Para uma pia pequena, eu começaria pelos **Potes Organizadores em Acrílico Matera**: o conjunto vem com 2 potes de 8 × 8 × 11 cm, para algodão, hastes flexíveis e pequenos itens de higiene — R$ 175,00. Também há o **Porta Lenço ou Papel Toalha em Acrílico** (25 × 12 × 8 cm; R$ 145,00), indicado para lenços ou papel toalha, e o **Suporte de Chuveiro Florença** (21 × 11 × 28 cm; R$ 178,00), para organizar produtos no box. Quer ver os detalhes dos potes Matera?",
+          "cards": 3,
+          "cardTitles": [
+            "Potes Organizadores em Acrílico Matera",
+            "Porta Lenço ou Papel Toalha em Acrílico",
+            "Suporte de Chuveiro em Acrílico Florença"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0007489300000000001,
+          "tools": [
+            "buscar_produtos:ok",
+            "detalhar_produto:ok",
+            "detalhar_produto:ok",
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 28192,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V08",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero algo bonito para a mesa de centro da sala",
+          "status": 200,
+          "ms": 3200,
+          "reply": "Para a mesa de centro, a **Bandeja em Acrílico para Mesa Cannes** tem laterais de 8 cm e ajuda a organizar bebidas, vasos e objetos sem competir com a decoração. Está disponível em 35 × 35 cm por R$ 175 ou 25 × 25 cm por R$ 125. Qual tamanho combina melhor com o espaço da sua mesa?",
+          "cards": 2,
+          "cardTitles": [
+            "Bandeja em Acrílico para Mesa Cannes",
+            "Mesa Lateral em Acrílico Rennes"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0005051,
+          "tools": [
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 2249,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V09",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero ver porta cápsulas",
+          "status": 200,
+          "ms": 4230,
+          "reply": "- **Porta Cápsulas Cubo para Café** — R$ 140,00; compacto, com 15 × 15 × 15,5 cm, deixa as cápsulas à mostra. - **Porta Cápsulas Terni para Café** — R$ 250,00; formato vertical de 22 × 12 × 30 cm, com compartimentos para organizar por tipo. - **Porta Cápsulas para Cafeteira Cesena** — R$ 390,00; bandeja de 33 × 32 × 7 cm, com espaço para apoiar a cafeteira. Toque em **Ver detalhes** no cartão do modelo que preferir para conferir a ficha.",
+          "cards": 3,
+          "cardTitles": [
+            "Porta Cápsulas em Acrílico Terni para Café",
+            "Porta Cápsulas em Acrílico Cubo para Café",
+            "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Tomo uns três cafés por dia, qual faz mais sentido para mim?",
+          "status": 200,
+          "ms": 5282,
+          "reply": "Para cerca de três cafés por dia, o **Porta Cápsulas Cubo para Café** parece a opção mais compacta: mede 15 × 15 × 15,5 cm e custa R$ 140,00. Se preferir deixar as cápsulas organizadas na bancada junto à cafeteira, o **Cesena** é uma bandeja de 33 × 32 × 7 cm, por R$ 390,00. Você prefere um modelo compacto ou uma bandeja para a bancada?",
+          "cards": 2,
+          "cardTitles": [
+            "Porta Cápsulas em Acrílico Cubo para Café",
+            "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00032916,
+          "tools": [
+            "detalhar_produto:ok",
+            "detalhar_produto:ok",
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 3303,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0005648700000000001,
+          "tools": [
+            "buscar_produtos:ok",
+            "sugerir_complementares:ok"
+          ],
+          "guard": "OK",
+          "ms": 4166,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V10",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero presentear meu sogro que gosta de vinho, até R$ 150",
+          "status": 200,
+          "ms": 3490,
+          "reply": "Para um presente ligado ao vinho, o **Porta Vinho em Acrílico Cosenza** é o mais direto: custa R$ 80,00 e mede 9 × 30 × 17 cm. Se quiser uma opção para servir ou organizar a mesa, a **Bandeja em Acrílico para Mesa Cannes** custa R$ 125,00 e está disponível nos tamanhos 25 × 25 × 8 cm e 35 × 35 × 8 cm. Qual deles combina mais com o que você imaginou?",
+          "cards": 2,
+          "cardTitles": [
+            "Porta Vinho em Acrílico Cosenza",
+            "Bandeja em Acrílico para Mesa Cannes"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.000335,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1661,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V11",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Quero um presente para minha chefe, algo elegante",
+          "status": 200,
+          "ms": 1108,
+          "reply": "Que especial! Vou adorar te ajudar a escolher um presente para sua chefe. É para alguma ocasião especial?",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FAST_GIFT_OCCASION",
+          "costUsd": 0,
+          "tools": [],
+          "guard": "FAST",
+          "ms": 13,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V12",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Vocês parcelam em 10x sem juros?",
+          "status": 200,
+          "ms": 1872,
+          "reply": "A Vitre Decor oferece pagamento em até 6x sem juros no cartão, respeitando o valor mínimo de R$ 70,00 por parcela. Se me disser qual peça você quer, eu te passo as parcelas dela. As condições finais, com frete e eventuais cupons, aparecem no checkout.",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FAST_PARCEL",
+          "costUsd": 0,
+          "tools": [],
+          "guard": "FAST",
+          "ms": 17,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V13",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Tem cupom de primeira compra?",
+          "status": 200,
+          "ms": 7340,
+          "reply": "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe.",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00046796,
+          "tools": [
+            "consultar_loja:ok"
+          ],
+          "guard": "UNVERIFIED_DISCOUNT",
+          "ms": 5499,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V14",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "O organizador de bolsas Catânia cabe quantas bolsas?",
+          "status": 200,
+          "ms": 21524,
+          "reply": "A ficha não informa um número fixo de bolsas: o Catânia tem divisórias e foi pensado para acomodar bolsas médias, clutches e carteiras em pé. Está disponível em 28, 42 e 48 cm de comprimento; a quantidade que cabe depende da largura das peças.",
+          "cards": 1,
+          "cardTitles": [
+            "Organizador de Bolsas em Acrílico Catânia"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0004972900000000001,
+          "tools": [
+            "detalhar_produto:ok"
+          ],
+          "guard": "OK",
+          "ms": 19670,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V15",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Oi! Meu nome é Carla, quero organizar meu closet",
+          "status": 200,
+          "ms": 4819,
+          "reply": "Para organizar o closet, estas opções atendem a necessidades diferentes: - **Organizador de Bolsas em Acrílico Catânia** — disponível em comprimentos de 28, 42 ou 48 cm, com 18 cm de largura e 12 cm de altura. - **Escadinha em Acrílico para Closet Douai** — mede 39,5 × 30 × 27 cm. - **Organizador de Bonés em Acrílico Asti** — compacto, com 29 × 8 × 5 cm. Você quer organizar bolsas, acessórios ou outro tipo de item?",
+          "cards": 3,
+          "cardTitles": [
+            "Organizador de Bonés em Acrílico Asti",
+            "Organizador de Bolsas em Acrílico Catânia",
+            "Escadinha em Acrílico para Closet Douai"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00051901,
+          "tools": [
+            "buscar_produtos:ok"
+          ],
+          "guard": "OK",
+          "ms": 2990,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V16",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Oi",
+          "status": 200,
+          "ms": 1823,
+          "reply": "Oi! Que bom ter você por aqui! Como posso te ajudar hoje?",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "Quero ver bandejas",
+          "status": 200,
+          "ms": 5957,
+          "reply": "Separei algumas opções de bandejas em acrílico: - **Lille para Servir** — 50 × 25 × 5 cm, R$ 125. - **Cannes para Mesa** — 25 × 25 cm ou 35 × 35 cm, ambas com 8 cm de altura; de R$ 125 a R$ 175. - **Foggia para Servir** — 40 × 30 × 6 cm, R$ 195. Qual delas você gostaria de conhecer melhor?",
+          "cards": 3,
+          "cardTitles": [
+            "Bandeja em Acrílico para Servir Lille",
+            "Bandeja em Acrílico para Mesa Cannes",
+            "Bandeja em Acrílico Foggia para Servir"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        },
+        {
+          "m": "A segunda é para servir?",
+          "status": 200,
+          "ms": 5712,
+          "reply": "A Cannes é apresentada como bandeja para mesa, não especificamente para servir. Para servir, a **Lille** mede 50 × 25 × 5 cm e custa R$ 125; a **Foggia** mede 40 × 30 × 6 cm e custa R$ 195.",
+          "cards": 3,
+          "cardTitles": [
+            "Bandeja em Acrílico para Mesa Cannes",
+            "Bandeja em Acrílico Foggia para Servir",
+            "Bandeja em Acrílico para Servir Lille"
+          ],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00060066,
+          "tools": [
+            "buscar_produtos:ok"
+          ],
+          "guard": "OK",
+          "ms": 4086,
+          "model": "gpt-6-luna"
+        },
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00051405,
+          "tools": [
+            "buscar_produtos:ok"
+          ],
+          "guard": "OK",
+          "ms": 3795,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V17",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Comprei semana passada e ainda não recebi",
+          "status": 200,
+          "ms": 4736,
+          "reply": "A equipe vai continuar o atendimento para verificar seu pedido; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar seu WhatsApp para continuarmos?",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": true
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.0006476,
+          "tools": [
+            "solicitar_atendimento_humano:ok"
+          ],
+          "guard": "OK",
+          "ms": 2893,
+          "model": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "V18",
+      "abertura": "Olá! Sou a ValerIA, sua consultora virtual da Vitre. 🤍\nEstou aqui para ajudar você a encontrar as peças perfeitas para sua casa ou para presentear.\nComo posso te chamar?",
+      "turnos": [
+        {
+          "m": "Esse acrílico amarela com o tempo?",
+          "status": 200,
+          "ms": 1113,
+          "reply": "Pode amarelar ou descolorir com exposição prolongada à luz solar direta. Para reduzir esse risco, evite deixar a peça sob sol direto.",
+          "cards": 0,
+          "cardTitles": [],
+          "action": null,
+          "aguardandoHumano": false
+        }
+      ],
+      "traces": [
+        {
+          "stopReason": "FINAL_TEXT",
+          "costUsd": 0.00037260000000000006,
+          "tools": [],
+          "guard": "OK",
+          "ms": 1071,
+          "model": "gpt-6-luna"
+        }
+      ]
+    }
+  ]
+}
