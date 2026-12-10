@@ -36895,7 +36895,12 @@ function _crmBaseCallIA(prompt, cb) {
       .catch(function(e){ cb('Erro: '+e.message); });
   } else if(cfg.provider==='openai') {
     fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+cfg.key,'Content-Type':'application/json'},
-      body:JSON.stringify({model:cfg.model||'gpt-4o-mini',messages:[{role:'user',content:prompt}],max_tokens:200})})
+      // 2026-12-10: gpt-4o-mini é desativado pela OpenAI em 14/01/2027 (deprecations) → padrão gpt-6-luna.
+      // Modelos GPT-6 são de raciocínio: max_completion_tokens (não max_tokens) e reasoning_effort "none" (texto curto, sem ferramentas).
+      body:JSON.stringify((function(){ var m=cfg.model||'gpt-6-luna'; if(/^gpt-4o-mini/.test(m)) m='gpt-6-luna';
+        var b={model:m,messages:[{role:'user',content:prompt}]};
+        if(/^gpt-(5|6)/.test(m)){ b.max_completion_tokens=400; b.reasoning_effort='none'; } else { b.max_tokens=200; }
+        return b; })())})
       .then(function(r){return r.json();}).then(function(d){ cb(((d.choices||[])[0]||{}).message&&d.choices[0].message.content||'Sem resposta'); })
       .catch(function(e){ cb('Erro: '+e.message); });
   } else {
