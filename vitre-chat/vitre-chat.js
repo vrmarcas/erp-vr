@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.7-fase2";
+  var VERSION = "1.5.8-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -748,7 +748,7 @@
         if (r.code === "CHANNEL_DISABLED") { addSystem("O chat foi pausado. Você pode falar com a gente pelo WhatsApp da loja."); return; }
         addSystem("Não consegui enviar agora. Tente novamente."); return;
       }
-      (r.messages || []).forEach(renderMessage);
+      (r.messages || []).forEach(function (m) { renderMessage(m); }) /* nunca passar o índice como "replay" */;
       applyState(r.state);
       if (r.reason === "HUMAN" && !r.aiReplied) addSystemOnce("hum", "Sua mensagem foi entregue à equipe da Vitre Decor.");
       if (r.reason === "AI_UNAVAILABLE") showHandoffForm();
@@ -763,7 +763,7 @@
   function poll() {
     if (!state.token) return;
     api("/poll?after=" + encodeURIComponent(String(state.lastTs)), {}).then(function (r) {
-      if (r.ok) { (r.messages || []).forEach(renderMessage); applyState(r.state); }
+      if (r.ok) { (r.messages || []).forEach(function (m) { renderMessage(m); }) /* nunca passar o índice como "replay" */; applyState(r.state); }
       else if (r.__status === 401) { stopPolling(); }
     }).catch(function () {});
   }
