@@ -9,6 +9,8 @@ import type { CartCtxLine } from "./commerce";
 
 export type FastIntent =
   | { type: "cart_view" }
+  /** Abrir o carrinho OFICIAL da loja (/cart) — resposta com um único botão de navegação (hotfix 2026-12-10). */
+  | { type: "cart_open" }
   | { type: "checkout" }
   | { type: "delete_conversation" }
   | { type: "remove"; line: CartCtxLine }
@@ -35,6 +37,9 @@ export function detectFastIntent(text: string, ctx: { cart: CartCtxLine[]; cartE
 
   if (!ctx.cartEnabled) return null;
   const ACTION = /\b(adiciona|adicionar|coloca|colocar|quero|comprar|levar|trocar|troca|outro|outra|mais|tem|existe|opcao|opcoes)\b/;
+
+  // Abrir o carrinho oficial ("quero ver / me mostra / ir para o carrinho") — frase curta e inequívoca, ancorada.
+  if (/^((quero|queria|gostaria de|pode|posso|vou)\s+)?(ver|abrir|abre|mostra|mostre|mostrar|me mostra|me mostre|me leva (para|pro|ao)|ir (para|pro|ao|no))\s+(o\s+|meu\s+|o meu\s+)?carrinho(\s+(da loja|agora|por favor|pf|pfv))?$/.test(t)) return { type: "cart_open" };
 
   // Consultar carrinho / subtotal (pergunta direta, sem verbo de ação fora da própria frase do carrinho).
   const CV = /\b(meu carrinho|ver (o )?carrinho|ver meu carrinho|o que (tem|ha|esta) no (meu )?carrinho|quais (itens|produtos) (tem )?no (meu )?carrinho|subtotal|total do carrinho|quanto (esta|ta|deu|ficou|fica) (o |no )?(total|carrinho|tudo)|qual (e )?o total)\b/;
@@ -69,6 +74,12 @@ export function fastReplyText(i: FastIntent, cart: { lines: CartCtxLine[]; subto
     case "cart_view":
       return cart.lines.length
         ? `No seu carrinho: ${cart.lines.map((l) => `${l.quantity}× ${nome(l)} — ${brl(l.unitCents * l.quantity)}`).join("; ")}. Subtotal: ${brl(cart.subtotalCents)}. Frete e prazo aparecem no carrinho ao informar o CEP. Posso ajustar alguma quantidade ou remover um item.`
+        : "Seu carrinho está vazio no momento. Quer que eu te ajude a escolher algo?";
+    case "cart_open":
+      // Sem "botão", "no seu carrinho" ou "finalizar minha compra" no texto: o widget mostra UM link para /cart (ação open_cart),
+      // nunca o cartão-resumo duplicado nem o encaminhamento ao WhatsApp.
+      return cart.lines.length
+        ? `Claro! Seus produtos estão guardados no carrinho da loja (${cart.lines.reduce((n, l) => n + l.quantity, 0)} ${cart.lines.reduce((n, l) => n + l.quantity, 0) === 1 ? "item" : "itens"} · subtotal ${brl(cart.subtotalCents)}). Use "Abrir meu carrinho" aqui embaixo para conferir, alterar quantidades ou calcular o frete.`
         : "Seu carrinho está vazio no momento. Quer que eu te ajude a escolher algo?";
     case "checkout":
       return "Perfeito! Toque em \"Finalizar minha compra\" no cartão do carrinho abaixo para pagar no checkout seguro da loja.";

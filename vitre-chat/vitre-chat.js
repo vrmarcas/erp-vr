@@ -481,15 +481,24 @@
   function cartActions(extraClass) {
     var row = el("div", { class: "acts" });
     row.appendChild(el("button", { type: "button", class: "sec", text: "Continuar comprando", onclick: function () { row.parentNode && row.parentNode.removeChild(row); } }));
-    if (F().cartView) row.appendChild(el("button", { type: "button", class: "sec", text: "Ver meu carrinho", onclick: function () { showCart(); } }));
+    // Hotfix 2026-12-10: abre o carrinho OFICIAL da loja (/cart, mesma sessão Shopify → mesmos produtos/variantes/quantidades).
+    // Antes chamava showCart(), que desenhava OUTRO cartão no chat a cada clique (duplicação, sem navegar).
+    if (F().cartView) row.appendChild(el("a", { class: "sec", href: "/cart", text: "Ver meu carrinho" }));
     row.appendChild(el("a", { class: "go", href: "/cart", text: "Finalizar minha compra", onclick: goCheckout }));
     return row;
   }
+  var cartBoxEl = null, cartBusy = false;
   function showCart() {
+    if (cartBusy) return; // um clique = uma leitura (ignora repetição enquanto a anterior não terminou)
+    cartBusy = true;
     cartJson().then(function (cart) {
+      cartBusy = false;
       if (!cart) { addSystem("Não consegui ler o carrinho agora."); return; }
       trackCommerce("cart_view");
-      var box = el("div", { class: "box" });
+      // Um único cartão do carrinho por vez: o anterior sai, o novo (atualizado) entra no fim da conversa.
+      if (cartBoxEl && cartBoxEl.parentNode) cartBoxEl.parentNode.removeChild(cartBoxEl);
+      var box = el("div", { class: "box", "data-cartbox": "1" });
+      cartBoxEl = box;
       box.appendChild(el("h4", { text: "Seu carrinho" }));
       if (!cart.items || !cart.items.length) { box.appendChild(el("div", { text: "Seu carrinho está vazio." })); msgsEl.insertBefore(box, typingEl); scroll(); return; }
       cart.items.forEach(function (i) {
@@ -505,7 +514,7 @@
       box.appendChild(el("div", { class: "sub", text: "Frete e prazo são calculados no carrinho/checkout da loja." }));
       box.appendChild(cartActions());
       msgsEl.insertBefore(box, typingEl); scroll();
-    });
+    }, function () { cartBusy = false; });
   }
   var PROPOSAL_TITLE = { add: "Adicionar ao carrinho", combo: "Combinação sugerida pela ValerIA", remove: "Remover do carrinho", change: "Atualizar quantidade" };
   var PROPOSAL_BTN = { add: "Adicionar ao carrinho", combo: "Adicionar combinação", remove: "Remover do carrinho", change: "Atualizar quantidade" };
@@ -556,7 +565,7 @@
     return box;
   }
 
-  function renderMessage(m) {
+  function renderMessage(m, replay) {
     if (!m || !m.id || state.ids[m.id]) return;
     state.ids[m.id] = true;
     if (typeof m.createdAt === "number" && m.createdAt > state.lastTs) state.lastTs = m.createdAt;
@@ -577,8 +586,12 @@
     if (from === "valeria" && m.cartProposal) { var pb = renderProposal(m.cartProposal); if (pb) msgsEl.insertBefore(pb, typingEl); }
     // Coerência texto×tela: se a ValerIA manda "tocar em Finalizar minha compra no cartão do carrinho" ou descreve o carrinho,
     // o cartão do carrinho (leitura do carrinho oficial da loja) aparece junto — só em mensagens novas, nunca no replay do histórico.
-    if (from === "valeria" && !m.cartProposal && F().cartView && typeof m.createdAt === "number" && Date.now() - m.createdAt < 90000 &&
+    if (!replay && from === "valeria" && !m.cartProposal && !(m.action && m.action.type === "open_cart") && F().cartView && typeof m.createdAt === "number" && Date.now() - m.createdAt < 90000 &&
         /finalizar minha compra|cart[aã]o do carrinho|no seu carrinho/i.test(String(m.text || ""))) showCart();
+    if (from === "valeria" && m.action && m.action.type === "open_cart") {
+      var oc = el("div", { class: "box" }, [el("div", { class: "acts" }, [el("a", { class: "go", href: "/cart", text: "Abrir meu carrinho" })])]);
+      msgsEl.insertBefore(oc, typingEl);
+    }
     var wa = from === "valeria" && m.action ? safeWhatsappUrl(m.action) : null;
     if (wa) {
       // Só abre com o toque do visitante (nova aba); o widget nunca redireciona sozinho.
@@ -626,7 +639,7 @@
           if (!r.ok) { add.disabled = false; add.textContent = "Adicionar ao carrinho"; note.textContent = r.msg || "Não foi possível agora."; if (r.changed) { curCents = r.changed; paintPrice(r.changed, null, false); } return; }
           add.textContent = "✓ Adicionado"; add.disabled = true;
           var mini = el("div", { class: "mini" }, []);
-          if (F().cartView) mini.appendChild(el("a", { href: "#", text: "Ver meu carrinho", onclick: function (e) { e.preventDefault(); showCart(); } }));
+          if (F().cartView) mini.appendChild(el("a", { href: "/cart", text: "Ver meu carrinho" })); // carrinho oficial (hotfix 2026-12-10)
           mini.appendChild(el("a", { href: "/cart", text: "Finalizar", onclick: goCheckout }));
           card.querySelector(".b").appendChild(mini);
         });
@@ -710,7 +723,7 @@
       Array.prototype.forEach.call(menuEl.querySelectorAll("[data-cartview]"), function (b) { b.style.display = state.features.cartView ? "" : "none"; });
       addAiNote();
       addSystem(r.disclosure || "Sou a ValerIA, assistente virtual da Vitre Decor.");
-      (r.messages || []).forEach(renderMessage);
+      (r.messages || []).forEach(function (m) { renderMessage(m, true); }); // histórico = replay (sem efeitos)
       if ((r.messages || []).length) chipsEl.style.display = "none";
       applyState(r.state);
       startPolling();
@@ -748,7 +761,7 @@
         if (r.code === "CHANNEL_DISABLED") { addSystem("O chat foi pausado. Você pode falar com a gente pelo WhatsApp da loja."); return; }
         addSystem("Não consegui enviar agora. Tente novamente."); return;
       }
-      (r.messages || []).forEach(renderMessage);
+      (r.messages || []).forEach(function (m) { renderMessage(m); }) /* nunca passar o índice como "replay" */;
       applyState(r.state);
       if (r.reason === "HUMAN" && !r.aiReplied) addSystemOnce("hum", "Sua mensagem foi entregue à equipe da Vitre Decor.");
       if (r.reason === "AI_UNAVAILABLE") showHandoffForm();
@@ -763,7 +776,7 @@
   function poll() {
     if (!state.token) return;
     api("/poll?after=" + encodeURIComponent(String(state.lastTs)), {}).then(function (r) {
-      if (r.ok) { (r.messages || []).forEach(renderMessage); applyState(r.state); }
+      if (r.ok) { (r.messages || []).forEach(function (m) { renderMessage(m); }) /* nunca passar o índice como "replay" */; applyState(r.state); }
       else if (r.__status === 401) { stopPolling(); }
     }).catch(function () {});
   }

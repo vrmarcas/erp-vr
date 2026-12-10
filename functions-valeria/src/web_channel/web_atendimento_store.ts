@@ -49,10 +49,11 @@ export interface PublicMessage {
   cartProposal?: CartProposal | null;
 }
 
-export interface MessageAction { type: "whatsapp"; url: string; label: string; nome?: string | null }
+export type MessageAction = { type: "whatsapp"; url: string; label: string; nome?: string | null } | { type: "open_cart"; label: string };
 
 function safeAction(a: unknown): MessageAction | null {
   const o = a as Record<string, unknown> | null;
+  if (o && o.type === "open_cart") return { type: "open_cart", label: "Abrir meu carrinho" };
   if (!o || o.type !== "whatsapp" || typeof o.url !== "string" || typeof o.label !== "string") return null;
   if (!/^https:\/\/wa\.me\/55\d{10,11}\?text=[^\s]{1,2000}$/.test(o.url)) return null;
   return { type: "whatsapp", url: o.url, label: o.label.slice(0, 60), nome: typeof o.nome === "string" && o.nome ? o.nome.slice(0, 40) : null };
