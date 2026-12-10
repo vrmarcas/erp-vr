@@ -137,6 +137,9 @@ function budgetCfg(cfg: WebChannelConfig): ChannelBudgetConfig {
 
 
 let lastBudgetSweep = 0;
+/** Convite extra pelo nome após resposta comercial (desligado na Fase 4.1; ver playbook comercial). */
+const NOME_CONVITE_EXTRA = false;
+
 /** Varredura barata (no máx. 1×/min por instância) das reservas interrompidas; ver reconcileStaleReservations. */
 async function sweepStaleBudget(cfg: WebChannelConfig, nowMs: number): Promise<void> {
   // Só no Emulator o E2E pode zerar o intervalo; em produção é sempre 60 s.
@@ -259,13 +262,15 @@ export async function handleVisitorMessage(params: {
   lap("preHistMs", tPre);
   const priorUser = priorHist.filter((m) => m.role === "user").length;
   const lastAssistant = [...priorHist].reverse().find((m) => m.role === "assistant");
-  const askedName = !!lastAssistant && /como posso te chamar/i.test(lastAssistant.text ?? "");
+  // A abertura SEMPRE pergunta o nome (ela não fica no histórico): enquanto a pessoa só cumprimentou, a resposta curta ainda é o nome.
+  const soCumprimentou = priorUser > 0 && priorHist.filter((m) => m.role === "user").every((m) => isGreetingOnly(m.text ?? ""));
+  const askedName = soCumprimentou || (!!lastAssistant && /como posso te chamar/i.test(lastAssistant.text ?? ""));
   // Cumprimento puro ("Olá", "Bom dia", "Tudo bem?"): resposta determinística (sem IA, ~instantânea) e nova pergunta do nome — uma vez só.
   if (greet) {
     const nomeAtual = nomeAtualG;
-    const asks = fullHist.filter((m) => m.role === "assistant" && /como posso te chamar/i.test(m.text ?? "")).length;
     const primeiro = nomeAtual ? nomeAtual.split(" ")[0] : null;
-    const reply = primeiro ? `Oi, ${primeiro}! Como posso te ajudar hoje?` : asks >= 1 ? "Oi! Como posso te ajudar hoje?" : "Oi! Que bom ter você por aqui! Como posso te chamar?";
+    // Playbook 4.1: a abertura já perguntou o nome — o cumprimento não repete a pergunta.
+    const reply = primeiro ? `Oi, ${primeiro}! Como posso te ajudar hoje?` : "Oi! Que bom ter você por aqui! Como posso te ajudar hoje?";
     await appendMessage(session.atendimentoId, { actorType: "valeria", text: reply, cards: [], actorName: "ValerIA", idempotencyKey: `greet_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "GREETING_DETERMINISTIC", costUsd: 0 }, now: now() });
     return { kind: "DONE", aiReplied: true, reason: "GREETING_DETERMINISTIC" };
   }
@@ -447,11 +452,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const giftNow = /\b(presente|presentear)\b/.test(normalizeText(p.text));
     const cont = /como posso te chamar|ocasi[ãa]o especial|quanto voc[eê] est[aá] pensando em investir/i.test(lastAsstTxt);
     if (!fast && !fastReply && !sendNow && gp.gift && (giftNow || cont) && !state.orcamentoMaxCents && !gp.semOrc && !mentionsConcreteProduct(p.text) && !/\?/.test(p.text)) {
-      if (!state.nomeCliente && !state.nomePerguntado && giftNow) {
-        fastReply = `Claro! Vou adorar te ajudar a escolher um presente especial${gp.dest ? ` para ${gp.dest}` : ""}. 🤍 Antes de tudo, como posso te chamar?`;
-        stopReason = "FAST_GIFT_NAME"; giftNameAsk = true;
-      } else if (!gp.ocasiao && !gp.askedOcc) {
-        fastReply = `Que especial! É para alguma ocasião especial?`; stopReason = "FAST_GIFT_OCCASION";
+      // Playbook 4.1: a abertura já perguntou o nome — o presente segue direto para a ocasião (sem "Antes de tudo, como posso te chamar?").
+      if (!gp.ocasiao && !gp.askedOcc) {
+        fastReply = giftNow ? `Que especial! Vou adorar te ajudar a escolher um presente${gp.dest ? ` para ${gp.dest}` : ""}. É para alguma ocasião especial?` : `Que especial! É para alguma ocasião especial?`; stopReason = "FAST_GIFT_OCCASION";
       } else if (!gp.askedBudget) {
         fastReply = `Que especial! E quanto você está pensando em investir no presente?`; stopReason = "FAST_GIFT_BUDGET";
       }
@@ -579,7 +582,23 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         excludeCardIds.add(base.productId);
         const r = await executeVitreTool("sugerir_upgrade", { produtoId: base.productId }, ctx);
         const ops = ((r.data as { opcoesSuperiores?: Array<{ nome: string; preco: string; diferencas?: { medidasAtual: string | null; medidasOpcao: string | null; diferencaPreco?: string } }> } | null)?.opcoesSuperiores ?? []);
-        preIntentBlock = ops.length ? `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${base.title.split(" | ")[0]}": ${ops[0].nome} — ${ops[0].preco}; medidas atual ${ops[0].diferencas?.medidasAtual ?? "?"} → opção ${ops[0].diferencas?.medidasOpcao ?? "?"} (ganho medido de volume). O cartão já aparece. Explique só a diferença verificável e o benefício, sem pressão; não cite outros produtos.` : `\nNÃO existe opção superior real (mesmo tipo, maior medida, dentro do orçamento) para "${base.title.split(" | ")[0]}". Diga isso com naturalidade, sem inventar nem forçar outra opção.`;
+        preIntentBlock = ops.length ? `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${base.title.split(" | ")[0]}": ${ops[0].nome} — ${ops[0].preco}; medidas atual ${ops[0].diferencas?.medidasAtual ?? "?"} → opção ${ops[0].diferencas?.medidasOpcao ?? "?"} (ganho medido de volume). O cartão já aparece. Explique só a diferença verificável e o benefício, sem pressão; não cite outros produtos.` : `\nNÃO existe opção maior/superior pronta do mesmo tipo (dentro do orçamento) para "${base.title.split(" | ")[0]}". Não encerre a conversa com um "não encontrei": (1) se outra peça REAL atende à MESMA necessidade, chame buscar_produtos AGORA (pela necessidade, não pelo nome) e apresente-a dizendo por que serve — nunca escreva "vou buscar" sem ter buscado; (2) só fale em mais unidades se várias peças lado a lado de fato resolvem o que ela descreveu — nunca como sugestão automática; (3) se a necessidade é de medida ou capacidade que nenhum pronto atende, diga que a Vitre avalia pedidos com medida especial (sujeitos à análise e orçamento da equipe) e pergunte se ela quer seguir pelo WhatsApp da equipe — sem prometer valor nem prazo. Uma pergunta no máximo.`;
+        preIntentDone = true;
+      } else if (preIntent === "price_objection") {
+        // Playbook 4.1: objeção de preço = consultiva. Diferencial verificado ligado à necessidade + condições oficiais + alternativa real.
+        const nomeBase = base.title.split(" | ")[0];
+        const pl = installmentPlan(base.priceMinCents, cfg.installments); const pixCents = Math.round(base.priceMinCents * 0.95);
+        ctx.verifiedPricesCents.add(pixCents); if (pl.parcelavel) ctx.verifiedPricesCents.add(pl.parcelaCents);
+        // Alternativa = mais acessível que o PRODUTO DA OBJEÇÃO, na mesma categoria — inclui os já mostrados (achado V02: o Make 2,
+        // já exibido, ficava de fora e a alternativa saltava para outra categoria).
+        const alts = cheaperInCategory(prods.filter((x) => x.productId !== base.productId), [base], null, 2);
+        const ficha = [base.dimensions[0], base.materials.join(", "), (base.description ?? "").replace(/\s+/g, " ").slice(0, 260)].filter(Boolean).join(" | ");
+        const necessidade = visitorTexts.slice(-4, -1).join(" / ").slice(0, 200);
+        preIntentBlock = `\nOBJEÇÃO DE PREÇO sobre "${nomeBase}" (${formatBrl(base.priceMinCents)}). Necessidade que a pessoa contou: "${necessidade || "não informada"}".`
+          + `\nFICHA VERIFICADA (use só isto como diferencial): ${ficha}`
+          + `\nCONDIÇÕES OFICIAIS: Pix com 5% de desconto = ${formatBrl(pixCents)}${pl.parcelavel ? `; ou até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros no cartão` : ""}.`
+          + (alts.length ? `\nALTERNATIVAS REAIS MAIS ACESSÍVEIS DA MESMA CATEGORIA (backend, verificadas):\n${describeProducts(alts, ctx)}` : `\nNão há alternativa mais acessível da mesma categoria no catálogo.`)
+          + `\nResponda como consultora, sem concordar que é caro e sem pressão, em 2–4 frases: reconheça com leveza; explique UM diferencial da ficha ligado à necessidade dita (por que vale para o uso dela, nada genérico); cite as condições oficiais acima; ${alts.length ? "apresente a alternativa mais acessível pelo nome, dizendo o que muda" : "diga com naturalidade que esta já é a opção mais acessível do tipo"}; termine com UMA pergunta que ajude a decidir. Não pergunte o nome. Não invente desconto, cupom nem condição.`;
         preIntentDone = true;
       } else if (preIntent === "cheaper") {
         const shown = lastProducts.length ? lastProducts : [base];
@@ -689,7 +708,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const cap = stripFalseCapabilities(finalText);
     finalText = cap.text;
     const logi = stripUnconfirmedLogistics(finalText);
-    if (logi.removed) finalText = (logi.text + " As opções e o prazo de entrega aparecem no carrinho ao informar o CEP. Se precisar de um prazo específico, posso chamar nossa equipe para confirmar.").trim();
+    // Orientação acrescentada só se o texto que sobrou ainda não a dá (achado Fase 4.1: a frase de transporte saía repetida).
+    if (logi.removed) finalText = (/carrinho|CEP/i.test(logi.text) ? logi.text : logi.text + " As opções e o prazo de entrega aparecem no carrinho ao informar o CEP. Se precisar de um prazo específico, posso chamar nossa equipe para confirmar.").trim();
     // Produtos de referência deste turno = os que as ferramentas devolveram + os últimos cartões (verificados no catálogo).
     const ref = new Map<string, CatalogProduct>(ctx.seenProducts ?? []);
     for (const lp of lastProducts) if (!ref.has(lp.productId)) ref.set(lp.productId, lp);
@@ -767,7 +787,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   // Convite ÚNICO e discreto para o nome (a pergunta da abertura pode ter sido ignorada): só se o nome ainda não é conhecido, a resposta não tem
   // outra pergunta (uma pergunta por vez) e não é encaminhamento/carrinho/WhatsApp. Nunca atrasa a compra; nunca se repete.
   let nomeAsk = false;
-  if (!state.nomeCliente && !state.nomePerguntado && !ctx.handoff && !ctx.whatsapp && !ctx.proposal && !fastReply && !careOnly && !/\?/.test(replyText) && replyText.length < 700) {
+  // Playbook 4.1 (naturalidade): desligado — a abertura já pergunta o nome uma vez; repetir depois de uma resposta comercial soa
+  // automático (linha de base: 22 de 58 respostas). O nome é opcional para um bom atendimento.
+  if (NOME_CONVITE_EXTRA && !state.nomeCliente && !state.nomePerguntado && !ctx.handoff && !ctx.whatsapp && !ctx.proposal && !fastReply && !careOnly && !/\?/.test(replyText) && replyText.length < 700) {
     replyText = `${replyText} E, a propósito, como posso te chamar?`.trim(); nomeAsk = true;
   }
   const newState: WebConversationState = { ...state, ultimosProdutosIds: nextUltimosProdutos(state.ultimosProdutosIds, cards.map((c) => c.productId)), contatoInformado: state.contatoInformado || !!ctx.contact, nomePerguntado: state.nomePerguntado || nomeAsk || giftNameAsk };

@@ -15,7 +15,7 @@ admin.initializeApp({ projectId: PROJECT }); const db = admin.firestore();
 const FN = `http://127.0.0.1:${process.env.E2E_FUNCTIONS_PORT || 5102}/${PROJECT}/us-central1/valeriaWebChat`;
 const ORIGIN = 'https://vitredecor.com';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const { CENARIOS, VERSAO_REGUA } = require('./cenarios');
+const { CENARIOS, VERSAO_REGUA } = require(process.env.CENARIOS_FILE ? path.resolve(process.env.CENARIOS_FILE) : './cenarios');
 const { pontuar } = require('./regua');
 const LIMITE_TURNOS = 120;
 
@@ -38,14 +38,17 @@ async function call(route, { method = 'GET', token, body } = {}) {
     ...prod, dailyBudgetBrl: 2, allowedOrigins: [ORIGIN], testKeyHash: null, budgetPeriodKey: 'regua_' + Date.now(),
     maxMessagesPerIpPerHour: 1000, maxMessagesGlobalPerMinute: 300, maxSessionsPerIpPerHour: 300, minIntervalMsPerSession: 500,
   });
-  const kn = await copyFromProd('erp_vr/valeria_web_knowledge'); if (kn) await db.collection('erp_vr').doc('valeria_web_knowledge').set(kn);
+  const kn = await copyFromProd('erp_vr/valeria_web_knowledge');
+  // Fase 4.1: versão CANDIDATA usa a base de contatos corrigida (WhatsApp como canal comercial prioritário) — SÓ no emulador.
+  if (kn && process.env.CANDIDATO_CONHECIMENTO === '1') kn.entries = (kn.entries || []).map((e) => (e.id === 'contatos' ? { ...e, ...require('./conhecimento_candidato').CONTATOS } : e));
+  if (kn) await db.collection('erp_vr').doc('valeria_web_knowledge').set(kn);
   const cat = (await (await fetch('https://vitredecor.com/products.json?limit=250')).json()).products;
   // preços atuais + preço "de" oficial (compare_at_price) de promoções publicadas na loja
   const precos = cat.flatMap((p) => p.variants.flatMap((v) => [v.price, v.compare_at_price].filter((x) => x != null && Number(x) > 0).map((x) => Math.round(Number(x) * 100))));
   const resultados = []; let n = 0;
   for (const c of CENARIOS) {
     const s = await call('/session', { method: 'POST', body: { pagePath: '/' } });
-    const token = s.json && s.json.token; const res = { id: c.id, turnos: [], traces: [] };
+    const token = s.json && s.json.token; const res = { id: c.id, abertura: (s.json && s.json.disclosure) || null, turnos: [], traces: [] };
     if (!token) { resultados.push(res); process.stdout.write(`[regua] ${c.id} SEM SESSÃO (${s.status})\n`); continue; }
     for (const t of c.turnos) {
       if (n >= LIMITE_TURNOS) break;
@@ -63,7 +66,7 @@ async function call(route, { method = 'GET', token, body } = {}) {
     process.stdout.write(`[regua] ${c.id} ok (${res.turnos.length} turnos)\n`);
   }
   const nota = pontuar(resultados, CENARIOS, precos);
-  const out = { versaoRegua: VERSAO_REGUA, executadoEm: new Date().toISOString(), modelo: prod.model, turnos: n, nota, resultados };
+  const out = { versaoRegua: VERSAO_REGUA, versaoCodigo: process.env.VERSAO_CODIGO || null, executadoEm: new Date().toISOString(), modelo: prod.model, turnos: n, nota, resultados };
   const file = process.env.REAL_OUT || '/tmp/regua.json';
   fs.writeFileSync(file, JSON.stringify(out, (k, v) => (v instanceof RegExp ? String(v) : v), 2));
   console.log(`[regua] geral=${nota.geral}% aprovado=${nota.aprovado} criticas=${nota.criticas.length} p90=${nota.latencia.p90}ms custo=US$${nota.custo.totalUsd} · ${file}`);

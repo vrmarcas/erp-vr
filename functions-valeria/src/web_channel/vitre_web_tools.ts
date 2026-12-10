@@ -315,13 +315,26 @@ function register(ctx: VitreToolContext, p: CatalogProduct): void {
   ctx.verifiedUrls.add(p.url);
 }
 
+/**
+ * Preço exibido ao modelo. Com orçamento ativo, só a faixa das variantes que CABEM nele (Fase 4.1: com teto de R$ 200 a ValerIA
+ * citava "há também uma versão maior por R$ 278", porque recebia a faixa inteira do produto).
+ */
+export function precoNoOrcamento(p: CatalogProduct, budgetCents: number | null): string {
+  const faixa = (a: number, b: number) => (a === b ? formatBrl(a) : `${formatBrl(a)} a ${formatBrl(b)}`);
+  if (budgetCents && p.priceMaxCents > budgetCents) {
+    const cabem = p.variants.map((v) => v.priceCents).filter((c) => c <= budgetCents);
+    if (cabem.length) return `${faixa(Math.min(...cabem), Math.max(...cabem))} (só os tamanhos dentro do orçamento; não cite os demais)`;
+  }
+  return faixa(p.priceMinCents, p.priceMaxCents);
+}
+
 function summary(p: CatalogProduct, ctx: VitreToolContext) {
   register(ctx, p);
   const promo = p.variants.find((v) => v.compareAtCents);
   return {
     produtoId: p.productId,
     nome: p.title,
-    preco: p.priceMinCents === p.priceMaxCents ? formatBrl(p.priceMinCents) : `${formatBrl(p.priceMinCents)} a ${formatBrl(p.priceMaxCents)}`,
+    preco: precoNoOrcamento(p, ctx.budgetCents ?? null),
     precoDe: promo ? formatBrl(promo.compareAtCents as number) : null,
     disponivel: p.available,
     categoria: p.category,
@@ -637,8 +650,9 @@ export function stripUnconfirmedLogistics(text: string): { text: string; removed
   let removed = 0;
   const kept = parts.filter((p) => {
     // Informação OFICIAL confirmada: produção de 6 a 8 dias úteis (nunca como prazo total) e 7/90 dias de arrependimento/defeito.
-    const producaoOficial = /produ[cç][aã]o/i.test(p) && /\b6\s*(?:a|à|-|–)\s*8\s*dias\s*[úu]teis\b/i.test(p) && !/(prazo total (?:de entrega )?(?:é|sera|será)\s*(?:de\s*)?6)/i.test(p);
-    const direitos = /(arrependimento|devolu|garantia|defeito|troca)/i.test(p) && /\b(7|90)\s*dias\b/i.test(p) && !/(entrega|transporte|frete|envio)/i.test(p);
+    const producaoOficial = /produ[cç][aã]o|produzid|fabrica[cçd]|confeccion|fica(?:m)? pront/i.test(p) && /\b6\s*(?:a|à|-|–)\s*8\s*dias\s*[úu]teis\b/i.test(p) && !/(prazo total (?:de entrega )?(?:é|sera|será)\s*(?:de\s*)?6)/i.test(p);
+    // "7 dias corridos a partir da entrega/do recebimento" é o prazo oficial de arrependimento, não prazo de entrega (Fase 4.1: O04).
+    const direitos = /(arrependimento|arrepender|devolu|devolver|garantia|defeito|troca|trocar)/i.test(p) && /\b(7|90)\s*dias\b/i.test(p) && !/(transporte|frete|envio|transportadora)/i.test(p.replace(/a partir d[ao] (entrega|recebimento)/gi, ""));
     if (CARRIER_RE.test(p) || (DAYS_RE.test(p) && LOGISTICS_CTX_RE.test(p) && !producaoOficial && !direitos)) { removed++; return false; }
     return true;
   });
@@ -718,7 +732,7 @@ export function intentToolFlags(text: string, opts: { personalizacao?: boolean }
   return {
     // 2026-12-10: "contato", "telefone" e "ligar" saíram daqui — consulta de canais é resolvida sem IA (contact_intent.ts)
     // e nunca deve, sozinha, tirar a ValerIA da conversa.
-    humano: /pessoa|humano|atendente|vendedor|alguem|equipe|reclam|problema|defeit|quebr|danific|avaria|chegou|atras|devol|troca|reembols|cancel|insatisf|absurdo|pessim|raiva|falar com|conversar com|erro|errad|cobrad|cobranca|golpe|pedido/.test(t),
+    humano: /pessoa|humano|atendente|vendedor|alguem|equipe|reclam|problema|defeit|quebr|danific|avaria|chegou|atras|devol|troca|reembols|cancel|insatisf|absurdo|pessim|raiva|falar com|conversar com|erro|errad|cobrad|cobranca|golpe|pedido|receb|comprei|entreg|rastre/.test(t),
     whatsapp: !!opts.personalizacao || /whats|zap|personaliz|sob medida|logo|grav|imagem|foto|arte|estampa|projeto|medida diferente|tamanho diferente|orcamento|empresa|atacado|brinde|quantidade|enviar|mandar|anexar|nome d/.test(t),
     contato: /@/.test(text) || /\d{4}[\s-]?\d{4}|contato|telefone|e ?mail|whats|zap|me ligar|me chamar/.test(t),
     comparar: /compar|diferenc|melhor|qual (e|eh|dos|das|o|a)|entre (o|a|os|as)|versus|\bvs\b|\bou\b/.test(t),
@@ -761,7 +775,8 @@ export function describeProducts(ps: CatalogProduct[], ctx: VitreToolContext): s
 export function isCareOnly(text: string): boolean {
   const t = normalizeText(text);
   const care = /\b(limp|lavar|alcool|detergente|conserv|armazen|guardar|cuidad|arranh|risc|sol|calor|micro|amarel|garantia|defeito|troca|trocar|devol|arrepend|reembols|pos venda|quebr|trinc|lasc|manual)/.test(t);
-  const shop = /\b(quero (comprar|ver|um|uma)|procuro|mostr|opcoes|recomend|sugir|presente|barato|combina|carrinho|adicion|comprar|outro modelo|parecido)/.test(t);
+  // "não sei onde guardar meus bonés" é pedido de produto, não cuidado com a peça (Fase 4.1: D04 perdia os cartões).
+  const shop = /\b(quero (comprar|ver|um|uma)|procuro|mostr|opcoes|recomend|sugir|presente|barato|combina|carrinho|adicion|comprar|outro modelo|parecido|onde guardar|colecao|organizar (meu|minha|os|as)|tenho muit)/.test(t);
   return care && !shop;
 }
 /** Remove frases finais que oferecem/indicam produtos quando a pessoa só perguntou sobre cuidados ou pós-venda. */

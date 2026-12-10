@@ -370,10 +370,21 @@ const SYNONYMS: Record<string, string[]> = {
   closet: ["bolsa", "bone", "colar", "escadinha"], organizar: ["organizador"], organizacao: ["organizador"],
 };
 
+/**
+ * Singular simples do português para a busca por prefixo (Fase 4.1): "bandejas" não casava com "Bandeja" e a ValerIA
+ * respondia "não encontrei bandejas" (achado da validação inédita; o defeito já existia). "colares" → "colar", "bonés" → "bone".
+ */
+export function singular(t: string): string {
+  if (t.length >= 6 && /(r|z|l)es$/.test(t)) return t.slice(0, -2);
+  if (t.length >= 6 && /[ae]is$/.test(t)) return t.slice(0, -2) + "l"; // laterais → lateral, papeis → papel
+  if (t.length >= 5 && t.endsWith("s") && !t.endsWith("ss")) return t.slice(0, -1);
+  return t;
+}
+
 export function tokenize(q: string): string[] {
   const base = normalizeText(q).split(" ").filter((t) => t.length >= 2 && !STOPWORDS.has(t));
   const out = new Set(base);
-  for (const t of base) for (const s of SYNONYMS[t] ?? []) out.add(s);
+  for (const t of base) { const sg = singular(t); if (sg !== t && sg.length >= 3) out.add(sg); for (const s of [...(SYNONYMS[t] ?? []), ...(SYNONYMS[sg] ?? [])]) out.add(s); }
   return Array.from(out);
 }
 
@@ -388,7 +399,7 @@ export function searchProducts(products: CatalogProduct[], query: string, f: Sea
   const tokens = tokenize(query);
   // Termos digitados (sem sinônimos): produto cujo título tem TODOS eles é muito mais relevante.
   // Achado da homologação real: "porta vinho" trazia qualquer "Porta …" junto.
-  const baseTokens = normalizeText(query).split(" ").filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+  const baseTokens = normalizeText(query).split(" ").filter((t) => t.length >= 2 && !STOPWORDS.has(t)).map(singular);
   const limite = Math.min(Math.max(f.limite ?? 5, 1), 8);
   const scored = products
     .filter((p) => (f.somenteDisponiveis === false ? true : p.available))

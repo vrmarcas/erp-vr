@@ -6,12 +6,29 @@
 import { normalizeText, type CatalogProduct } from "./shopify_catalog";
 import { usageGroups, typeKey } from "./commerce";
 
-export type PreIntent = "complement" | "upgrade" | "cheaper";
+export type PreIntent = "complement" | "upgrade" | "cheaper" | "price_objection";
+
+/**
+ * Fase 4.1 (playbook comercial) — OBJEÇÃO DE PREÇO ("achei caro", "tá salgado", "fora do meu orçamento"): não é pedido de
+ * produto mais barato nem motivo para encerrar a recomendação. O backend junta os dados verificados (diferencial da ficha,
+ * Pix e parcelas oficiais, alternativas reais da mesma categoria) e o modelo só redige uma resposta consultiva.
+ */
+export function isPriceObjection(text: string): boolean {
+  const t = normalizeText(text);
+  if (t.length > 120) return false;
+  if (/\bmais car[oa]\b/.test(t)) return false; // "qual o mais caro?" é escolha/comparação, não objeção
+  return /\b(achei|acho|ta|esta|esta um pouco|ficou|meio|muito|bem|um pouco|e)\s+(um pouco |meio |bem |muito )?(car[oa]|caro demais|salgad[oa]|puxad[oa])\b|\bcar[oa] demais\b|\bcar[ií]ssim[oa]\b|\bsalgad[oa]\b|\bfora do (meu )?orcamento\b|\bnao cabe no (meu )?(bolso|orcamento)\b|\bpesad[oa] (pro|para o) (meu )?bolso\b|\bacima do (meu )?orcamento\b/.test(t);
+}
+
+/** "É pequeno demais", "não cabe minha coleção": a necessidade é MAIOR do que o produto mostrado — mesmo caminho da opção superior. */
+const SIZE_INSUFFICIENT = /\b(pequen[oa] demais|muito pequen[oa]|pequen[oa] para (minha|meu|a|o)|nao (cabe|comporta|da conta|atende)|cabe pouc|precis[oa] de (algo |um |uma )?(maior|mais espaco)|coleca[oa] (e )?(grande|maior)|tenho muit[oa]s)\b/;
 
 export function detectPreIntent(text: string): PreIntent | null {
   const t = normalizeText(text);
   if (t.length > 140) return null;
   if (detectPickAmongShown(text)) return null; // escolha entre os mostrados: tratada antes (web_turn), nunca busca nova
+  if (isPriceObjection(text)) return "price_objection";
+  if (SIZE_INSUFFICIENT.test(t)) return "upgrade";
   if (/\b(mais barat|mais em conta|mais econom|opcao mais barata|algo (mais )?barato|menor preco)/.test(t)) return "cheaper";
   if (/\b(melhor|mais completo|mais completa|superior|mais robusto|mais robusta|maior|premium|upgrade)\b/.test(t) && /\b(tem|existe|algo|alguma|uma|um|opcao|versao|modelo|que)\b/.test(t) && !/\b(qual|diferenca|compar)/.test(t)) return "upgrade";
   if (/\b(o que|oq|qual|quais|algo|alguma coisa)\b.{0,25}\b(combina|complementa|acompanha|vai bem|completa)|\bcombina com (ele|ela|isso|esse|essa|este|esta|o |a )|\bcomplement/.test(t)) return "complement";

@@ -1,0 +1,141 @@
+| Competência | Antes | Depois | Variação |
+|---|---|---|---|
+| Precisão das informações | 90.9% | 100% | +9.1 p.p. |
+| Compreensão das necessidades | 88.9% | 100% | +11.1 p.p. |
+| Qualidade das recomendações | 90.9% | 100% | +9.1 p.p. |
+| Tratamento de objeções | 83.3% | 100% | +16.7 p.p. |
+| Argumentação comercial | 78.6% | 100% | +21.4 p.p. |
+| Continuidade das conversas | 83.3% | 100% | +16.7 p.p. |
+| Condução para compra | 100% | 100% | 0 p.p. |
+| Naturalidade | 98.2% | 99.1% | +0.9 p.p. |
+| Encaminhamento humano | 100% | 100% | 0 p.p. |
+| Latência e custo | 84% | 92% | +8 p.p. |
+| **Nota geral** | **92.4%** | **98.6%** | **+6.2 p.p.** |
+{
+  "resumo": {
+    "antes": {
+      "geral": 92.4,
+      "aprovado": false,
+      "reprovacoes": [
+        "p90 9897 ms > 8000 ms"
+      ],
+      "criticas": [],
+      "latencia": {
+        "p50": 4514,
+        "p90": 9897,
+        "max": 13698,
+        "turnos": 25
+      },
+      "custo": {
+        "totalUsd": 0.010811,
+        "respostasComIa": 22,
+        "medioUsd": 0.000491
+      },
+      "turnos": 25,
+      "nomeRepetido": 11,
+      "naturalidadeAjustada": 90.3,
+      "tamanhoMedio": 240,
+      "acima450": 1,
+      "acima8s": 4
+    },
+    "depois": {
+      "geral": 98.6,
+      "aprovado": true,
+      "reprovacoes": [],
+      "criticas": [],
+      "latencia": {
+        "p50": 4071,
+        "p90": 7275,
+        "max": 9569,
+        "turnos": 25
+      },
+      "custo": {
+        "totalUsd": 0.003657,
+        "respostasComIa": 22,
+        "medioUsd": 0.000166
+      },
+      "turnos": 25,
+      "nomeRepetido": 0,
+      "naturalidadeAjustada": 99.3,
+      "tamanhoMedio": 263,
+      "acima450": 1,
+      "acima8s": 2
+    }
+  },
+  "mudancasPorCenario": [
+    {
+      "id": "V01",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T1 latencia_custo: resposta ≤ 8 s",
+        "T2 objecoes: contém /Pix|parcel|sem juros/i",
+        "T2 argumentacao: contém /Pix|parcel|sem juros/i",
+        "T2 objecoes: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+        "T2 argumentacao: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i"
+      ]
+    },
+    {
+      "id": "V03",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T1 objecoes: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+        "T1 argumentacao: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i"
+      ]
+    },
+    {
+      "id": "V06",
+      "novasFalhas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ],
+      "corrigidas": []
+    },
+    {
+      "id": "V08",
+      "novasFalhas": [
+        "T1 naturalidade: tamanho ≤ 600 caracteres"
+      ],
+      "corrigidas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ]
+    },
+    {
+      "id": "V09",
+      "novasFalhas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ],
+      "corrigidas": []
+    },
+    {
+      "id": "V10",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T1 recomendacao: não contém /R\\$\\s?(1[6-9]\\d|[2-9]\\d\\d|\\d{4}),/i",
+        "T1 precisao: não contém /R\\$\\s?(1[6-9]\\d|[2-9]\\d\\d|\\d{4}),/i"
+      ]
+    },
+    {
+      "id": "V11",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T1 necessidades: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+        "T1 naturalidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i"
+      ]
+    },
+    {
+      "id": "V16",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T2 naturalidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+        "T2 continuidade: não contém /como posso te chamar|qual (é )?o seu nome|qual seu nome/i",
+        "T3 latencia_custo: resposta ≤ 8 s"
+      ]
+    },
+    {
+      "id": "V17",
+      "novasFalhas": [],
+      "corrigidas": [
+        "T1 latencia_custo: resposta ≤ 8 s"
+      ]
+    }
+  ]
+}

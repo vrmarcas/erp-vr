@@ -117,9 +117,10 @@ export interface GiftProgress { gift: boolean; dest: string | null; ocasiao: boo
 export function giftProgress(userTexts: string[], assistantTexts: string[]): GiftProgress {
   const u = userTexts.map((t) => normalizeText(t));
   const all = u.join(" | ");
-  const m = all.match(/\b(?:para|pra)\s+(?:a |o )?(?:minha|meu|um|uma)\s+(irma|irmao|mae|pai|avo|avos|tia|tio|amig[ao]|namorad[ao]|espos[ao]|marido|filh[ao]|prim[ao]|sogr[ao]|chefe|colega|madrinha|padrinho|noiv[ao]|cunhad[ao]|genro|nora)\b/);
+  const m = all.match(/\b(?:para|pra)\s+(?:a |o )?(minha|meu|um|uma)\s+(irma|irmao|mae|pai|avo|avos|tia|tio|amig[ao]|namorad[ao]|espos[ao]|marido|filh[ao]|prim[ao]|sogr[ao]|chefe|colega|madrinha|padrinho|noiv[ao]|cunhad[ao]|genro|nora)\b/);
   let dest: string | null = null;
-  if (m) { const w = m[1]; const orig = w === "irma" ? "irmã" : w === "mae" ? "mãe" : w === "avo" ? "avó" : w; dest = `${FEM.has(w) || /a$/.test(w) && w !== "chefe" ? "sua" : "seu"} ${orig}`; }
+  // Gênero pelo possessivo dito ("minha chefe", "meu colega"); sem possessivo, pela palavra (Fase 4.1: "minha chefe" virava "seu chefe").
+  if (m) { const w = m[2]; const orig = w === "irma" ? "irmã" : w === "mae" ? "mãe" : w === "avo" ? "avó" : w; const fem = m[1] === "minha" || m[1] === "uma" ? true : m[1] === "meu" || m[1] === "um" ? false : FEM.has(w) || /a$/.test(w); dest = `${fem ? "sua" : "seu"} ${orig}`; }
   return {
     gift: /\b(presente|presentear)\b/.test(all),
     dest,
@@ -181,7 +182,7 @@ export function buildContextBlock(params: {
     linhas.push("  Se a mensagem atual for um assunto novo, NÃO retome esses produtos.");
   }
   if (state.orcamentoMaxCents) {
-    linhas.push(`ORÇAMENTO DO CLIENTE: até ${formatBrl(state.orcamentoMaxCents)} por unidade. As buscas e os cartões já vêm dentro desse valor; não ofereça nada acima sem o cliente pedir e não mencione este mecanismo — fale só "dentro do seu orçamento".`);
+    linhas.push(`ORÇAMENTO DO CLIENTE: até ${formatBrl(state.orcamentoMaxCents)} por unidade. As buscas e os cartões já vêm dentro desse valor; não ofereça nada acima sem o cliente pedir (nem tamanho/variante acima do valor) e não mencione este mecanismo — fale só "dentro do seu orçamento".`);
   }
   if (state.quantidade && state.quantidade > 1) {
     linhas.push(`QUANTIDADE MENCIONADA: ${state.quantidade} unidades. Total = preço unitário × ${state.quantidade}:`);

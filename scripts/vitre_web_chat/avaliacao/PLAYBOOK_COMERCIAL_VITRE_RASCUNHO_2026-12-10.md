@@ -1,4 +1,4 @@
-# Playbook comercial da Vitre Decor para a ValerIA — RASCUNHO para avaliação
+# Playbook comercial da Vitre Decor para a ValerIA — versão 1.1 (decisões aprovadas; aplicação em teste, não publicada)
 
 **Não publicado.** Nada aqui altera a personalidade, o conhecimento ou o comportamento atual da ValerIA antes da sua aprovação.
 Fontes usadas (somente oficiais): base de conhecimento confirmada pelo responsável (09/12/2026), descrições públicas dos
@@ -125,7 +125,14 @@ Usar o argumento que **combina com a necessidade dita**, um ou dois por resposta
 2. Objeções reconhecidas pelas regras já existentes (Central) acionam o argumento aprovado no contexto, sem chamada extra.
 3. Cada mudança passa pela **régua comercial** (mesmos 42 cenários) e só é publicada se não houver regressão nem falha crítica.
 
-## Pontos para sua decisão
-- Confirmar os argumentos oficiais da seção 7 (especialmente "premium" e "resistente ao uso diário" como linguagem geral).
-- Corrigir a entrada "Contatos oficiais" da base de conhecimento, que hoje cita o e-mail antes do WhatsApp.
-- Informar se há diferenciais não publicados que possam ser usados (ex.: produção própria, acabamento das bordas).
+## Decisões do Gabriel (2026-12-10, Fase 4.1)
+- **"Premium"**: aprovado como posicionamento geral da Vitre.
+- **Resistência e durabilidade**: só quando comprovadas na ficha do produto correspondente (ex.: espessura do acrílico); nunca "inquebrável".
+- **Contatos oficiais**: WhatsApp como canal comercial prioritário; e-mail só se a pessoa pedir. Aplicado na versão de teste;
+  vai para a base oficial junto com a publicação aprovada do playbook.
+- **Objeções de preço**: explicar um diferencial relevante, apresentar condições oficiais (Pix, parcelas), oferecer alternativa
+  compatível, postura consultiva, sem pressão.
+- **Produtos indisponíveis**: alternativas reais e adequadas; mais unidades só quando isso resolve; personalização pelo WhatsApp só
+  quando comercialmente aplicável.
+- **Nome**: perguntado uma única vez (na abertura); o atendimento não depende dele.
+- Diferenciais não publicados: nenhum informado até agora.
