@@ -1,3 +1,4 @@
+import { homologatedModels, resolveActiveModel } from "../valeria_core/model_registry";
 import { INSTALLMENT_RULE_DEFAULT, parseInstallmentRule, type InstallmentRule } from "./installments";
 /**
  * web_channel/web_config.ts — configuração do canal web (chat do site Vitre).
@@ -42,6 +43,8 @@ export interface WebChannelConfig {
   enabled: boolean;
   aiEnabled: boolean;
   model: string;
+  /** Modelos que a administração pode selecionar sem mudar código (validados contra o registro). */
+  modelosHomologados: string[];
   /** Teto diário de IA em REAIS (pedido: R$ 5/dia inicial). */
   dailyBudgetBrl: number;
   /** Câmbio CONSERVADOR usado para converter o teto (margem de segurança: maior que o câmbio real). */
@@ -113,6 +116,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   enabled: false,
   aiEnabled: false,
   model: "gpt-6-luna",
+  modelosHomologados: ["gpt-6-luna"],
   dailyBudgetBrl: 5,
   usdBrlRate: 6.5,
   perTurnReserveUsd: 0.02,
@@ -145,7 +149,8 @@ function clamp(v: unknown, min: number, max: number, dflt: number): number {
 // gpt-5-mini foi DESATIVADO pela OpenAI em 2026-12-11 → fora da lista (nunca fallback). Um config antigo com
 // "gpt-5-mini" passa a usar o padrão (gpt-6-luna). gpt-6.1-terra fica fora até existir o adaptador Responses API
 // (a doc oficial exige Responses para ferramentas no Terra; o chat comercial sempre usa ferramentas).
-const ALLOWED_MODELS = ["gpt-6-luna"];
+// 2026-12-10: escolha entre modelos HOMOLOGADOS (config `modelosHomologados`) ∩ REGISTRADOS no código com adaptador
+// e preço (valeria_core/model_registry.ts). Terra está registrado mas fora da lista homologada padrão.
 
 export function parseWebConfig(raw: Record<string, unknown> | undefined | null): WebChannelConfig {
   const d = DEFAULT_WEB_CONFIG;
@@ -157,7 +162,8 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
   return {
     enabled: r.enabled === true,
     aiEnabled: r.aiEnabled === true,
-    model: typeof r.model === "string" && ALLOWED_MODELS.includes(r.model) ? r.model : d.model,
+    model: resolveActiveModel(r.model, homologatedModels(r.modelosHomologados)),
+    modelosHomologados: homologatedModels(r.modelosHomologados),
     dailyBudgetBrl: clamp(r.dailyBudgetBrl, 0, 200, d.dailyBudgetBrl),
     usdBrlRate: clamp(r.usdBrlRate, 4, 10, d.usdBrlRate),
     perTurnReserveUsd: clamp(r.perTurnReserveUsd, 0.005, 0.1, d.perTurnReserveUsd),
