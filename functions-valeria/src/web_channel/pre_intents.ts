@@ -11,10 +11,36 @@ export type PreIntent = "complement" | "upgrade" | "cheaper";
 export function detectPreIntent(text: string): PreIntent | null {
   const t = normalizeText(text);
   if (t.length > 140) return null;
+  if (detectPickAmongShown(text)) return null; // escolha entre os mostrados: tratada antes (web_turn), nunca busca nova
   if (/\b(mais barat|mais em conta|mais econom|opcao mais barata|algo (mais )?barato|menor preco)/.test(t)) return "cheaper";
   if (/\b(melhor|mais completo|mais completa|superior|mais robusto|mais robusta|maior|premium|upgrade)\b/.test(t) && /\b(tem|existe|algo|alguma|uma|um|opcao|versao|modelo|que)\b/.test(t) && !/\b(qual|diferenca|compar)/.test(t)) return "upgrade";
   if (/\b(o que|oq|qual|quais|algo|alguma coisa)\b.{0,25}\b(combina|complementa|acompanha|vai bem|completa)|\bcombina com (ele|ela|isso|esse|essa|este|esta|o |a )|\bcomplement/.test(t)) return "complement";
   return null;
+}
+
+export type PickCriterion = "cheapest" | "priciest";
+
+/**
+ * Superlativo sobre os produtos JÁ MOSTRADOS ("E o mais barato?", "qual desses é o mais caro?"): é uma ESCOLHA entre
+ * eles, não um pedido de opções novas. Achado da validação real do Luna (2026-12-10): "E o mais barato?" caía em
+ * `detectPreIntent` = "cheaper" (buscar algo mais barato do que o mostrado) e a resposta saía genérica. Comparativos
+ * ("tem algo mais barato?", "outra opção mais em conta") continuam em "cheaper".
+ */
+export function detectPickAmongShown(text: string): PickCriterion | null {
+  const t = normalizeText(text);
+  if (t.length > 80) return null;
+  if (/\b(tem|tenha|existe|existem|algum|alguma|algo|outr[oa]s?|opcoes|mais baratos|mais baratas|mais caros|mais caras|do que|que esse|que essa|que esses|que essas|versao|loja|site|voces)\b/.test(t)) return null;
+  if (/\b(o|a)\s+mais\s+(barat[oa]|em conta|economic[oa])\b|\b(o|a)\s+de\s+menor\s+(preco|valor)\b/.test(t)) return "cheapest";
+  if (/\b(o|a)\s+mais\s+car[oa]\b|\b(o|a)\s+de\s+maior\s+(preco|valor)\b/.test(t)) return "priciest";
+  return null;
+}
+
+/** Escolha determinística entre os produtos mostrados (empate = todos os empatados). */
+export function pickAmongShown(shown: CatalogProduct[], criterion: PickCriterion): CatalogProduct[] {
+  if (shown.length < 2) return [];
+  const prices = shown.map((p) => p.priceMinCents);
+  const alvo = criterion === "cheapest" ? Math.min(...prices) : Math.max(...prices);
+  return shown.filter((p) => p.priceMinCents === alvo);
 }
 
 const words = (s: string) => normalizeText(s).split(" ").filter((w) => w.length >= 4 && !["acrilico", "decor", "para", "com"].includes(w));
