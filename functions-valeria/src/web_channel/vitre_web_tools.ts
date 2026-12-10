@@ -57,6 +57,8 @@ export interface VitreToolContext {
   upsellShown?: boolean;
   complementShown?: boolean;
   roles?: Map<string, "complement" | "upsell">;
+  /** Produtos que o modelo exibiu explicitamente (mostrar_produtos) neste turno. */
+  explicitShown?: Set<string>;
   /** Produtos fora do orçamento que o modelo tentou exibir (nunca viram cartão). */
   blockedByBudget?: string[];
 }
@@ -591,6 +593,7 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         if (!p.available) continue;
         register(ctx, p);
         if (!ctx.cards.some((c) => c.productId === p.productId) && ctx.cards.length < 4) { const card = toCard(p); const role = ctx.roles?.get(p.productId); if (role) card.role = role; ctx.cards.push(card); }
+        (ctx.explicitShown ??= new Set<string>()).add(p.productId); // o modelo pediu para MOSTRAR este produto
         shown.push(p.productId);
       }
       if (!shown.length) return fail("NOT_FOUND", ctx.blockedByBudget?.length ? "produtos acima do orçamento do cliente ou indisponíveis — busque opções dentro do orçamento" : "nenhum dos ids existe no catálogo");
@@ -675,6 +678,25 @@ export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct
     if (out.length >= max) break;
   }
   return out;
+}
+
+const GENERIC_TITLE = new Set(["organizador", "organizadores", "porta", "caixa", "bandeja", "quadro", "decorativo", "decorativa", "maquiagem", "multiuso", "potes", "pote", "suporte", "kit", "conjunto"]);
+/**
+ * Coerência texto × cartões (2026-12-10): um cartão vindo das ferramentas só aparece se a RESPOSTA cita o produto
+ * (nome distintivo, ex.: "Cesena", ou ≥ 60% das palavras do título). Achado real: "Qual desses você recomenda?" exibia
+ * o cartão de um complemento que o texto nem mencionava. `keepAll` = resposta genérica "veja abaixo" (guard).
+ */
+export function coherentCards<C extends { productId: string; title: string }>(cards: C[], replyText: string, keepAll = false): C[] {
+  if (keepAll || !cards.length) return cards;
+  const t = ` ${normalizeText(replyText)} `;
+  const wordsOf = (c: C) => normalizeText(c.title.split(" | ")[0]).split(" ").filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
+  return cards.filter((c) => {
+    const ws = wordsOf(c);
+    if (!ws.length) return true;
+    const distintivas = ws.filter((w) => !GENERIC_TITLE.has(w) && !cards.some((o) => o !== c && wordsOf(o).includes(w)));
+    if (distintivas.some((w) => t.includes(` ${w} `))) return true;
+    return ws.filter((w) => t.includes(` ${w} `)).length / ws.length >= 0.6;
+  });
 }
 
 /** Remove frases que oferecem anotar/deixar contato logo depois de entregar o botão do WhatsApp (oferta redundante). */

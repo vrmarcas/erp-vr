@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.8-fase2";
+  var VERSION = "1.5.9-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -119,6 +119,7 @@
     ".card{flex:0 0 172px;scroll-snap-align:start;background:#fff;border:1px solid #E1ECED;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}",
     ".card img{width:100%;height:132px;object-fit:cover;background:#EEF5F5;display:block}",
     ".card .b{padding:8px 10px 10px;display:flex;flex-direction:column;gap:4px;flex:1}",
+    ".card .sug{align-self:flex-start;font-size:10.5px;font-weight:700;color:#7A5C3E;background:#F6EFE6;border-radius:999px;padding:2px 8px}",
     ".card .n{font-size:12.5px;font-weight:600;line-height:1.3;max-height:3.9em;overflow:hidden}",
     ".card .p{font-size:13.5px;font-weight:700;color:#134F57}.card .de{font-size:11px;color:#7A8E90;text-decoration:line-through;margin-right:4px;font-weight:400}",
     ".card .na{font-size:11px;color:#9A3B3B}",
@@ -601,7 +602,9 @@
     }
     paintPrice(c.priceCents, c.compareAtCents, c.priceMaxCents > c.priceCents);
     var link = el("a", { href: url, text: F().cartAdd ? "Ver detalhes" : "Ver produto", onclick: function () { trackClick(c.productId); } });
-    var body = [el("div", { class: "n", text: String(c.title || "") }), price, c.available === false ? el("div", { class: "na", text: "Indisponível no momento" }) : null];
+    // Sugestão complementar / opção superior: identificada como sugestão (não aparece como item "solto").
+    var tag = c.role === "complement" ? "Sugestão complementar" : c.role === "upsell" ? "Opção superior sugerida" : null;
+    var body = [tag ? el("div", { class: "sug", text: tag }) : null, el("div", { class: "n", text: String(c.title || "") }), price, c.available === false ? el("div", { class: "na", text: "Indisponível no momento" }) : null];
     var card;
     if (F().cartAdd && c.available !== false) {
       var sel = null, qty = 1, variantId = c.variantId ? String(c.variantId) : null;
