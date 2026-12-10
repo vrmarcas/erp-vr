@@ -288,6 +288,22 @@
       ],
       "httpsTrigger": {}
     },
+    "valeriaYeverWebhook": {
+      "platform": "gcfv1",
+      "entryPoint": "valeriaYeverWebhook",
+      "availableMemoryMb": 256,
+      "timeoutSeconds": 30,
+      "minInstances": null,
+      "maxInstances": 3,
+      "ingressSettings": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "secretEnvironmentVariables": [
+        { "key": "YEVER_WEBHOOK_TOKEN" },
+        { "key": "YEVER_API_TOKEN" }
+      ],
+      "httpsTrigger": {}
+    },
     "valeriaWebCatalogSync": {
       "platform": "gcfv1",
       "entryPoint": "valeriaWebCatalogSync",

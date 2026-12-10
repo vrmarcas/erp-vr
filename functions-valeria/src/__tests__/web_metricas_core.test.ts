@@ -1,0 +1,111 @@
+/**
+ * Fase 3.1 — núcleo das métricas (scripts/vitre_web_chat/lib/metricas_core.js): exclusão de testes, período em
+ * dias de Brasília, custo de IA filtrado por período, eventos × conversas, "não medido" ≠ zero, receitas separadas.
+ */
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { computeMetrics, periodo, brtDay } = require("../../../scripts/vitre_web_chat/lib/metricas_core.js");
+
+const ms = (iso: string) => Date.parse(iso);
+const P = { de: "2026-12-01", ate: "2026-12-10" };
+
+const base = () => ({
+  periodo: P,
+  atendimentos: [
+    { id: "real1", createdAt: ms("2026-12-05T15:00:00Z"), nomeInformadoEm: 1 },
+    { id: "real2", createdAt: ms("2026-12-10T23:30:00Z"), requiresHuman: true }, // 20:30 BRT do dia 10 → dentro
+    { id: "teste1", isTeste: true, createdAt: ms("2026-12-06T15:00:00Z") },
+    { id: "velho", createdAt: ms("2026-11-20T15:00:00Z") },
+    { id: "fora", createdAt: ms("2026-12-11T04:00:00Z") }, // 01:00 BRT do dia 11 → fora
+  ],
+  events: [
+    { id: "e1", atendimentoId: "real1", type: "product_recommended", createdAt: ms("2026-12-05T15:01:00Z") },
+    { id: "e2", atendimentoId: "real1", type: "cart_add", quantity: 2, valueCents: 33000, createdAt: ms("2026-12-05T15:02:00Z") },
+    { id: "e2", atendimentoId: "real1", type: "cart_add", quantity: 2, valueCents: 33000, createdAt: ms("2026-12-05T15:02:00Z") }, // duplicado
+    { id: "e3", atendimentoId: "real1", type: "cart_add", quantity: 1, valueCents: 1300, createdAt: ms("2026-12-05T15:03:00Z") },
+    { id: "e4", atendimentoId: "real1", type: "checkout_click", createdAt: ms("2026-12-05T15:04:00Z") },
+    { id: "t1", atendimentoId: "teste1", type: "cart_add", quantity: 5, valueCents: 99900, createdAt: ms("2026-12-06T15:02:00Z") },
+    { id: "t2", atendimentoId: "real2", type: "checkout_click", isTeste: true, createdAt: ms("2026-12-10T23:31:00Z") },
+    { id: "old", atendimentoId: "velho", type: "cart_add", quantity: 1, valueCents: 100, createdAt: ms("2026-11-20T15:02:00Z") },
+  ],
+  traces: [
+    { atendimentoId: "real1", createdAt: ms("2026-12-05T15:01:00Z"), costUsd: 0.002 },
+    { atendimentoId: "teste1", createdAt: ms("2026-12-06T15:01:00Z"), costUsd: 0.5 },
+    { atendimentoId: "velho", createdAt: ms("2026-11-20T15:01:00Z"), costUsd: 9 },
+  ],
+  budgets: [
+    { id: "web_vitre__2026-12-05", costUsdActual: 0.002, calls: 1 },
+    { id: "web_vitre__2026-12-06", costUsdActual: 0.5, calls: 3 },
+    { id: "web_vitre__2026-11-20", costUsdActual: 9, calls: 50 },
+    { id: "chatvolt__2026-12-05", costUsdActual: 100, calls: 1 },
+  ],
+  orders: null as unknown,
+  carts: null as unknown,
+});
+
+describe("métricas comerciais — correções da Fase 3.1", () => {
+  test("exclui conversas de teste e seus eventos; respeita período em dias de Brasília", () => {
+    const m = computeMetrics(base());
+    expect(m.atendimento.conversasReais).toBe(2);
+    expect(m.atendimento.conversasTesteExcluidas).toBe(1);
+    expect(m.atendimento.eventosTesteExcluidos).toBe(2);
+    expect(m.funil.adicoesAoCarrinho).toMatchObject({ eventos: 2, conversas: 1, itens: 3 });
+    expect(m.funil.adicoesAoCarrinho.valorCatalogo).toMatchObject({ medido: true, valor: 34300 });
+    expect(m.funil.cliquesFinalizarCompra).toEqual({ eventos: 1, conversas: 1 });
+  });
+  test("custo de IA filtrado pelo período; real exclui testes; total do canal só do canal web", () => {
+    const m = computeMetrics(base());
+    expect(m.custo.conversasReaisUsd.valor).toBe(0.002);
+    expect(m.custo.canalTotalUsd.valor).toBe(0.502);
+    expect(m.custo.canalTotalUsd.chamadas).toBe(4);
+  });
+  test("conversão usa CONVERSAS como denominador", () => {
+    const m = computeMetrics(base());
+    expect(m.funil.conversao.recomendacaoParaAdicao).toMatchObject({ valor: 100, numerador: 1, denominador: 1 });
+  });
+  test("sem fonte → não medido (nunca zero)", () => {
+    const m = computeMetrics(base());
+    expect(m.financeiro.pedidosPagos).toEqual({ medido: false, motivo: expect.any(String) });
+    expect(m.abandono.abandonosVerificadosYever.medido).toBe(false);
+    const semBudget = computeMetrics({ ...base(), budgets: [] });
+    expect(semBudget.custo.canalTotalUsd.medido).toBe(false);
+  });
+  test("período: --dias e dia de Brasília", () => {
+    expect(brtDay(ms("2026-12-11T02:59:59Z"))).toBe("2026-12-10");
+    expect(periodo({ dias: 1 }, ms("2026-12-11T12:00:00Z"))).toEqual({ de: "2026-12-11", ate: "2026-12-11" });
+    expect(periodo({ de: "2026-12-01", ate: "2026-12-02" })).toEqual({ de: "2026-12-01", ate: "2026-12-02" });
+  });
+});
+
+describe("indicadores financeiros (pedidos Yever)", () => {
+  const ord = (over: Record<string, unknown>) => ({
+    id: "yv_x", reference: "x", createdAtYever: ms("2026-12-05T16:00:00Z"), status: "paid", everPaid: true, everPaidClaimed: true,
+    verification: { state: "confirmado" }, refundedCents: 0, chargebackCents: 0,
+    amounts: { productsCents: 34300, discountsCents: 1715, shippingCents: 2300, totalCents: 34885 },
+    attribution: { nivel: "nao_atribuida" }, ...over,
+  });
+  test("só confirmados contam; possível não entra; recuperada não soma com assistida; estornos líquidos", () => {
+    const orders = [
+      ord({ id: "yv_1", attribution: { nivel: "confirmada", mecanismo: "item_tag", taggedItemsCents: 33000 } }),
+      ord({ id: "yv_2", attribution: { nivel: "confirmada", mecanismo: "item_tag", taggedItemsCents: 1300 }, status: "refunded", refundedCents: 34885, recovered: { tipo: "valeria" } }),
+      ord({ id: "yv_3", attribution: { nivel: "possivel" } }),
+      ord({ id: "yv_4", verification: { state: "pendente" }, everPaid: false }),
+      ord({ id: "yv_5", attribution: { nivel: "nao_atribuida" }, recovered: { tipo: "nativa_ou_espontanea" } }),
+    ];
+    const m = computeMetrics({ ...base(), orders, carts: [] });
+    expect(m.financeiro.pedidosPagos).toMatchObject({ valor: 4, pendentesDeVerificacao: 1 });
+    expect(m.financeiro.pedidosAssistidos).toMatchObject({ valor: 2, atribuicoesPossiveisNaoContabilizadas: 1 });
+    expect(m.financeiro.receitaItensAdicionadosPeloChatCents.valor).toBe(34300);
+    expect(m.financeiro.receitaPedidosAssistidosCents).toMatchObject({ valor: 69770, freteCents: 4600, produtosCents: 68600, descontosCents: 3430 });
+    expect(m.financeiro.receitaLiquidaAssistidaCents.valor).toBe(34885);
+    expect(m.financeiro.vendasRecuperadas).toMatchObject({ valor: 1, recuperacoesNativasOuEspontaneasNaoAtribuidas: 1 });
+    expect(m.financeiro.cancelamentosEReembolsos).toMatchObject({ valor: 1, reembolsadoCents: 34885 });
+    expect(m.financeiro.ticketMedioAssistidoCents.valor).toBe(34885);
+    expect(m.financeiro.custoIaPorPedidoAssistidoUsd.valor).toBe(0.001);
+  });
+  test("abandono verificado com pagamento posterior", () => {
+    const carts = [{ id: "yv_c1", reference: "c1", abandonedAt: ms("2026-12-05T12:00:00Z"), lastStep: "payment" }, { id: "yv_c2", reference: "c2", abandonedAt: ms("2026-12-06T12:00:00Z"), lastStep: "card_refused" }];
+    const orders = [ord({ cartReference: "c1" })];
+    const m = computeMetrics({ ...base(), orders, carts });
+    expect(m.abandono.abandonosVerificadosYever).toMatchObject({ valor: 2, posteriormentePagos: 1, porEtapa: { payment: 1, card_refused: 1 } });
+  });
+});

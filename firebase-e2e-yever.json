@@ -1,0 +1,15 @@
+{
+  "_comentario": "Fase 3.1 — emulador EXCLUSIVO do E2E do webhook Yever (portas próprias para não colidir com outros emuladores locais). Só demo-*.",
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
+  "functions": [
+    { "source": "functions-valeria", "codebase": "valeria", "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log"] }
+  ],
+  "emulators": {
+    "firestore": { "port": 8181, "websocketPort": 9151 },
+    "functions": { "port": 5101 },
+    "hub": { "port": 4401 },
+    "logging": { "port": 4501 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

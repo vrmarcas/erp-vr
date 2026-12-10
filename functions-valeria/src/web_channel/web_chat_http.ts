@@ -20,13 +20,13 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { loadWebConfig, type WebChannelConfig } from "./web_config";
-import { NO_FEATURES } from "./commerce";
+import { NO_FEATURES, publicFeatures } from "./commerce";
 import { createSession, hashIp, isVerifiedTestKey, hitRateLimit, resolveSession, WEB_SESSIONS_COL } from "./web_session";
 import { getCatalog } from "./shopify_catalog";
 import { refreshKnowledge } from "./store_knowledge";
 import { registerWhatsappIntent } from "./web_atendimento_store";
 import { COMMERCE_EVENT_TYPES, ORIGINS, eventDedupeId, findVariant, sanitizeCartIn } from "./commerce";
-import { recordCommerceEvent } from "./web_atendimento_store";
+import { recordCommerceEvent, brtDayKey } from "./web_atendimento_store";
 import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
@@ -115,7 +115,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
 
   try {
     if (route === "/status" && req.method === "GET") {
-      res.status(200).json({ ok: true, enabled: cfg.enabled, aiEnabled: cfg.enabled && cfg.aiEnabled, features: cfg.enabled ? cfg.features : NO_FEATURES });
+      res.status(200).json({ ok: true, enabled: cfg.enabled, aiEnabled: cfg.enabled && cfg.aiEnabled, features: publicFeatures(cfg.enabled ? cfg.features : NO_FEATURES) });
       return;
     }
     if (!cfg.enabled) { res.status(503).json({ ok: false, code: "CHANNEL_DISABLED" }); return; }
@@ -123,7 +123,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     if (route === "/session" && req.method === "POST") {
       const existing = await resolveSession(req.headers["x-valeria-session"]);
       if (existing) {
-        res.status(200).json({ ok: true, resumed: true, visitorName: ((await getAtendimentoNome(existing.atendimentoId)) ?? "").split(" ")[0] || null, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId) });
+        res.status(200).json({ ok: true, resumed: true, visitorName: ((await getAtendimentoNome(existing.atendimentoId)) ?? "").split(" ")[0] || null, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: publicFeatures(cfg.features), messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId) });
         return;
       }
       if (!(await hitRateLimit(`ip_sess_${ipHash}`, 3600_000, cfg.maxSessionsPerIpPerHour))) { res.status(429).json({ ok: false, code: "IP_SESSION_LIMIT" }); return; }
@@ -138,7 +138,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
           if (prod) disclosure = contextualDisclosure(prod.title);
         }
       } catch { /* abertura padrão */ }
-      res.status(201).json({ ok: true, resumed: false, token, disclosure, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: [], state: { modo: "valeria", status: "aberto", aguardandoHumano: false } });
+      res.status(201).json({ ok: true, resumed: false, token, disclosure, aiEnabled: cfg.aiEnabled, features: publicFeatures(cfg.features), messages: [], state: { modo: "valeria", status: "aberto", aguardandoHumano: false } });
       return;
     }
 
@@ -239,7 +239,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       if (!(await hitRateLimit(`event_${session.sessionHash}`, 60_000, 30))) { res.status(429).json({ ok: false, code: "EVENT_RATE_LIMIT" }); return; }
       if (body.type === "whatsapp_click") {
         const ok = await registerWhatsappClick(session.atendimentoId);
-        if (ok) await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type: "whatsapp_click", productId: null, createdAt: Date.now() });
+        if (ok) await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type: "whatsapp_click", productId: null, createdAt: Date.now(), dayKey: brtDayKey(), ...(session.isTeste === true ? { isTeste: true } : {}) });
         res.status(ok ? 200 : 400).json({ ok });
         return;
       }
@@ -251,7 +251,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       const type = body.type === "card_click" ? "card_click" : null;
       const productId = typeof body.productId === "string" && /^[0-9]{1,20}$/.test(body.productId) ? body.productId : null;
       if (!type || !productId) { res.status(400).json({ ok: false, code: "INVALID_EVENT" }); return; }
-      await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type, productId, createdAt: Date.now() });
+      await admin.firestore().collection("valeria_web_events").add({ channelId: "web_vitre", atendimentoId: session.atendimentoId, type, productId, createdAt: Date.now(), dayKey: brtDayKey(), ...(session.isTeste === true ? { isTeste: true } : {}) });
       await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ webCardClicks: FieldValue.increment(1) }, { merge: true });
       res.status(200).json({ ok: true });
       return;
@@ -340,7 +340,11 @@ async function handleCommerceEvent(cfg: WebChannelConfig, session: { sessionHash
   if (!clientEventId) return { status: 400, ok: false, recorded: false };
   const dedupeId = eventDedupeId(session.sessionHash, clientEventId);
   if (type === "checkout_click" || type === "cart_view") {
-    const rec = await recordCommerceEvent(session.atendimentoId, { type, dedupeId, counters: { [type === "checkout_click" ? "checkoutClicks" : "cartViews"]: 1 } });
+    // Fase 3.1 (flag attributionJourney): identificadores técnicos JÁ EM HASH no navegador (sha256 do token do carrinho
+    // Shopify e do client id do GA). Nunca o token da sessão da ValerIA, nunca o valor bruto.
+    const hex = (v: unknown) => (typeof v === "string" && /^[a-f0-9]{64}$/.test(v) ? v : null);
+    const journey = type === "checkout_click" && f.attributionJourney ? { cartTokenHash: hex(body.cartTokenHash), gaClientIdHash: hex(body.gaClientIdHash) } : {};
+    const rec = await recordCommerceEvent(session.atendimentoId, { type, dedupeId, data: journey, counters: { [type === "checkout_click" ? "checkoutClicks" : "cartViews"]: 1 } });
     return { status: 200, ok: true, recorded: rec };
   }
   // cart_add / cart_remove / cart_change: produto e variante precisam existir no catálogo verificado (preço vem de lá).
@@ -355,7 +359,7 @@ async function handleCommerceEvent(cfg: WebChannelConfig, session: { sessionHash
   const counters: Record<string, number> = type === "cart_add"
     ? { cartAdds: 1, cartAddedItems: qty, cartAddedCents: cents, [`cartAddsFrom_${origin}`]: 1 }
     : type === "cart_remove" ? { cartRemoves: 1 } : { cartChanges: 1 };
-  const rec = await recordCommerceEvent(session.atendimentoId, { type, dedupeId, data: { productId, variantId, quantity: qty, origin }, counters });
+  const rec = await recordCommerceEvent(session.atendimentoId, { type, dedupeId, data: { productId, variantId, quantity: qty, origin, valueCents: cents }, counters });
   return { status: 200, ok: true, recorded: rec };
 }
 

@@ -429,6 +429,16 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
   if (typeof sh === "string" && sh.length >= 16) {
     await delAll((await db().collection("valeria_web_orders").where("tags", "array-contains", `vlr_${sh.slice(0, 16)}`).get()).docs.map((d) => d.ref));
   }
+  // Fase 3.1: pedidos da Yever são registros da LOJA (não são apagados), mas o VÍNCULO com esta conversa é desfeito:
+  // a atribuição volta a "não atribuída" e a marca técnica sai dos itens.
+  const ligados = await db().collection("valeria_web_orders").where("attribution.atendimentoId", "==", atendimentoId).get();
+  for (const d of ligados.docs) {
+    const items = (d.get("items") as Array<Record<string, unknown>> | undefined) ?? [];
+    await d.ref.set({
+      items: items.map((it) => ({ ...it, valeriaTags: [] })),
+      attribution: { nivel: "nao_atribuida", mecanismo: null, atendimentoId: null, taggedItemsCents: 0, itensComMarca: 0, janelaDias: 7, motivo: "vinculo_excluido_pelo_titular", decididoEm: Date.now() },
+    }, { merge: true });
+  }
   if (snap.exists) {
     const n = snap.get("visitanteNumero");
     await atdRef.set({
@@ -449,11 +459,14 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
  * contadores agregados no atendimento (`webMetrics`, sem conteúdo). Nunca pagamento nem dado pessoal.
  * `dedupeId` evita duplicar por retry/duplo clique (create() falha se já existe).
  */
-export async function recordCommerceEvent(atendimentoId: string, e: { type: string; dedupeId?: string; data?: Record<string, unknown>; counters?: Record<string, number> }, now = Date.now()): Promise<boolean> {
+export async function recordCommerceEvent(atendimentoId: string, e: { type: string; dedupeId?: string; data?: Record<string, unknown>; counters?: Record<string, number>; isTeste?: boolean }, now = Date.now()): Promise<boolean> {
   const col = db().collection("valeria_web_events");
   const ref = e.dedupeId ? col.doc(`c_${e.dedupeId}`) : col.doc();
+  // Conversa de teste (marcada SÓ pela credencial de teste no servidor) nunca entra nos indicadores comerciais.
+  const isTeste = e.isTeste ?? (await isTestAtendimento(atendimentoId));
+  const dayKey = brtDayKey(now);
   try {
-    await ref.create({ channelId: "web_vitre", atendimentoId, type: e.type, ...(e.data ?? {}), createdAt: now });
+    await ref.create({ channelId: "web_vitre", atendimentoId, type: e.type, ...(e.data ?? {}), createdAt: now, dayKey, ...(isTeste ? { isTeste: true } : {}) });
   } catch (err) {
     if (e.dedupeId) return false; // já registrado
     throw err;
@@ -463,8 +476,22 @@ export async function recordCommerceEvent(atendimentoId: string, e: { type: stri
     const daily: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(e.counters)) { inc[`webMetrics.${k}`] = FieldValue.increment(v); daily[k] = FieldValue.increment(v); }
     await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).update(inc);
-    // Agregado diário ANÔNIMO (sem id de conversa): base da Central de Inteligência; não é apagado com a conversa.
-    await db().collection("valeria_web_metrics_daily").doc(new Date(now - 3 * 3600_000).toISOString().slice(0, 10)).set({ c: daily, updatedAt: now }, { merge: true });
+    // Agregado diário ANÔNIMO (sem id de conversa), não apagado com a conversa.
+    // Desde a Fase 3.1: `c` = SÓ conversas reais; `t` = conversas de teste (separadas, nunca somadas).
+    // `testSplit` = o dia já recebeu eventos separados; dias anteriores à 3.1 (e o dia da implantação) podem ter testes no `c` — preservados como estão; o relatório usa os eventos brutos.
+    await db().collection("valeria_web_metrics_daily").doc(dayKey).set({ [isTeste ? "t" : "c"]: daily, testSplit: true, updatedAt: now }, { merge: true });
   }
   return true;
+}
+
+/** Dia no horário de Brasília (UTC-3, sem horário de verão) — mesma regra do orçamento de IA. */
+export function brtDayKey(now = Date.now()): string {
+  return new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+}
+
+async function isTestAtendimento(atendimentoId: string): Promise<boolean> {
+  try {
+    const s = await db().collection(ATENDIMENTOS_COL).doc(atendimentoId).get();
+    return s.exists && s.get("isTeste") === true;
+  } catch { return false; }
 }

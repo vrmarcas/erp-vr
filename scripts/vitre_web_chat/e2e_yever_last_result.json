@@ -1,0 +1,83 @@
+{
+  "when": "2026-12-10T02:07:56.330Z",
+  "passed": 19,
+  "failed": 0,
+  "evid": [
+    {
+      "desc": "flag yeverEvents desligada → 204 e NADA gravado",
+      "ok": true
+    },
+    {
+      "desc": "token inválido → 401, falha registrada sem o token, nenhum pedido",
+      "ok": true
+    },
+    {
+      "desc": "evento malformado / content-type errado / método errado → 400/415/405",
+      "ok": true
+    },
+    {
+      "desc": "evento fora do escopo (cashback) → 200 ignorado, sem pedido",
+      "ok": true
+    },
+    {
+      "desc": "pedido criado (Pix pendente) → pagamento_pendente, sem confirmação, sem dado pessoal",
+      "ok": true
+    },
+    {
+      "desc": "mesmo evento recebido duas vezes → duplicado, sem reprocessar",
+      "ok": true
+    },
+    {
+      "desc": "webhook \"pago\" sem reconciliação → informado, não verificado; nenhuma chamada à API",
+      "ok": true
+    },
+    {
+      "desc": "API indisponível (503) → webhook 503 (Yever reenvia); reenvio do MESMO evento processa quando a API volta",
+      "ok": true
+    },
+    {
+      "desc": "pedido não confirmado pela API (inexistente) → divergente, sem receita",
+      "ok": true
+    },
+    {
+      "desc": "fora de ordem: reembolso integral confirmado; \"pago\" antigo atrasado não reverte",
+      "ok": true
+    },
+    {
+      "desc": "chargeback confirmado",
+      "ok": true
+    },
+    {
+      "desc": "atribuição direta comprovada (camada 1): marca no item pago + interação no chat → confirmada; evento único",
+      "ok": true
+    },
+    {
+      "desc": "conversa de teste nunca atribui (mesmo com marca)",
+      "ok": true
+    },
+    {
+      "desc": "compra sem marca técnica → não atribuída",
+      "ok": true
+    },
+    {
+      "desc": "atribuição desligada (attributionItem=false) não atribui mesmo com marca",
+      "ok": true
+    },
+    {
+      "desc": "checkout abandonado (flag) → registrado; depois pago → abandono seguido de compra (não creditado à ValerIA)",
+      "ok": true
+    },
+    {
+      "desc": "carrinho abandonado com flag desligada → processado como ignorado, sem documento",
+      "ok": true
+    },
+    {
+      "desc": "exclusão da conversa pelo titular desfaz o vínculo (pedido da loja preservado)",
+      "ok": true
+    },
+    {
+      "desc": "nenhum dado pessoal, URL de pagamento ou token persistido em nenhuma coleção da integração",
+      "ok": true
+    }
+  ]
+}

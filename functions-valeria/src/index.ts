@@ -65,3 +65,5 @@ export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_
 // transporte); adaptador web em src/web_channel/. Desligado por padrão
 // (erp_vr/valeria_web_config.enabled ausente = canal fechado).
 export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_http";
+// Fase 3.1 — webhook oficial da Yever (DESLIGADO por flag; deploy só com aprovação e secrets criados).
+export { valeriaYeverWebhook } from "./commerce_yever/yever_webhook_http";

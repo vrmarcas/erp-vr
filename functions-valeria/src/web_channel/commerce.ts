@@ -31,9 +31,31 @@ export interface WebFeatures {
   knowledge: boolean;
   /** Atribuição de compras (marca oculta `_valeria` nos itens + Web Pixel). DESLIGADA até a atribuição ser comprovada. */
   attribution: boolean;
+  // ── Fase 3.1 (todas DESLIGADAS por padrão; independentes da 2.0) ──────────────────────────
+  /** Recebe e registra eventos oficiais da Yever (webhook). Desligado ⇒ o endpoint ignora tudo (204) e não grava nada. */
+  yeverEvents: boolean;
+  /** Confirma o estado do pedido na API oficial autenticada da Yever antes de contar como pago. */
+  paymentReconciliation: boolean;
+  /** Camada 1: usa a marca `_valeria` presente no PEDIDO pago (se a Yever a preservar) para atribuir itens. */
+  attributionItem: boolean;
+  /** Camada 2: registra o hash do token do carrinho no clique de finalizar compra e correlaciona com o pedido. */
+  attributionJourney: boolean;
+  /** Indicadores comerciais ampliados (pedidos, receita, abandono) no relatório administrativo. */
+  metricsExtended: boolean;
+  /** Registra carrinhos abandonados (evento cart_abandoned da Yever) e possíveis abandonos inferidos. */
+  abandonmentDetection: boolean;
 }
 
-export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false };
+export const NO_FEATURES: WebFeatures = {
+  cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false,
+  yeverEvents: false, paymentReconciliation: false, attributionItem: false, attributionJourney: false, metricsExtended: false, abandonmentDetection: false,
+};
+
+/** Flags que o NAVEGADOR precisa conhecer (as da 2.0 + a coleta da camada 2). As de backend da 3.1 não são expostas. */
+export const PUBLIC_FEATURE_KEYS = ["cartAdd", "cartView", "complements", "upsell", "combos", "metrics", "knowledge", "attribution", "attributionJourney"] as const;
+export function publicFeatures(f: WebFeatures): Record<string, boolean> {
+  return Object.fromEntries(PUBLIC_FEATURE_KEYS.map((k) => [k, f[k] === true]));
+}
 
 export function parseFeatures(raw: unknown): WebFeatures {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

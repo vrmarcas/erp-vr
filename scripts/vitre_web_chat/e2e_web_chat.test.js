@@ -43,7 +43,7 @@ if (!adminVal.apps.length) adminVal.initializeApp({ projectId: PROJECT });
 const budget = require(path.join(ROOT, 'functions-valeria', 'lib', 'valeria_core', 'channel_budget_guard.js'));
 const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
 
-const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1/valeriaWebChat`;
+const FN = `http://127.0.0.1:${process.env.E2E_FUNCTIONS_PORT || 5001}/${PROJECT}/us-central1/valeriaWebChat`;
 const ORIGIN = 'http://localhost:5055';
 const STORE = 'https://vitredecor.com';
 const COMERCIAL = { uid: 'e2e_web_vitre_comercial', nome: 'Bruna Vendas' };
@@ -90,8 +90,8 @@ async function atdIdDe(token) {
 }
 
 (async function main() {
-  const oai = await startFakeOpenAI(18089);
-  const shop = await startFakeShopify(18090);
+  const oai = await startFakeOpenAI(Number(process.env.E2E_FAKE_OPENAI_PORT || 18089));
+  const shop = await startFakeShopify(Number(process.env.E2E_FAKE_SHOP_PORT || 18090));
   const productsById = new Map(shop.products.map((p) => [String(p.id), p]));
   console.log('\n=== E2E chat web Vitre (Functions + Firestore Emulator) ===\n');
 
@@ -558,7 +558,7 @@ async function atdIdDe(token) {
 
   await test('F2-0. recursos DESLIGADOS (padrão): sem ferramentas de carrinho, /status sem recursos, nenhuma proposta, eventos não gravados', async () => {
     await setCfg({ features: F_OFF });
-    const st = await call('/status'); eq(st.json.features, F_OFF);
+    const st = await call('/status'); eq(st.json.features, { ...F_OFF, attributionJourney: false }); // 3.1: só flags públicas (backend fica oculto)
     const t = await novaSessao();
     const r = await enviar(t, 'PROPOR_ADD quero esse');
     eq(r.status, 200);
@@ -683,7 +683,11 @@ async function atdIdDe(token) {
     // agregado diário anônimo (sem id de conversa)
     const day = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
     const dd = (await db.collection('valeria_web_metrics_daily').doc(day).get()).data();
-    assert(dd && dd.c.cartAdds >= 1 && dd.c.checkoutClicks >= 1, 'agregado diário ausente');
+    // 3.1: sessões do E2E são de TESTE → contadores no `t`, nunca no `c` (indicadores comerciais reais)
+    assert(dd && dd.t && dd.t.cartAdds >= 1 && dd.t.checkoutClicks >= 1, 'agregado diário (teste) ausente');
+    assert(!dd.c || !dd.c.cartAdds, 'evento de TESTE entrou no agregado real');
+    const evs = (await db.collection('valeria_web_events').where('atendimentoId', '==', await atdIdDe(t)).get()).docs;
+    assert(evs.length >= 2 && evs.every((d) => d.get('isTeste') === true && /^\d{4}-\d{2}-\d{2}$/.test(d.get('dayKey'))), 'eventos de teste sem marca isTeste/dayKey');
     assert(!JSON.stringify(dd).includes('web_vitre_'), 'agregado diário com id de conversa');
   });
 

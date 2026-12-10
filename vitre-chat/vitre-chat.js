@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.6-fase2";
+  var VERSION = "1.6.0-fase3";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -387,7 +387,7 @@
     init = init || {}; init.credentials = "same-origin"; init.headers = Object.assign({ Accept: "application/json" }, init.headers || {});
     return fetch(path, init).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, json: j }; }); });
   }
-  function cartJson() { return jfetch("/cart.js").then(function (r) { return r.ok ? r.json : null; }); }
+  function cartJson() { return jfetch("/cart.js").then(function (r) { var c = r.ok ? r.json : null; if (c) refreshJourney(c); return c; }); }
   function cartPost(path, body) { return jfetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
   function cartLinesForServer() {
     if (!(F().cartView || F().cartAdd)) return Promise.resolve([]);
@@ -460,8 +460,21 @@
   // (a[href="/checkout"] → endShopping); os links do chat ficam no Shadow DOM fechado e NÃO seriam religados — iriam ao
   // checkout nativo da Shopify, contornando a Yever. Por isso o chat chama o próprio endShopping() da Yever; sem ele,
   // vai para /cart (o snippet da Yever redireciona o carrinho para o checkout dela). Nunca usa /checkout.
+  // Fase 3.1 (flag attributionJourney, padrão DESLIGADA): identificadores técnicos JÁ EM HASH (sha256), calculados
+  // antes do clique (o clique precisa ser síncrono para a Yever). Nunca o token da sessão da ValerIA nem valor bruto.
+  var journey = { cartTokenHash: null, gaClientIdHash: null };
+  function sha256Hex(txt) {
+    try { if (!(window.crypto && crypto.subtle && window.TextEncoder)) return Promise.resolve(null); return crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt)).then(function (d) { return Array.prototype.map.call(new Uint8Array(d), function (b) { return ("0" + b.toString(16)).slice(-2); }).join(""); }); } catch (e) { return Promise.resolve(null); }
+  }
+  function refreshJourney(cart) {
+    if (!F().attributionJourney) return;
+    var tk = cart && typeof cart.token === "string" ? cart.token.split("?")[0] : "";
+    if (tk) sha256Hex(tk).then(function (h) { journey.cartTokenHash = h; });
+    var m = /(?:^|;\s*)_ga=GA\d\.\d\.(\d+\.\d+)/.exec(document.cookie || "");
+    if (m) sha256Hex(m[1]).then(function (h) { journey.gaClientIdHash = h; });
+  }
   function goCheckout(e) {
-    trackCommerce("checkout_click");
+    trackCommerce("checkout_click", F().attributionJourney ? { cartTokenHash: journey.cartTokenHash, gaClientIdHash: journey.gaClientIdHash } : null);
     try { if (typeof window.endShopping === "function") { if (e && e.preventDefault) e.preventDefault(); window.endShopping(e || null); return false; } } catch (err) {}
     return true;
   }

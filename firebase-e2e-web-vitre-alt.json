@@ -1,0 +1,41 @@
+{
+  "_comentario": "Fase 3.1 \u2014 emulador alternativo do E2E web Vitre (portas pr\u00f3prias, para rodar em paralelo a outro emulador local). S\u00f3 demo-*.",
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions-valeria",
+      "codebase": "valeria",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9199
+    },
+    "firestore": {
+      "port": 8182,
+      "websocketPort": 9152
+    },
+    "functions": {
+      "port": 5102
+    },
+    "hub": {
+      "port": 4402
+    },
+    "logging": {
+      "port": 4502
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
+  }
+}

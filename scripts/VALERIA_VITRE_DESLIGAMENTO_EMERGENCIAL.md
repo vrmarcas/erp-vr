@@ -45,7 +45,8 @@ Pelo terminal, envie sempre o mapa **completo** (exemplo desligando apenas `upse
 node scripts/vitre_web_chat/prod_web_config.js --project erp-vrmarcas set 'features={"metrics":true,"cartAdd":true,"cartView":true,"complements":true,"upsell":false,"combos":true,"knowledge":true,"attribution":false}' --apply
 ```
 
-Funcionalidades futuras da Fase 3 terão chaves próprias no mesmo mapa e nascerão desligadas.
+Fase 3.1 (após o deploy dela): o mapa passa a ter também `yeverEvents`, `paymentReconciliation`, `attributionItem`, `attributionJourney`, `metricsExtended` e `abandonmentDetection` (todas nascem desligadas). Uma chave ausente no mapa enviado fica **desligada**.
+Desligar só a integração Yever: `yeverEvents=false` (o webhook passa a responder 204 sem gravar nada). Revogar de vez: excluir o webhook e a chave de API no painel da Yever (Configurações > Webhook / API).
 
 ## Nível 4 — Remover o widget da loja (independe do Firebase)
 
