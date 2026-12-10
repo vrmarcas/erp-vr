@@ -162,12 +162,15 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       });
       const tList = Date.now();
       const listed = await listPublicMessages(session.atendimentoId, typeof body.after === "number" ? body.after : 0);
-      timing.listMs = Date.now() - tList; timing.totalMs = Date.now() - hStart;
+      timing.listMs = Date.now() - tList;
+      const tState = Date.now();
+      const state = outcome.kind === "REJECTED" ? null : await publicState(session.atendimentoId);
+      timing.stateMs = Date.now() - tState; timing.totalMs = Date.now() - hStart;
       res.set("Access-Control-Expose-Headers", "Server-Timing");
       res.set("Server-Timing", Object.entries(timing).map(([k, v]) => `${k.replace(/Ms$/, "")};dur=${Math.round(v)}`).join(", "));
       if (outcome.kind === "REJECTED") { res.status(outcome.httpStatus).json({ ok: false, code: outcome.code }); return; }
       const after = typeof body.after === "number" ? body.after : 0;
-      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), offerContact: outcome.offerContact === true, messages: listed, state: await publicState(session.atendimentoId) });
+      res.status(200).json({ ok: true, aiReplied: outcome.aiReplied, reason: publicReason(outcome.reason), offerContact: outcome.offerContact === true, messages: listed, state });
       return;
     }
 
