@@ -8,8 +8,21 @@ const cart2 = [L("Porta Vinho em Acrílico Cosenza", 3), L("Organizador de Maqui
 const on = (cart: CartCtxLine[]) => ({ cart, cartEnabled: true });
 
 describe("caminho rápido: conservador", () => {
-  test.each(["o que tem no meu carrinho?", "ver meu carrinho", "quero ver meu carrinho", "qual o subtotal?", "quanto deu o total do carrinho"])("carrinho: '%s'", (t) => {
+  test.each(["o que tem no meu carrinho?", "qual o subtotal?", "quanto deu o total do carrinho", "quanto está dando meu carrinho?", "quais produtos tem no meu carrinho?", "meu carrinho"])("consultar carrinho: '%s'", (t) => {
     expect(detectFastIntent(t, on(cart2))?.type).toBe("cart_view");
+  });
+  // Hotfix 2026-12-10: "ver/mostrar/ir para o carrinho" = ABRIR o carrinho oficial (um botão), não o resumo repetido no chat.
+  test.each(["ver meu carrinho", "quero ver meu carrinho", "Quero ver meu carrinho.", "me mostra meu carrinho", "quero ir para o carrinho", "abrir o carrinho", "me leva pro carrinho"])("abrir carrinho: '%s'", (t) => {
+    expect(detectFastIntent(t, on(cart2))?.type).toBe("cart_open");
+  });
+  test("abrir carrinho: texto sem 'botão'/'no seu carrinho'/'finalizar minha compra' (não aciona WhatsApp nem cartão duplicado)", () => {
+    const tx = fastReplyText({ type: "cart_open" }, { lines: cart2, subtotalCents: 50000 });
+    expect(tx).not.toMatch(/bot[aã]o|no seu carrinho|finalizar minha compra/i);
+    expect(tx).toMatch(/Abrir meu carrinho/);
+    expect(fastReplyText({ type: "cart_open" }, { lines: [], subtotalCents: 0 })).toMatch(/vazio/);
+  });
+  test.each(["quero ver outro carrinho de chá", "ver carrinhos de bebida", "quero comprar o carrinho bar"])("produto 'carrinho' não é abrir carrinho: '%s'", (t) => {
+    expect(detectFastIntent(t, on(cart2))?.type).not.toBe("cart_open");
   });
   test.each(["Quero finalizar a compra", "finalizar", "ir para o checkout", "fechar pedido"])("checkout: '%s'", (t) => {
     expect(detectFastIntent(t, on(cart2))?.type).toBe("checkout");

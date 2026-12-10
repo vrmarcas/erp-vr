@@ -850,6 +850,12 @@ async function atdIdDe(token) {
     const n0 = oai.stats.calls;
     const r1 = await enviar(t, 'O que tem no meu carrinho?', { cart: [line] });
     assert(/No seu carrinho/.test(valeriaDe(r1).text) && /Subtotal: R\$/.test(valeriaDe(r1).text) && !(valeriaDe(r1).cards || []).length, 'cart_view: ' + valeriaDe(r1).text);
+    // Hotfix 2026-12-10: "quero ver meu carrinho" = ABRIR o carrinho oficial (ação open_cart, um botão), sem IA, sem WhatsApp, sem resumo duplicado
+    const ro = await enviar(t, 'Quero ver meu carrinho', { cart: [line] });
+    const vo = valeriaDe(ro);
+    assert(vo.action && vo.action.type === 'open_cart' && !vo.cartProposal && !(vo.cards || []).length && !/whats/i.test(vo.text) && !/no seu carrinho/i.test(vo.text), 'cart_open: ' + JSON.stringify(vo));
+    const rv = await enviar(t, 'Quero ver meu carrinho', { cart: [] });
+    assert(!valeriaDe(rv).action && /vazio/.test(valeriaDe(rv).text), 'cart_open vazio: ' + JSON.stringify(valeriaDe(rv)));
     const r2 = await enviar(t, 'Quero finalizar a compra', { cart: [line] });
     assert(/Finalizar minha compra/.test(valeriaDe(r2).text), valeriaDe(r2).text);
     const palavra = SINGLE.title.split(' ').find((w) => w.length >= 5 && !/acr[ií]lico/i.test(w));
