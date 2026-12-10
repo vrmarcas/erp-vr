@@ -1,0 +1,79 @@
+/**
+ * inteligencia/inteligencia_callable.ts — `valeriaInteligencia` (Callable, só Master): Central de Inteligência
+ * Estratégica do ERP — MODO HOMOLOGAÇÃO COM DADOS SINTÉTICOS (2026-12-10).
+ *
+ * Esta função NUNCA lê conversas reais: o modo "real" não existe no código. Ativar análise de conversas reais exige
+ * aprovação da política de privacidade e uma mudança de código revisada.
+ * - "consultar": oportunidades (com status/prioridade salvos), histórico administrativo, plano de retenção (dry-run)
+ *   e o texto integral da política consolidada (rascunho).
+ * - "atualizar": status, prioridade, responsável, prazo e vínculo com a tarefa/oportunidade do CRM — só para ids
+ *   sintéticos existentes; trilha de quem alterou.
+ */
+import * as functions from "firebase-functions";
+import * as admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
+import { assertMaster } from "../painel_ecommerce/ecommerce_metrics_callable";
+import { gerarOportunidades, STATUS_VALIDOS, type Prioridade } from "./oportunidades";
+import { conversasSinteticas, atendimentosSinteticos, itensRetencaoSinteticos, CATEGORIAS_CATALOGO_SINTETICAS } from "./dados_sinteticos";
+import { planejarRetencao, POLITICA_PROPOSTA, situacaoHistorico } from "./retencao_historico_core";
+import { POLITICA_PRIVACIDADE_RASCUNHO, POLITICA_VERSAO } from "./politica_privacidade_rascunho";
+
+export const OPORTUNIDADES_COL = "valeria_inteligencia_oportunidades";
+const MODO = "sintetico" as const;
+
+export async function consultarCentral(db = admin.firestore(), now = Date.now()) {
+  const { oportunidades, resumo } = gerarOportunidades(conversasSinteticas(), { categoriasCatalogo: CATEGORIAS_CATALOGO_SINTETICAS });
+  const salvos = await db.collection(OPORTUNIDADES_COL).where("modo", "==", MODO).get();
+  const porId = new Map(salvos.docs.map((d) => [d.get("oportunidadeId") as string, d.data()]));
+  const lista = oportunidades.map((o) => {
+    const s = porId.get(o.id);
+    return s ? { ...o, status: s.status ?? o.status, prioridade: s.prioridade ?? o.prioridade, responsavel: s.responsavel ?? null, prazo: s.prazo ?? null, crmLeadId: s.crmLeadId ?? null, atualizadoPor: s.atualizadoPor ?? null, atualizadoEm: s.atualizadoEm ?? null } : { ...o, responsavel: null, prazo: null, crmLeadId: null };
+  });
+  const atds = atendimentosSinteticos(now);
+  const situacoes: Record<string, number> = { em_andamento: 0, encerrada: 0, arquivada: 0, excluida_pelo_visitante: 0 };
+  for (const a of atds) situacoes[situacaoHistorico(a, now)]++;
+  const plano = planejarRetencao(itensRetencaoSinteticos(now), POLITICA_PROPOSTA, now);
+  return {
+    modo: MODO,
+    aviso: "DADOS SINTÉTICOS — homologação. Nenhuma conversa real é analisada até a aprovação da política de privacidade.",
+    geradoEm: now,
+    resumo: { conversasAnalisadas: resumo.conversasAnalisadas, excluidas: resumo.excluidas, minimoPorItem: resumo.minimoPorItem, taxas: resumo.taxas },
+    oportunidades: lista,
+    historico: { situacoes, total: atds.length, regraArquivamentoDias: 30 },
+    retencao: { politica: POLITICA_PROPOSTA, dryRun: plano.dryRun, total: plano.total, porColecao: plano.porColecao, ativa: false, nota: "Planejamento apenas: nenhuma exclusão automática está ativa." },
+    politica: { versao: POLITICA_VERSAO, texto: POLITICA_PRIVACIDADE_RASCUNHO, publicada: false },
+  };
+}
+
+export function validarAtualizacao(raw: unknown, idsValidos: Set<string>) {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const bad = (m: string) => { throw new functions.https.HttpsError("invalid-argument", m); };
+  const id = String(o.oportunidadeId ?? "");
+  if (!idsValidos.has(id)) bad("Oportunidade inexistente.");
+  const patch: Record<string, unknown> = {};
+  if (o.status !== undefined) { if (!(STATUS_VALIDOS as readonly string[]).includes(String(o.status))) bad("Status inválido."); patch.status = o.status; }
+  if (o.prioridade !== undefined) { if (!["alta", "media", "baixa"].includes(String(o.prioridade))) bad("Prioridade inválida."); patch.prioridade = o.prioridade as Prioridade; }
+  if (o.responsavel !== undefined) patch.responsavel = String(o.responsavel ?? "").replace(/[<>]/g, "").slice(0, 80) || null;
+  if (o.prazo !== undefined) { const p = String(o.prazo ?? ""); if (p && !/^\d{4}-\d{2}-\d{2}$/.test(p)) bad("Prazo inválido (AAAA-MM-DD)."); patch.prazo = p || null; }
+  if (o.crmLeadId !== undefined) { const c = String(o.crmLeadId ?? ""); if (c && !/^[A-Za-z0-9_-]{1,80}$/.test(c)) bad("Vínculo inválido."); patch.crmLeadId = c || null; }
+  if (!Object.keys(patch).length) bad("Nada para atualizar.");
+  return { id, patch };
+}
+
+export async function atualizarOportunidade(uid: string, raw: unknown, db = admin.firestore(), now = Date.now()) {
+  const ids = new Set(gerarOportunidades(conversasSinteticas(), { categoriasCatalogo: CATEGORIAS_CATALOGO_SINTETICAS }).oportunidades.map((o) => o.id));
+  const { id, patch } = validarAtualizacao(raw, ids);
+  const docId = `${MODO}__${id}`.slice(0, 1400).replace(/\//g, "_");
+  await db.collection(OPORTUNIDADES_COL).doc(docId).set({ ...patch, oportunidadeId: id, modo: MODO, atualizadoPor: uid, atualizadoEm: now, historico: FieldValue.arrayUnion({ em: now, por: uid, ...patch }) }, { merge: true });
+  return { ok: true };
+}
+
+export const valeriaInteligencia = functions
+  .runWith({ memory: "256MB", timeoutSeconds: 30, maxInstances: 2 })
+  .https.onCall(async (data, context) => {
+    const uid = await assertMaster(context);
+    const acao = (data as { acao?: string })?.acao;
+    if (acao === "consultar") return consultarCentral();
+    if (acao === "atualizar") return atualizarOportunidade(uid, (data as { item?: unknown }).item);
+    throw new functions.https.HttpsError("invalid-argument", "Ação inválida.");
+  });

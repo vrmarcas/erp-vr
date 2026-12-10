@@ -52,3 +52,33 @@ describe("histórico administrativo e retenção (dry-run)", () => {
     expect(p.vencidos.map((v) => v.id).sort()).toEqual(["t1", "teste", "velha"]);
   });
 });
+
+import { gerarOportunidades } from "../inteligencia/oportunidades";
+import { conversasSinteticas, CATEGORIAS_CATALOGO_SINTETICAS } from "../inteligencia/dados_sinteticos";
+import { validarAtualizacao } from "../inteligencia/inteligencia_callable";
+import { POLITICA_PRIVACIDADE_RASCUNHO } from "../inteligencia/politica_privacidade_rascunho";
+
+describe("oportunidades da Central (sintético)", () => {
+  const { oportunidades } = gerarOportunidades(conversasSinteticas(), { categoriasCatalogo: CATEGORIAS_CATALOGO_SINTETICAS });
+  const cats = new Set(oportunidades.map((o) => o.categoria));
+  test("cobre todas as categorias pedidas", () => {
+    for (const c of ["duvida_recorrente", "objecao_comercial", "produto_procurado", "necessidade_nao_atendida", "novo_produto", "marketing", "falha_atendimento", "melhoria_valeria"]) expect(cats).toContain(c);
+  });
+  test("cada oportunidade tem evidências numéricas, prioridade e status 'nova'", () => {
+    for (const o of oportunidades) { expect(o.evidencias.conversas).toBeGreaterThanOrEqual(3); expect(["alta", "media", "baixa"]).toContain(o.prioridade); expect(o.status).toBe("nova"); }
+    expect(oportunidades[0].prioridade).toBe("alta"); // ordenadas por prioridade
+  });
+  test("necessidade recorrente (porta vinho, 9 conversas) vira candidata a novo produto; rara (luminária, 3) não", () => {
+    expect(oportunidades.some((o) => o.categoria === "novo_produto" && /porta vinho/.test(o.titulo))).toBe(true);
+    expect(oportunidades.some((o) => o.categoria === "novo_produto" && /fora do catálogo/.test(o.titulo))).toBe(false);
+  });
+  test("atualização validada no servidor", () => {
+    const ids = new Set(oportunidades.map((o) => o.id));
+    expect(validarAtualizacao({ oportunidadeId: oportunidades[0].id, status: "em_analise", prazo: "2026-12-20" }, ids).patch).toEqual({ status: "em_analise", prazo: "2026-12-20" });
+    expect(() => validarAtualizacao({ oportunidadeId: "inexistente", status: "nova" }, ids)).toThrow(/inexistente/);
+    expect(() => validarAtualizacao({ oportunidadeId: oportunidades[0].id, status: "apagar_tudo" }, ids)).toThrow(/Status/);
+  });
+  test("política integral marca Yever e análises como desativadas e a retenção como não publicável ainda", () => {
+    expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/DESATIVADA/); expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/NÃO estão ativas/); expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/Publicar esta seção somente depois/);
+  });
+});

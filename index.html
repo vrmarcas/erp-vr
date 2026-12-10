@@ -1330,6 +1330,24 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 #pg-valeria-modelos .vec-t td:not(:first-child),#pg-valeria-modelos .vec-t th:not(:first-child){text-align:right;width:70px}
 #pg-valeria-modelos select,#pg-valeria-modelos input[type=number],#pg-valeria-modelos input[type=text]{padding:5px 8px;border:1.5px solid var(--border,#E5E7EB);border-radius:7px;font-size:12px}
 #pg-valeria-modelos .vec-t td:first-child{font-weight:600}
+
+/* Central de Inteligência (mesmo visual) */
+#pg-valeria-inteligencia .vec-sec{margin:18px 0 6px}
+#pg-valeria-inteligencia .vec-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#pg-valeria-inteligencia .vec-h h3{margin:0;font-size:14px;font-weight:800;color:var(--vr-text,#1F2937)}
+#pg-valeria-inteligencia .vec-h span,#pg-valeria-inteligencia .vec-nm{font-size:11.5px;color:var(--muted,#6B7280)}
+#pg-valeria-inteligencia .vec-v{font-size:20px}
+#pg-valeria-inteligencia .vec-grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+#pg-valeria-inteligencia .vec-box{background:#fff;border:1px solid var(--border,#E5E7EB);border-radius:12px;padding:12px 14px}
+#pg-valeria-inteligencia .vec-bt{font-weight:700;font-size:12.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#pg-valeria-inteligencia .vec-tag{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px}
+#pg-valeria-inteligencia .vec-t{width:100%;border-collapse:collapse;font-size:12px}
+#pg-valeria-inteligencia .vec-t th{text-align:left;font-size:10.5px;color:var(--muted,#6B7280);font-weight:700;padding:4px 0;border-bottom:1px solid var(--border,#E5E7EB)}
+#pg-valeria-inteligencia .vec-t td{padding:5px 0;border-bottom:1px solid #F3F4F6}
+#pg-valeria-inteligencia .vec-t td:not(:first-child),#pg-valeria-inteligencia .vec-t th:not(:first-child){text-align:right;width:70px}
+#pg-valeria-inteligencia select,#pg-valeria-inteligencia input[type=number],#pg-valeria-inteligencia input[type=text]{padding:5px 8px;border:1.5px solid var(--border,#E5E7EB);border-radius:7px;font-size:12px}
+#pg-valeria-inteligencia .vec-t td:first-child{font-weight:600}
+#pg-valeria-inteligencia .int-pol{white-space:pre-wrap;font-size:12px;line-height:1.55;max-height:420px;overflow:auto;background:#FAFAF9;border:1px solid var(--border,#E5E7EB);border-radius:10px;padding:12px}
 </style>
 <!-- Firebase SDK (Compat — carregado antes dos scripts) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -2833,6 +2851,8 @@ function _authFirebaseError(code){
       <div class="sb-item" id="sbValeriaEcom" onclick="nav('valeria-ecommerce',this)"><span class="ico">🛍️</span> ValerIA — E-commerce Vitre</div>
       <!-- 2026-12-10 — configuração dos modelos de IA da ValerIA (só Master; validado no backend pela callable valeriaModelAdmin). -->
       <div class="sb-item" id="sbValeriaModelos" onclick="nav('valeria-modelos',this)"><span class="ico">🧠</span> ValerIA — Modelos de IA</div>
+      <!-- 2026-12-10 — Central de Inteligência Estratégica (só Master; homologação com dados SINTÉTICOS via callable valeriaInteligencia). -->
+      <div class="sb-item" id="sbValeriaIntel" onclick="nav('valeria-inteligencia',this)"><span class="ico">💡</span> Central de Inteligência</div>
       <!-- Inteligência Comercial removida a pedido -->
       <div class="sb-item" onclick="nav('crm',this)"><span class="ico">🤝</span> CRM <span class="sb-badge" style="background:var(--vr-light);color:var(--vr-text)">IA</span></div>
       <div class="sb-item" onclick="nav('tarefas',this)"><span class="ico">📅</span> Tarefas <span class="sb-badge red" id="sbBadgeTarefas" style="display:none">0</span></div>
@@ -4784,6 +4804,17 @@ function _authFirebaseError(code){
         <div class="exec-ts-lbl" id="vecInfo">🛍️ Somente conversas reais · dias de Brasília</div>
       </div>
       <div id="vecBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
+    </div>
+
+    <!-- ═══ Central de Inteligência Estratégica (só Master; dados sintéticos) ═══ -->
+    <div id="pg-valeria-inteligencia" style="display:none">
+      <div class="exec-filter-bar" style="gap:8px;flex-wrap:wrap">
+        <select id="intFiltroCat" onchange="intRenderLista()" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:12px"><option value="">Todas as categorias</option></select>
+        <select id="intFiltroStatus" onchange="intRenderLista()" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:12px"><option value="">Todos os status</option></select>
+        <button class="exec-fb on" onclick="intRender()">Atualizar</button>
+        <div class="exec-ts-lbl" id="intInfo">💡 Homologação — dados sintéticos</div>
+      </div>
+      <div id="intBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
     </div>
 
     <!-- ═══ ValerIA — Modelos de IA (só Master) ═══ -->
@@ -9537,9 +9568,9 @@ document.addEventListener('DOMContentLoaded', function(){ setTimeout(sbRestoreSt
 // escondido da sidebar) e não bloqueava 'dashboard' para comercial/producao
 // como as outras duas listas já faziam.
 var PERFIL_HARD_DENY = {
-  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'valeria-ecommerce':1,'valeria-modelos':1},
-  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1},
-  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1}
+  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'valeria-ecommerce':1,'valeria-modelos':1,'valeria-inteligencia':1},
+  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1,'valeria-inteligencia':1},
+  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1,'valeria-inteligencia':1}
 };
 
 function nav(page, el) {
@@ -9560,7 +9591,7 @@ function nav(page, el) {
   // então só Master alcançava a página pela sidebar, e raramente saía dela
   // sem recarregar). Agora que Produção/Financeiro navegam para Compras
   // rotineiramente, o conteúdo ficava vazando por baixo de outras páginas.
-  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','valeria-ecommerce','valeria-modelos','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
+  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','valeria-ecommerce','valeria-modelos','valeria-inteligencia','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
   allPages.forEach(function(p) {
     var pgEl = document.getElementById('pg-' + p);
     if (pgEl) { pgEl.style.display = 'none'; pgEl.classList.remove('on'); }
@@ -9582,7 +9613,7 @@ function nav(page, el) {
     'orcamentos-enviados': 'Orçamentos Enviados',
     'preorcamentos-valeria': '🤖 Pré-orçamentos Valéria (protótipo local)',
     'vitre-catalogo': '🌸 Catálogo Vitre',
-    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre', 'valeria-modelos': 'ValerIA — Modelos de IA',
+    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre', 'valeria-modelos': 'ValerIA — Modelos de IA', 'valeria-inteligencia': '💡 Central de Inteligência Estratégica',
     inteligencia: '🧠 Inteligência Comercial',
     crm: 'CRM',
     atendimentos: '💬 Atendimentos',
@@ -9627,6 +9658,7 @@ function nav(page, el) {
   if (page === 'comercial') { setTimeout(function(){ comercialRender(); }, 0); }
   if (page === 'valeria-ecommerce') { setTimeout(function(){ if(typeof vecRender==='function') vecRender(); }, 0); }
   if (page === 'valeria-modelos') { setTimeout(function(){ if(typeof mdlRender==='function') mdlRender(); }, 0); }
+  if (page === 'valeria-inteligencia') { setTimeout(function(){ if(typeof intRender==='function') intRender(); }, 0); }
   if (page === 'estoque')   { setTimeout(function(){ stockRenderItems(); retalhoRender(); stockRenderHistorico(); if(typeof dashRender==='function') dashRender(); stockPopulateOsChips(); }, 0); }
   if (page === 'compras')   { setTimeout(function(){ comprasRender(); }, 0); }
   if (page === 'seguranca')  { setTimeout(function(){ secRenderAudit(); }, 0); }
@@ -35858,6 +35890,88 @@ function vecRender(){
     var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':(e&&e.code==='functions/unauthenticated')?'Faça login novamente.':'Não foi possível carregar agora. Tente novamente.';
     body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
   });
+}
+
+// ═══ Central de Inteligência Estratégica (2026-12-10) ════════════════════════════
+// Só pela callable valeriaInteligencia (Master; dados SINTÉTICOS; nunca lê conversas reais). Reaproveita o funil
+// comercial/Tarefas do ERP: "Criar tarefa" gera uma oportunidade no CRM marcada como teste (isTest) com data de retorno.
+var _INT = null;
+var INT_CATS = { duvida_recorrente:'Dúvidas recorrentes', objecao_comercial:'Objeções comerciais', produto_procurado:'Produtos procurados', necessidade_nao_atendida:'Necessidades não atendidas', novo_produto:'Oportunidades de novos produtos', marketing:'Oportunidades de marketing', falha_atendimento:'Falhas do atendimento', melhoria_valeria:'Melhorias para a ValerIA' };
+var INT_STATUS = { nova:'Nova', em_analise:'Em análise', em_execucao:'Em execução', concluida:'Concluída', descartada:'Descartada' };
+var INT_PRIO = { alta:['Alta','#B91C1C'], media:['Média','#B45309'], baixa:['Baixa','#6B7280'] };
+function intRender(){
+  var body=document.getElementById('intBody'); if(!body) return;
+  body.innerHTML='<div class="vec-nm" style="padding:20px">Carregando…</div>';
+  firebase.functions().httpsCallable('valeriaInteligencia')({ acao:'consultar' }).then(function(res){
+    _INT=res.data||{};
+    var fc=document.getElementById('intFiltroCat'), fs=document.getElementById('intFiltroStatus');
+    if(fc && fc.options.length<2) Object.keys(INT_CATS).forEach(function(k){ fc.add(new Option(INT_CATS[k],k)); });
+    if(fs && fs.options.length<2) Object.keys(INT_STATUS).forEach(function(k){ fs.add(new Option(INT_STATUS[k],k)); });
+    intRenderLista();
+  }).catch(function(e){
+    var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':'Não foi possível carregar agora.';
+    body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
+  });
+}
+function intRenderLista(){
+  var d=_INT; var body=document.getElementById('intBody'); if(!d||!body) return;
+  var fc=(document.getElementById('intFiltroCat')||{}).value||'', fs=(document.getElementById('intFiltroStatus')||{}).value||'';
+  var ops=(d.oportunidades||[]).filter(function(o){ return (!fc||o.categoria===fc)&&(!fs||o.status===fs); });
+  var r=d.resumo||{}, h='';
+  h+='<div class="vec-box" style="border-color:#2563EB55;background:#EFF6FF;margin:6px 0 4px"><b>'+vecEsc(d.aviso||'')+'</b></div>';
+  var porCat={}; (d.oportunidades||[]).forEach(function(o){ porCat[o.categoria]=(porCat[o.categoria]||0)+1; });
+  h+=vecSec('Visão geral','conversas sintéticas analisadas · cada item exige ao menos '+vecNum(r.minimoPorItem||3)+' conversas',[
+    vecCard('Conversas analisadas', vecNum(r.conversasAnalisadas||0), 'excluídas (teste/apagadas): '+vecNum(r.excluidas||0)),
+    vecCard('Oportunidades', vecNum((d.oportunidades||[]).length), vecNum((d.oportunidades||[]).filter(function(o){return o.prioridade==='alta';}).length)+' de prioridade alta'),
+    vecCard('Sem resultado no catálogo', r.taxas&&r.taxas.semResultadoNoCatalogo!=null? vecNum(r.taxas.semResultadoNoCatalogo)+'%':'—', 'das conversas'),
+    vecCard('Com adição ao carrinho', r.taxas&&r.taxas.comAdicaoAoCarrinho!=null? vecNum(r.taxas.comAdicaoAoCarrinho)+'%':'—', 'das conversas')
+  ].concat(Object.keys(INT_CATS).map(function(k){ return vecCard(INT_CATS[k], vecNum(porCat[k]||0), 'itens'); })));
+  h+='<section class="vec-sec"><div class="vec-h"><h3>Oportunidades</h3><span>evidências = contagens de conversas (sem trechos nem dados pessoais) · prioridade e status editáveis</span></div><div class="vec-box"><table class="vec-t"><thead><tr><th>Oportunidade</th><th style="width:90px">Evidência</th><th style="width:90px">Prioridade</th><th style="width:120px">Status</th><th style="width:220px">Responsável · prazo</th><th style="width:150px">Ação</th></tr></thead><tbody>'
+    +(ops.length? ops.map(function(o){ var p=INT_PRIO[o.prioridade]||['—','#6B7280']; var idx=(d.oportunidades||[]).indexOf(o);
+      return '<tr><td style="text-align:left;width:auto"><div class="vec-nm">'+vecEsc(INT_CATS[o.categoria]||o.categoria)+'</div><b>'+vecEsc(o.titulo)+'</b><div class="vec-nm">Sugestão: '+vecEsc(o.acaoSugerida)+'</div><div class="vec-nm">Sinais: '+vecEsc((o.evidencias.sinais||[]).join('; '))+'</div></td>'
+        +'<td>'+vecNum(o.evidencias.conversas)+' conv.<div class="vec-nm">'+vecNum(o.evidencias.percentualDasConversas)+'%</div></td>'
+        +'<td><select id="intPrio'+idx+'">'+Object.keys(INT_PRIO).map(function(k){ return '<option value="'+k+'"'+(k===o.prioridade?' selected':'')+'>'+INT_PRIO[k][0]+'</option>'; }).join('')+'</select><div style="height:3px;background:'+p[1]+';border-radius:2px;margin-top:4px"></div></td>'
+        +'<td><select id="intStatus'+idx+'">'+Object.keys(INT_STATUS).map(function(k){ return '<option value="'+k+'"'+(k===o.status?' selected':'')+'>'+INT_STATUS[k]+'</option>'; }).join('')+'</select></td>'
+        +'<td><input id="intResp'+idx+'" type="text" placeholder="responsável" value="'+vecEsc(o.responsavel||'')+'" style="width:110px"> <input id="intPrazo'+idx+'" type="date" value="'+vecEsc(o.prazo||'')+'" style="width:100px"></td>'
+        +'<td><button class="exec-fb on" style="margin-bottom:4px" onclick="intSalvar('+idx+')">Salvar</button><br>'+(o.crmLeadId?'<span class="vec-nm">✓ tarefa no CRM</span>':'<button class="exec-fb" onclick="intCriarTarefa('+idx+')">Criar tarefa</button>')+'<div class="vec-nm" id="intMsg'+idx+'"></div></td></tr>'; }).join('')
+      :'<tr><td colspan="6" class="vec-nm">Nenhuma oportunidade com esses filtros.</td></tr>')
+    +'</tbody></table></div></section>';
+  var hs=(d.historico||{}).situacoes||{};
+  h+=vecSec('Histórico administrativo dos atendimentos','quatro situações distintas · arquivamento após '+vecNum((d.historico||{}).regraArquivamentoDias||30)+' dias do encerramento',[
+    vecCard('Em andamento', vecNum(hs.em_andamento||0)), vecCard('Encerradas', vecNum(hs.encerrada||0), 'continuam no histórico'),
+    vecCard('Arquivadas', vecNum(hs.arquivada||0), 'fora da caixa de entrada, consultáveis'), vecCard('Excluídas pelo visitante', vecNum(hs.excluida_pelo_visitante||0), 'só o registro mínimo da exclusão')
+  ]);
+  var rt=d.retencao||{}, pol=rt.politica||{};
+  h+='<section class="vec-sec"><div class="vec-h"><h3>Retenção automática — estratégia</h3><span class="vec-tag" style="background:#6B72801A;color:#6B7280">INATIVA</span><span>'+vecEsc(rt.nota||'')+'</span></div><div class="vec-box"><table class="vec-t"><tbody>'
+    +'<tr><td>Conversas encerradas</td><td style="width:auto">'+vecNum(pol.conversasDias)+' dias após o encerramento (em andamento nunca)</td></tr>'
+    +'<tr><td>Registros técnicos (custo/latência)</td><td style="width:auto">'+vecNum(pol.rastrosDias)+' dias</td></tr>'
+    +'<tr><td>Eventos de navegação</td><td style="width:auto">'+vecNum(pol.eventosDias)+' dias, agregados antes de sair</td></tr>'
+    +'<tr><td>Conversas de teste</td><td style="width:auto">'+vecNum(pol.testesDias)+' dias</td></tr>'
+    +'<tr><td>Simulação (dados sintéticos)</td><td style="width:auto">'+vecNum(rt.total||0)+' itens venceriam — '+Object.keys(rt.porColecao||{}).map(function(k){ return vecEsc(k)+': '+vecNum(rt.porColecao[k]); }).join(' · ')+' · nada é apagado</td></tr>'
+    +'</tbody></table></div></section>';
+  var pl=d.politica||{};
+  h+='<section class="vec-sec"><div class="vec-h"><h3>Política de privacidade consolidada — texto integral</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">RASCUNHO · NÃO PUBLICADA</span><span>versão '+vecEsc(pl.versao||'')+'</span></div><div class="int-pol">'+vecEsc(pl.texto||'')+'</div></section>';
+  body.innerHTML=h;
+}
+function intItem(idx){ return (_INT&&_INT.oportunidades||[])[idx]; }
+function intSalvar(idx, extra){
+  var o=intItem(idx); if(!o) return Promise.resolve();
+  var g=function(id){ return (document.getElementById(id)||{}).value; };
+  var item=Object.assign({ oportunidadeId:o.id, prioridade:g('intPrio'+idx), status:g('intStatus'+idx), responsavel:g('intResp'+idx)||'', prazo:g('intPrazo'+idx)||'' }, extra||{});
+  var msg=document.getElementById('intMsg'+idx); if(msg) msg.textContent='Salvando…';
+  return firebase.functions().httpsCallable('valeriaInteligencia')({ acao:'atualizar', item:item }).then(function(){ if(msg) msg.textContent='✓ salvo'; Object.assign(o,item); })
+    .catch(function(e){ if(msg) msg.textContent='⚠️ '+((e&&e.message)||'erro'); });
+}
+function intCriarTarefa(idx){
+  var o=intItem(idx); if(!o) return;
+  var prazo=(document.getElementById('intPrazo'+idx)||{}).value || new Date(Date.now()+7*86400e3).toISOString().slice(0,10);
+  // Reaproveita o funil comercial: a tarefa aparece em Tarefas pela data de retorno. Marcada como TESTE (isTest) na homologação.
+  var id='int_'+Date.now();
+  CRM_LEADS[id]={ _id:id, nome:'[Central] '+o.titulo, tipo:'Interno', marca:'vitre', sub:'Central de Inteligência', temp:o.prioridade==='alta'?'quente':o.prioridade==='media'?'morno':'frio', score:0,
+    resumo_ia:o.acaoSugerida+' (evidência: '+o.evidencias.conversas+' conversas)', valor:'—', cor:'#93C5FD', origem:'ia', contato:'—', tel:'—', email:'—', cidade:'', segmento:'',
+    etapa:'ia_novo', tempo:'agora', dores:[], intencao:{produto:'—',material:'—',medidas:'—',quantidade:'—'}, data_retorno:prazo, isTest:true, origemCentral:o.id };
+  var salvar = typeof crmSaveLeads==='function' ? crmSaveLeads() : Promise.resolve({ok:false});
+  Promise.resolve(salvar).then(function(){ return intSalvar(idx, { crmLeadId:id, prazo:prazo, status:o.status==='nova'?'em_analise':o.status }); }).then(function(){ intRenderLista(); try{ tarefasAtualizarBadge(); }catch(e){} });
 }
 
 // ═══ ValerIA — Modelos de IA (2026-12-10) ═══════════════════════════════════════

@@ -54,12 +54,13 @@ export function computeInsights(conversas: ConversaInsumo[], o: InsightsOpcoes =
   const lento = o.latenciaLentaMs ?? 8000;
   const cats = (o.categoriasCatalogo ?? []).map((c) => [c, normalizeText(c)] as const).filter(([, n]) => n.length >= 3);
   const validas = conversas.filter((c) => !c.isTeste && !c.apagada);
-  const temas = new Map<string, number>(), objecoes = new Map<string, number>(), oportunidades = new Map<string, number>(), melhorias = new Map<string, number>();
+  const temas = new Map<string, number>(), procurados = new Map<string, number>(), objecoes = new Map<string, number>(), oportunidades = new Map<string, number>(), melhorias = new Map<string, number>();
   let semResultado = 0, comCarrinho = 0;
   for (const c of validas) {
     const fala = normalizeText(c.falasVisitante.join(" \n "));
     for (const [rot, re] of TEMAS) if (re.test(fala)) conta(temas, rot);
     for (const [rot, re] of OBJECOES) if (re.test(fala)) conta(objecoes, rot);
+    for (const [cat, n] of cats) if (fala.includes(n)) conta(procurados, cat);
     // Oportunidade de produto: a ValerIA disse que não encontrou; o rótulo é a CATEGORIA do catálogo citada pelo
     // visitante (vocabulário fechado) ou "item fora do catálogo" — nunca o texto livre.
     const naoEncontrou = c.respostas.some((r) => /\bn[aã]o encontrei\b|\bn[aã]o temos\b|fora do cat[aá]logo/i.test(r));
@@ -88,6 +89,7 @@ export function computeInsights(conversas: ConversaInsumo[], o: InsightsOpcoes =
     minimoPorItem: min,
     duvidasFrequentes: ranking(temas, min),
     objecoesComerciais: ranking(objecoes, min),
+    produtosProcurados: ranking(procurados, min),
     oportunidadesDeProduto: ranking(oportunidades, min),
     melhoriasSugeridas: ranking(melhorias, min),
     taxas: {

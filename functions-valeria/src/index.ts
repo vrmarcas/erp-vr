@@ -69,3 +69,5 @@ export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_ht
 export { valeriaEcommerceMetrics } from "./painel_ecommerce/ecommerce_metrics_callable";
 // Configuração administrativa dos modelos da ValerIA web (callable só Master; Terra travado até validação comparativa).
 export { valeriaModelAdmin } from "./web_channel/model_admin_callable";
+// Central de Inteligência Estratégica — homologação com dados SINTÉTICOS (callable só Master; nunca lê conversas reais).
+export { valeriaInteligencia } from "./inteligencia/inteligencia_callable";
