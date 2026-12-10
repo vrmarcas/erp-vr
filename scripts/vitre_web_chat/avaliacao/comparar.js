@@ -31,7 +31,10 @@ function diag(out, nota) {
 const load = (f) => require(path.resolve(f));
 const antes = load(antesF), depois = load(depoisF);
 // Nota oficial = a gravada por executar.js (mesma régua, mesmos cenários, preços do catálogo no momento da execução).
-const nA = antes.nota, nD = depois.nota;
+// Referência oficial = régua 1.2 (nota12) quando presente; a 1.1 (nota) é histórica. Use COMPARAR_REGUA=1.1 para o histórico.
+const usa11 = process.env.COMPARAR_REGUA === '1.1' || !antes.nota12 || !depois.nota12;
+const nA = usa11 ? antes.nota : antes.nota12, nD = usa11 ? depois.nota : depois.nota12;
+console.log(`régua: ${usa11 ? '1.1 (histórica)' : '1.2 (oficial)'}`);
 const dA = diag(antes, nA), dD = diag(depois, nD);
 const linhas = [];
 linhas.push('| Competência | Antes | Depois | Variação |', '|---|---|---|---|');
