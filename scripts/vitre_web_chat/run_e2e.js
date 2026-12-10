@@ -14,12 +14,15 @@ const ENV = path.join(ROOT, 'functions-valeria', '.env.local');
 const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS || 900000);
 
 fs.writeFileSync(SECRET, 'VALERIA_VITRE_OPENAI_API_KEY=e2e-fake-openai-key-not-real\n');
-fs.writeFileSync(ENV, 'VALERIA_WEB_OPENAI_BASE_URL=http://127.0.0.1:18089/v1\nVALERIA_WEB_SHOPIFY_BASE_URL=http://127.0.0.1:18090\nVALERIA_WEB_CONFIG_CACHE_MS=0\nVALERIA_BUDGET_SWEEP_MS=0\n');
+const ALT_PORTS = process.env.E2E_CONFIG === 'web-alt';
+const P_OAI = ALT_PORTS ? 18189 : 18089, P_SHOP = ALT_PORTS ? 18190 : 18090;
+if (ALT_PORTS) { process.env.E2E_FAKE_OPENAI_PORT = String(P_OAI); process.env.E2E_FAKE_SHOP_PORT = String(P_SHOP); process.env.E2E_FUNCTIONS_PORT = '5102'; }
+fs.writeFileSync(ENV, 'VALERIA_WEB_OPENAI_BASE_URL=http://127.0.0.1:' + P_OAI + '/v1\nVALERIA_WEB_SHOPIFY_BASE_URL=http://127.0.0.1:' + P_SHOP + '\nVALERIA_WEB_CONFIG_CACHE_MS=0\nVALERIA_BUDGET_SWEEP_MS=0\n');
 const cleanup = () => { for (const f of [SECRET, ENV]) { try { fs.unlinkSync(f); } catch (e) {} } };
 process.on('exit', cleanup);
 
 const inner = process.argv[2] || 'node scripts/vitre_web_chat/e2e_web_chat.test.js';
-const child = spawn('firebase', ['emulators:exec', '--config', 'firebase-e2e-web-vitre.json', '--project', 'demo-erp-homolog', '--only', 'firestore,auth,functions', inner], {
+const child = spawn('firebase', ['emulators:exec', '--config', ALT_PORTS ? 'firebase-e2e-web-vitre-alt.json' : 'firebase-e2e-web-vitre.json', '--project', 'demo-erp-homolog', '--only', 'firestore,auth,functions', inner], {
   cwd: ROOT, detached: true, stdio: 'inherit',
   env: { ...process.env, PATH: '/opt/homebrew/opt/openjdk/bin:' + process.env.PATH },
 });

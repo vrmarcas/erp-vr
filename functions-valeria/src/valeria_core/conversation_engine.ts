@@ -103,6 +103,10 @@ export interface CoreTurnResult {
   totalTokens: number;
   inputTokens: number;
   outputTokens: number;
+  /** Tokens de entrada servidos do cache de prompt (subconjunto de inputTokens). */
+  cachedInputTokens: number;
+  /** Modelo efetivamente reportado pelo provedor (último), ou null. */
+  modelUsed: string | null;
   toolCalls: CoreToolCallTrace[];
   llmCalls: CoreLlmCallTrace[];
   durationMs: number;
@@ -132,9 +136,9 @@ export interface CoreTurnInput<C> {
    */
   forceAnswerOnLastIteration?: boolean;
   /** Opcional — repassado ao provedor (modelos de raciocínio). */
-  reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
   /** Esforço de raciocínio nas chamadas que redigem a resposta DEPOIS de executar ferramentas (os dados já estão nos resultados): mais rápido. */
-  reasoningEffortAfterTools?: "minimal" | "low" | "medium" | "high";
+  reasoningEffortAfterTools?: "none" | "minimal" | "low" | "medium" | "high";
   startedAt?: number;
   logPrefix?: string;
 }
@@ -158,6 +162,8 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
   const llmCalls: CoreLlmCallTrace[] = [];
   let totalTokens = 0;
   let inputTokens = 0;
+  let cachedInputTokens = 0;
+  let modelUsed: string | null = null;
   let outputTokens = 0;
   let effectToolFired = false;
   let finalText: string | null = null;
@@ -198,6 +204,8 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
     inputTokens += inTok;
     outputTokens += outTok;
     totalTokens += inTok + outTok;
+    cachedInputTokens += result.usage.cachedInputTokens ?? 0;
+    if (result.model) modelUsed = result.model;
 
     llmCalls.push({
       finishReason: result.finishReason ?? null,
@@ -260,6 +268,8 @@ export async function runConversationTurn<C>(input: CoreTurnInput<C>): Promise<C
     totalTokens,
     inputTokens,
     outputTokens,
+    cachedInputTokens,
+    modelUsed,
     toolCalls,
     llmCalls,
     durationMs: Date.now() - startedAt,

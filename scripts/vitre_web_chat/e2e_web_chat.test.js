@@ -43,7 +43,7 @@ if (!adminVal.apps.length) adminVal.initializeApp({ projectId: PROJECT });
 const budget = require(path.join(ROOT, 'functions-valeria', 'lib', 'valeria_core', 'channel_budget_guard.js'));
 const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
 
-const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1/valeriaWebChat`;
+const FN = `http://127.0.0.1:${process.env.E2E_FUNCTIONS_PORT || 5001}/${PROJECT}/us-central1/valeriaWebChat`;
 const ORIGIN = 'http://localhost:5055';
 const STORE = 'https://vitredecor.com';
 const COMERCIAL = { uid: 'e2e_web_vitre_comercial', nome: 'Bruna Vendas' };
@@ -90,8 +90,8 @@ async function atdIdDe(token) {
 }
 
 (async function main() {
-  const oai = await startFakeOpenAI(18089);
-  const shop = await startFakeShopify(18090);
+  const oai = await startFakeOpenAI(Number(process.env.E2E_FAKE_OPENAI_PORT || 18089));
+  const shop = await startFakeShopify(Number(process.env.E2E_FAKE_SHOP_PORT || 18090));
   const productsById = new Map(shop.products.map((p) => [String(p.id), p]));
   console.log('\n=== E2E chat web Vitre (Functions + Firestore Emulator) ===\n');
 
@@ -217,7 +217,8 @@ async function atdIdDe(token) {
     assert(/Vitre Decor/.test(req.system) && !/VR Marcas/.test(req.system), 'prompt errado');
     eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'encaminhar_whatsapp', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
     eq(req.auth, 'Bearer e2e-fake-openai-key-not-real');
-    eq(req.model, 'gpt-5-mini');
+    eq(req.model, 'gpt-6-luna'); // 2026-12-10: gpt-5-mini desativado pela OpenAI
+    eq(req.reasoningEffort, 'none'); // Luna + ferramentas no Chat Completions: só 'none' (doc oficial)
   });
 
   await test('7. nenhuma exposição de dado interno (custo/margem/fornecedor/meta/ids internos) nas respostas públicas', async () => {

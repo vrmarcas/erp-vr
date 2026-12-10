@@ -32,6 +32,8 @@ import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "./llm_
 export interface ModelPricing {
   inputPerMTokUsd: number;
   outputPerMTokUsd: number;
+  /** Entrada servida do cache de prompt (quando o modelo cobra diferente). */
+  cachedInputPerMTokUsd?: number;
 }
 
 /**
@@ -44,16 +46,29 @@ export interface ModelPricing {
  * esta tabela) é quem decide se a chamada sequer acontece.
  */
 export const KNOWN_MODEL_PRICING: Record<string, ModelPricing> = {
+  // gpt-5-mini: DESATIVADO pela OpenAI em 2026-12-11 (deprecations). Mantido só para custear registros antigos.
   "gpt-5-mini": { inputPerMTokUsd: 0.25, outputPerMTokUsd: 2.0 },
   "gpt-5-mini-2025-08-07": { inputPerMTokUsd: 0.25, outputPerMTokUsd: 2.0 },
+  // Preços Standard oficiais (developers.openai.com/api/docs/pricing, conferidos em 2026-12-10).
+  "gpt-6-luna": { inputPerMTokUsd: 0.1, outputPerMTokUsd: 0.5, cachedInputPerMTokUsd: 0.01 },
+  "gpt-6.1-terra": { inputPerMTokUsd: 1.0, outputPerMTokUsd: 5.0, cachedInputPerMTokUsd: 0.05 },
 };
 
-export function estimateCostUsd(model: string, usage: { inputTokens: number | null; outputTokens: number | null }): number {
-  const pricing = KNOWN_MODEL_PRICING[model];
+/** Preço do modelo pela família (o provedor pode devolver um snapshot com sufixo de data). */
+export function pricingFor(model: string): ModelPricing | null {
+  if (KNOWN_MODEL_PRICING[model]) return KNOWN_MODEL_PRICING[model];
+  const base = Object.keys(KNOWN_MODEL_PRICING).filter((k) => model.startsWith(k + "-")).sort((a, b) => b.length - a.length)[0];
+  return base ? KNOWN_MODEL_PRICING[base] : null;
+}
+
+export function estimateCostUsd(model: string, usage: { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number | null }): number {
+  const pricing = pricingFor(model);
   if (!pricing) return 0;
   const inTok = usage.inputTokens ?? 0;
   const outTok = usage.outputTokens ?? 0;
-  return (inTok / 1_000_000) * pricing.inputPerMTokUsd + (outTok / 1_000_000) * pricing.outputPerMTokUsd;
+  const cached = Math.min(inTok, Math.max(0, usage.cachedInputTokens ?? 0));
+  const cachedRate = pricing.cachedInputPerMTokUsd ?? pricing.inputPerMTokUsd;
+  return ((inTok - cached) / 1_000_000) * pricing.inputPerMTokUsd + (cached / 1_000_000) * cachedRate + (outTok / 1_000_000) * pricing.outputPerMTokUsd;
 }
 
 export interface CostGuardLimits {

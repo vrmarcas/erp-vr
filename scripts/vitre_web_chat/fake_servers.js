@@ -27,7 +27,7 @@ function startFakeOpenAI(port) {
     if (req.method !== 'POST' || !/\/chat\/completions$/.test(req.url)) { res.writeHead(404); return res.end('{}'); }
     const body = JSON.parse(await readBody(req));
     stats.calls++;
-    stats.requests.push({ auth: req.headers.authorization || null, model: body.model, system: body.messages[0] && body.messages[0].content, tools: (body.tools || []).map((t) => t.function.name), toolChoice: body.tool_choice, maxTokens: body.max_completion_tokens, messages: body.messages });
+    stats.requests.push({ auth: req.headers.authorization || null, model: body.model, reasoningEffort: body.reasoning_effort, system: body.messages[0] && body.messages[0].content, tools: (body.tools || []).map((t) => t.function.name), toolChoice: body.tool_choice, maxTokens: body.max_completion_tokens, messages: body.messages });
     const reply = await decide(body);
     const usage = { prompt_tokens: Math.ceil(JSON.stringify(body.messages).length / 4), completion_tokens: 120, completion_tokens_details: { reasoning_tokens: 40 } };
     res.writeHead(200, { 'Content-Type': 'application/json' });

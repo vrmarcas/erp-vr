@@ -21,7 +21,7 @@ export const WEB_CONFIG_DOC = { col: "erp_vr", id: "valeria_web_config" } as con
 
 import { NO_FEATURES, parseFeatures, type WebFeatures } from "./commerce";
 
-export type Effort = "minimal" | "low" | "medium" | "high";
+export type Effort = "none" | "minimal" | "low" | "medium" | "high";
 export interface PerfConfig {
   /** Só as ferramentas que a intenção da mensagem pode exigir (menos tokens por rodada). */
   leanTools: boolean;
@@ -30,10 +30,11 @@ export interface PerfConfig {
   effortFirst: Effort;
   effortAfterTools: Effort;
 }
-export const DEFAULT_PERF: PerfConfig = { leanTools: false, preSearch: false, effortFirst: "low", effortAfterTools: "minimal" };
+// GPT-6 Luna (2026-12-10): com ferramentas no Chat Completions só aceita "none" (o provedor também força isso).
+export const DEFAULT_PERF: PerfConfig = { leanTools: false, preSearch: false, effortFirst: "none", effortAfterTools: "none" };
 function parsePerf(raw: unknown): PerfConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const eff = (v: unknown, d: Effort): Effort => (v === "minimal" || v === "low" || v === "medium" || v === "high" ? v : d);
+  const eff = (v: unknown, d: Effort): Effort => (v === "none" || v === "minimal" || v === "low" || v === "medium" || v === "high" ? v : d);
   return { leanTools: r.leanTools === true, preSearch: r.preSearch === true, effortFirst: eff(r.effortFirst, DEFAULT_PERF.effortFirst), effortAfterTools: eff(r.effortAfterTools, DEFAULT_PERF.effortAfterTools) };
 }
 
@@ -111,7 +112,7 @@ export function isTeamAvailable(h: TeamHours | null, now = Date.now()): boolean 
 export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   enabled: false,
   aiEnabled: false,
-  model: "gpt-5-mini",
+  model: "gpt-6-luna",
   dailyBudgetBrl: 5,
   usdBrlRate: 6.5,
   perTurnReserveUsd: 0.02,
@@ -141,7 +142,10 @@ function clamp(v: unknown, min: number, max: number, dflt: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-const ALLOWED_MODELS = ["gpt-5-mini", "gpt-5-mini-2025-08-07"];
+// gpt-5-mini foi DESATIVADO pela OpenAI em 2026-12-11 → fora da lista (nunca fallback). Um config antigo com
+// "gpt-5-mini" passa a usar o padrão (gpt-6-luna). gpt-6.1-terra fica fora até existir o adaptador Responses API
+// (a doc oficial exige Responses para ferramentas no Terra; o chat comercial sempre usa ferramentas).
+const ALLOWED_MODELS = ["gpt-6-luna"];
 
 export function parseWebConfig(raw: Record<string, unknown> | undefined | null): WebChannelConfig {
   const d = DEFAULT_WEB_CONFIG;

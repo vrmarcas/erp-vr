@@ -154,7 +154,15 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
       // adaptador já assume a nomenclatura atual.
       max_completion_tokens: request.maxOutputTokens,
     };
-    if (request.reasoningEffort) body.reasoning_effort = request.reasoningEffort;
+    // GPT-6 (doc oficial do modelo, 2026-12-10): no Chat Completions, gpt-6-luna só faz function calling com
+    // reasoning_effort "none"; gpt-6.1-terra exige a Responses API para ferramentas. A regra fica AQUI (um lugar),
+    // para nenhum chamador conseguir enviar uma combinação que a API recusa.
+    const effort = effectiveReasoningEffort(request.model, request.reasoningEffort, request.tools.length > 0);
+    if (effort === "REQUIRES_RESPONSES_API") {
+      clearTimeout(timer);
+      return { ok: false, text: null, toolCalls: [], usage: { inputTokens: null, outputTokens: null }, model: request.model, latencyMs: 0, errorCode: "INVALID_RESPONSE", errorMessage: "MODELO_EXIGE_RESPONSES_API_PARA_FERRAMENTAS" };
+    }
+    if (effort) body.reasoning_effort = effort;
     if (request.tools.length > 0) {
       body.tools = toOpenAiTools(request.tools);
       body.tool_choice = request.toolChoice === "none" ? "none" : "auto";
@@ -186,7 +194,7 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
 
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string | null; tool_calls?: OpenAiToolCall[] }; finish_reason?: string | null }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
+        usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number }; prompt_tokens_details?: { cached_tokens?: number } };
         model?: string;
       };
       const choice = data.choices?.[0];
@@ -209,7 +217,7 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
         ok: true,
         text: choice.message?.content ?? null,
         toolCalls: parseToolCalls(choice.message?.tool_calls),
-        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null, reasoningTokens },
+        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null, reasoningTokens, cachedInputTokens: data.usage?.prompt_tokens_details?.cached_tokens ?? null },
         model: data.model ?? request.model,
         latencyMs,
         errorCode: null,
@@ -231,4 +239,20 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
       };
     }
   }
+}
+
+
+/**
+ * Esforço de raciocínio efetivo por modelo (Chat Completions):
+ *  - gpt-6-luna: com ferramentas → SEMPRE "none" (única combinação aceita pela API); sem ferramentas, "minimal" vira "none".
+ *  - gpt-6.1-terra: com ferramentas → não suportado no Chat Completions (exige Responses API) → bloqueado antes da rede.
+ *  - demais modelos: o valor pedido, sem alteração.
+ */
+export function effectiveReasoningEffort(model: string, requested: string | undefined, hasTools: boolean): string | undefined | "REQUIRES_RESPONSES_API" {
+  if (/^gpt-6\.1-terra/.test(model) && hasTools) return "REQUIRES_RESPONSES_API";
+  if (/^gpt-6/.test(model)) {
+    if (/^gpt-6-luna/.test(model) && hasTools) return "none";
+    return requested === "minimal" ? "none" : requested;
+  }
+  return requested;
 }

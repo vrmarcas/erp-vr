@@ -76,7 +76,7 @@ export interface LlmChatRequest {
    * ValerIA Core (2026-12-08) — esforço de raciocínio para modelos de raciocínio
    * (gpt-5*). Opcional: ausente = comportamento anterior (padrão do provedor).
    */
-  reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
 }
 
 export type LlmErrorCode = "TIMEOUT" | "RATE_LIMITED" | "PROVIDER_UNAVAILABLE" | "AUTH_REJECTED" | "INVALID_RESPONSE" | "UNKNOWN_ERROR";
@@ -103,6 +103,8 @@ export interface LlmUsage {
    * quando o provedor não reporta essa métrica.
    */
   reasoningTokens?: number | null;
+  /** Tokens de entrada servidos do cache de prompt (já incluídos em inputTokens; cobrados com desconto). */
+  cachedInputTokens?: number | null;
 }
 
 export interface LlmChatResult {

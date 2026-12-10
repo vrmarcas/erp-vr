@@ -274,7 +274,7 @@ describe("configuração, sessão, prompt e privacidade", () => {
     expect(c.aiEnabled).toBe(false);
     const x = parseWebConfig({ enabled: true, aiEnabled: true, dailyBudgetBrl: 9999, model: "gpt-4o", allowedOrigins: ["javascript:alert(1)", "https://vitredecor.com"] });
     expect(x.dailyBudgetBrl).toBe(200);
-    expect(x.model).toBe("gpt-5-mini");
+    expect(x.model).toBe("gpt-6-luna"); // 2026-12-10: gpt-5-mini desativado pela OpenAI; padrão = gpt-6-luna
     expect(x.allowedOrigins).toEqual(["https://vitredecor.com"]);
   });
 

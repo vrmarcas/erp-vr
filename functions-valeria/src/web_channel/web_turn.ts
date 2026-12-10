@@ -361,7 +361,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   marks.ctxMs = now() - startedAt; // catálogo + histórico + conhecimento + contexto
   let finalText: string | null = null;
   let stopReason = "NO_PROVIDER";
-  let costUsd = 0, inputTokens = 0, outputTokens = 0;
+  let costUsd = 0, inputTokens = 0, outputTokens = 0, cachedInputTokens = 0;
+  let modelUsed: string | null = null;
   let guardResult: string | null = null;
   let toolNames: string[] = [];
   let debug: Record<string, unknown> | null = null;
@@ -574,7 +575,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         return st.modoAtendimento === "humano" ? { authorized: false, reason: "HUMAN_TOOK_OVER" } : { authorized: true };
       },
       // Achado da homologação real (2026-12-08): sem isto o gpt-5-mini levava até 28 s e estourava o turno.
-      reasoningEffort: /\b(combinac|monte|montar|kit|compar|diferenc|presente completo|organizar .{0,20}(tudo|inteira|completa))/.test(normalizeText(p.text)) ? (cfg.perf.effortFirst === "minimal" ? "low" : cfg.perf.effortFirst) : cfg.perf.effortFirst, // combinação/comparação pedem um pouco mais de raciocínio
+      reasoningEffort: /\b(combinac|monte|montar|kit|compar|diferenc|presente completo|organizar .{0,20}(tudo|inteira|completa))/.test(normalizeText(p.text)) ? (cfg.perf.effortFirst === "minimal" || cfg.perf.effortFirst === "none" ? "low" : cfg.perf.effortFirst) : cfg.perf.effortFirst, // combinação/comparação pedem um pouco mais de raciocínio
       reasoningEffortAfterTools: cfg.perf.effortAfterTools, // a redação final usa só os dados verificados das ferramentas: raciocínio mínimo (gargalo medido: 95% do turno é LLM)
       forceAnswerOnLastIteration: true,
       startedAt,
@@ -586,6 +587,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     finalText = result.finalText;
     inputTokens = result.inputTokens;
     outputTokens = result.outputTokens;
+    cachedInputTokens = result.cachedInputTokens ?? 0;
+    modelUsed = result.modelUsed ?? cfg.model;
     costUsd = sessionState.costUsd;
     toolNames = result.toolCalls.map((t) => `${t.toolName}:${t.ok ? "ok" : t.errorCode}`);
     if (cfg.debugTraces) {
@@ -724,11 +727,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     cartProposal: ctx.proposal ?? null,
     actorName: "ValerIA",
     idempotencyKey: `reply_${p.messageId}`,
-    meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens },
+    meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, model: modelUsed ?? cfg.model, stopReason, guardResult, tools: toolNames, costUsd, inputTokens, outputTokens, cachedInputTokens },
     now: now(),
   });
   marks.persistMs = now() - tPersist0;
-  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug, timings: marks });
+  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug, timings: marks, cachedInputTokens, modelUsed });
   if (feat.metrics) {
     // Eventos comerciais do turno (pseudonimizados; uma vez por mensagem graças ao dedupe).
     const ev = async (type: string, counters: Record<string, number>, data?: Record<string, unknown>) => { try { await recordCommerceEvent(session.atendimentoId, { type, dedupeId: `${p.messageId}_${type}`, counters, data }, now()); } catch { /* métrica nunca derruba o atendimento */ } };
@@ -740,7 +743,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   return { kind: "DONE", aiReplied: true, reason: stopReason, offerContact };
 }
 
-async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null; timings?: Record<string, number> | null }): Promise<void> {
+async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebChannelConfig }, t: { stopReason: string; guardResult: string | null; toolNames: string[]; costUsd: number; inputTokens: number; outputTokens: number; cards: number; startedAt: number; now: number; debug?: Record<string, unknown> | null; timings?: Record<string, number> | null ; cachedInputTokens?: number; modelUsed?: string | null }): Promise<void> {
   try {
     await admin.firestore().collection(WEB_TURN_TRACES_COL).add({
       channelId: WEB_CHANNEL_ID,
@@ -748,6 +751,10 @@ async function writeTrace(p: { session: WebSession; messageId: string; cfg: WebC
       messageId: p.messageId,
       promptVersion: VITRE_WEB_PROMPT_VERSION,
       model: p.cfg.model,
+      // GPT-6 (2026-12-10): modelo efetivamente reportado, cache de prompt e escalonamento (Terra ainda não habilitado).
+      modelUsed: t.modelUsed ?? p.cfg.model,
+      cachedInputTokens: t.cachedInputTokens ?? 0,
+      escalonamento: null,
       stopReason: t.stopReason,
       guardResult: t.guardResult,
       tools: t.toolNames,
