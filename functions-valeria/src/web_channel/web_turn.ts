@@ -17,6 +17,7 @@ import * as admin from "firebase-admin";
 import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
+import { decideButtonPromise, stripButtonPromises } from "./button_promise";
 import { detectPreIntent, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
 import { usageGroups } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
@@ -678,13 +679,13 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     cards = ctx.handoff ? [] : cards;
   }
   // Texto prometeu "o botão abaixo" sem ação estruturada: o backend monta o botão (ou remove a promessa) — nunca botão fantasma.
-  if (!ctx.whatsapp && !ctx.handoff && /toque\s+(no|em)\s+(o\s+)?bot[aã]o|bot[aã]o\s+(abaixo|do whatsapp|solicitar|enviar)/i.test(replyText)) {
-    if (ctx.whatsappNumber) {
-      await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: isSendIntent(p.text) });
-      replyText = (state.personalizacao || isCustomIntent(p.text)) ? MSG_WA_CUSTOM_READY : "Toque no botão abaixo para continuar pelo WhatsApp com a equipe da Vitre — o resumo já vai pronto.";
-    } else {
-      replyText = replyText.replace(/[^.!?]*(toque\s+(no|em)\s+(o\s+)?bot[aã]o|bot[aã]o\s+(abaixo|do whatsapp|solicitar|enviar))[^.!?]*[.!?]?/gi, "").trim() || MSG_FALLBACK;
-    }
+  // Hotfix 2026-12-10: só vira WhatsApp com necessidade comercial real ou pedido explícito (ver button_promise.ts).
+  const promessa = !ctx.whatsapp && !ctx.handoff ? decideButtonPromise(replyText, { cards: cards.length, personalizacao: !!state.personalizacao, customIntent: isCustomIntent(p.text), visitorText: p.text, whatsappNumber: !!ctx.whatsappNumber }) : "none";
+  if (promessa === "whatsapp") {
+    await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: isSendIntent(p.text) });
+    replyText = (state.personalizacao || isCustomIntent(p.text)) ? MSG_WA_CUSTOM_READY : "Toque no botão abaixo para continuar pelo WhatsApp com a equipe da Vitre — o resumo já vai pronto.";
+  } else if (promessa === "strip") {
+    replyText = stripButtonPromises(replyText) || (cards.length ? "Separei algumas opções do catálogo para você." : MSG_FALLBACK);
   }
   if (ctx.whatsapp && !fastReply && stopReason !== "WHATSAPP_DETERMINISTIC") replyText = stripContactOffer(replyText);
   if (careOnly && !fastReply) { replyText = stripProductOffer(replyText); cards = []; }
