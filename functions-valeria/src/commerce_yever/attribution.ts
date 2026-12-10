@@ -106,6 +106,9 @@ export function attributeOrder(inp: AttributionInput): AttributionResult {
 export function classifyRecovery(order: OrderDoc, abandoned: { reference: string; abandonedAtMs: number | null } | null, valeriaRecoveryActionAtMs: number | null, attribution: AttributionResult): { tipo: "valeria" | "nativa_ou_espontanea"; cartReference: string } | null {
   if (!abandoned || !order.everPaid || order.cartReference !== abandoned.reference) return null;
   const orderAt = order.createdAtYever ?? order.paidAtMs ?? 0;
+  // Revisão 2026-12-10 (doc oficial): só é recuperação se o pedido nasceu DEPOIS do abandono (pedido anterior ao
+  // abandono do mesmo carrinho não é venda recuperada).
+  if (abandoned.abandonedAtMs != null && orderAt && orderAt < abandoned.abandonedAtMs) return null;
   const valeria = attribution.nivel === "confirmada" && valeriaRecoveryActionAtMs != null && valeriaRecoveryActionAtMs <= orderAt
     && (abandoned.abandonedAtMs == null || valeriaRecoveryActionAtMs >= abandoned.abandonedAtMs);
   return { tipo: valeria ? "valeria" : "nativa_ou_espontanea", cartReference: abandoned.reference };
