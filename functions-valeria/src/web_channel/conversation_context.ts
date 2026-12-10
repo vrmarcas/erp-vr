@@ -174,8 +174,10 @@ export function buildContextBlock(params: {
     linhas.push("ÚLTIMOS PRODUTOS EXIBIDOS EM CARTÕES (na ordem; use para 'o primeiro', 'o mais barato', 'esses dois'):");
     params.lastProducts.forEach((p, i) => {
       const preco = p.priceMinCents === p.priceMaxCents ? formatBrl(p.priceMinCents) : `${formatBrl(p.priceMinCents)} a ${formatBrl(p.priceMaxCents)}`;
-      linhas.push(`  ${i + 1}. ${p.title} — ${preco}${p.available ? "" : " (indisponível)"} — id ${p.productId}${p.dimensions[0] ? ` — medidas na ficha: ${p.dimensions[0]}` : ""}`);
+      const med = p.dimensions.slice(0, 2).join("; "), mat = p.materials.slice(0, 1).join("");
+      linhas.push(`  ${i + 1}. ${p.title} — ${preco}${p.available ? "" : " (indisponível)"} — id ${p.productId}${med ? ` — medidas na ficha: ${med}` : ""}${mat ? ` — material: ${mat}` : ""}`);
     });
+    linhas.push("  Preço, medidas e material destes produtos já estão acima (dados da ficha): para comparar ou responder sobre eles, use-os direto — só chame detalhar_produto se precisar de um dado que não está aqui.");
     linhas.push("  Se a mensagem atual for um assunto novo, NÃO retome esses produtos.");
   }
   if (state.orcamentoMaxCents) {

@@ -150,6 +150,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     if (route === "/message" && req.method === "POST") {
       const deps = (depsOverride ?? defaultDeps)(ipHash);
       const timing: Record<string, number> = { cfgMs, sessionMs: sessionMs };
+      const pending: Array<Promise<unknown>> = [];
       const outcome = await handleVisitorMessage({
         cfg, session,
         text: typeof body.text === "string" ? body.text : "",
@@ -159,13 +160,16 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         pageVariantId: typeof body.pageVariantId === "string" && /^\d{5,20}$/.test(body.pageVariantId) ? body.pageVariantId : null,
         deps,
         timing,
+        pending,
       });
+      // Listagem, estado e liberação da trava em paralelo (todas depois da resposta gravada).
       const tList = Date.now();
-      const listed = await listPublicMessages(session.atendimentoId, typeof body.after === "number" ? body.after : 0);
-      timing.listMs = Date.now() - tList;
-      const tState = Date.now();
-      const state = outcome.kind === "REJECTED" ? null : await publicState(session.atendimentoId);
-      timing.stateMs = Date.now() - tState; timing.totalMs = Date.now() - hStart;
+      const [listed, state] = await Promise.all([
+        listPublicMessages(session.atendimentoId, typeof body.after === "number" ? body.after : 0),
+        outcome.kind === "REJECTED" ? Promise.resolve(null) : publicState(session.atendimentoId),
+        Promise.all(pending),
+      ]);
+      timing.finalMs = Date.now() - tList; timing.totalMs = Date.now() - hStart;
       res.set("Access-Control-Expose-Headers", "Server-Timing");
       res.set("Server-Timing", Object.entries(timing).map(([k, v]) => `${k.replace(/Ms$/, "")};dur=${Math.round(v)}`).join(", "));
       if (outcome.kind === "REJECTED") { res.status(outcome.httpStatus).json({ ok: false, code: outcome.code }); return; }

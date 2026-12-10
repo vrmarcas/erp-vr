@@ -14,7 +14,7 @@
  *  7. reconcilia o custo real e registra o rastro do turno.
  */
 import * as admin from "firebase-admin";
-import type { LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
+import type { LlmMessage, LlmToolCallingClient } from "../valeria_core/llm_tool_calling_client";
 import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
@@ -31,7 +31,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { autoCardsFromText, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { isAnsweredPolicyQuestion, autoCardsFromText, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge, KNOWLEDGE_TOPIC_RE, searchKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { installmentPlan, centsToNextTier, PARCEL_INTENT_RE } from "./installments";
@@ -188,6 +188,8 @@ export async function handleVisitorMessage(params: {
   deps: WebTurnDeps;
   /** Preenchido com a latência de cada etapa (ms) — diagnóstico de performance (Server-Timing). */
   timing?: Record<string, number>;
+  /** Escritas finais que o handler HTTP aguarda (em paralelo com a listagem) antes de responder. */
+  pending?: Array<Promise<unknown>>;
 }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = params;
   const tm = params.timing ?? {};
@@ -203,6 +205,10 @@ export async function handleVisitorMessage(params: {
 
   // Três verificações independentes (contadores): em paralelo em vez de em série (3 transações a menos no caminho crítico).
   const tGate = Date.now();
+  // Histórico (40) lido EM PARALELO com os limites: o id da mensagem atual é determinístico (v_<clientMessageId>),
+  // então ela é excluída mesmo que a gravação termine antes da leitura. Um único histórico serve o turno inteiro.
+  const histPromise = loadHistoryForLlm(session.atendimentoId, 40, `v_${params.clientMessageId}`);
+  histPromise.catch(() => undefined); // rejeição tratada no await abaixo (evita unhandledRejection se sairmos antes)
   const [gOk, ipOk, gate] = await Promise.all([
     hitRateLimit("global_msg", 60_000, cfg.maxMessagesGlobalPerMinute, now()),
     hitRateLimit(`ip_msg_${deps.ipHash}`, 3600_000, cfg.maxMessagesPerIpPerHour, now()),
@@ -247,7 +253,7 @@ export async function handleVisitorMessage(params: {
   const tPre = Date.now();
   const greet = isGreetingOnly(text);
   // Uma única leitura de histórico (40) + nome do atendimento em paralelo; o histórico curto é derivado dela.
-  const [fullHist, nomeAtualG] = await Promise.all([loadHistoryForLlm(session.atendimentoId, 40, rec.messageId), greet ? getAtendimentoNome(session.atendimentoId) : Promise.resolve(null)]);
+  const [fullHist, nomeAtualG] = await Promise.all([histPromise, greet ? getAtendimentoNome(session.atendimentoId) : Promise.resolve(null)]);
   const priorHist = fullHist.slice(-10);
   lap("preHistMs", tPre);
   const priorUser = priorHist.filter((m) => m.role === "user").length;
@@ -290,16 +296,19 @@ export async function handleVisitorMessage(params: {
   const reservationKey = `${session.atendimentoId}__${rec.messageId}`;
   const tBud = Date.now();
   await sweepStaleBudget(cfg, now());
-  const budget = await reserveChannelBudget(budgetCfg(cfg), reservationKey, now());
+  // Reserva de orçamento e trava do turno são transações independentes: em paralelo. Os dois desfechos ruins
+  // continuam tratados — orçamento negado libera a trava; trava ocupada devolve a reserva.
+  const [budget, lock] = await Promise.all([
+    reserveChannelBudget(budgetCfg(cfg), reservationKey, now()),
+    acquireTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, now()),
+  ]);
   lap("budgetMs", tBud);
   if (!budget.allowed) {
+    if (lock.acquired) await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token).catch(() => undefined);
     await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_BUDGET, actorName: "Sistema", idempotencyKey: `budget_${rec.messageId}`, meta: { publicReason: "DAILY_BUDGET_EXHAUSTED" }, publicSystem: true, now: now() });
     return { kind: "DONE", aiReplied: false, reason: "DAILY_BUDGET_EXHAUSTED" };
   }
 
-  const tLock = Date.now();
-  const lock = await acquireTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, now());
-  lap("lockMs", tLock);
   if (!lock.acquired) {
     // Nenhuma chamada ao provedor foi feita: devolve a reserva (antes ela ficava presa).
     await reconcileChannelBudget(budgetCfg(cfg), reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 }).catch(() => undefined);
@@ -308,29 +317,34 @@ export async function handleVisitorMessage(params: {
 
   const tTurn = Date.now();
   try {
-    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [], pageVariantId: params.pageVariantId ?? null });
+    return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [], pageVariantId: params.pageVariantId ?? null, preHistory: fullHist });
   } finally {
     lap("turnMs", tTurn);
-    const tRel = Date.now();
-    await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
-    lap("releaseMs", tRel);
+    // A resposta já está gravada: a liberação corre em paralelo com a listagem; o handler aguarda antes de responder.
+    const rel = releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
+    if (params.pending) params.pending.push(rel); else await rel;
   }
 }
 
-async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps; pagePath: string | null; cartIn: CartLineIn[]; pageVariantId: string | null }): Promise<WebTurnOutcome> {
+async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: string; messageId: string; reservationKey: string; deps: WebTurnDeps; pagePath: string | null; cartIn: CartLineIn[]; pageVariantId: string | null; preHistory?: LlmMessage[] }): Promise<WebTurnOutcome> {
   const { cfg, session, deps } = p;
   const now = deps.now ?? Date.now;
   const startedAt = now();
   const marks: Record<string, number> = {};
   const inner = deps.makeLlmClient(cfg);
-  const catalog = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
-  const history = await loadHistoryForLlm(session.atendimentoId, cfg.historyLimit, p.messageId);
+  // Catálogo (memória), contexto salvo e nome em paralelo; histórico reaproveitado da leitura feita antes do turno.
+  const [catalog, prev, nomeSalvo, historyLido] = await Promise.all([
+    getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl),
+    getWebContext(session.atendimentoId),
+    getAtendimentoNome(session.atendimentoId).catch(() => null),
+    p.preHistory ? Promise.resolve(p.preHistory.slice(-cfg.historyLimit)) : loadHistoryForLlm(session.atendimentoId, cfg.historyLimit, p.messageId),
+  ]);
+  const history = historyLido;
   const visitorTexts = [p.text, ...history.filter((m) => m.role === "user").map((m) => m.text ?? "")];
-  const prev = await getWebContext(session.atendimentoId);
   const state: WebConversationState = nextState({ ...EMPTY_STATE, ...(prev.state as Partial<WebConversationState> | null ?? {}) }, p.text);
   const nomeNovo = extractVisitorName(p.text, { firstMessage: false, vocab: new Set() }); // correção explícita ("na verdade me chamo X")
   if (nomeNovo) state.nomeCliente = nomeNovo;
-  else if (!state.nomeCliente) { const nm = await getAtendimentoNome(session.atendimentoId); if (nm) state.nomeCliente = nm; }
+  else if (!state.nomeCliente && nomeSalvo) state.nomeCliente = nomeSalvo;
   const lastProducts: CatalogProduct[] = catalog.snapshot
     ? state.ultimosProdutosIds.map((id) => findProduct(catalog.snapshot!.products, id)).filter((x): x is CatalogProduct => !!x)
     : [];
@@ -593,7 +607,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + parcelBlock + giftBlock + preKnow + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
       history,
       currentUserMessage: { role: "user", text: p.text },
-      tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags),
+      // Menos chamadas consecutivas: sem consultar_loja quando as informações oficiais já estão no contexto; sem
+      // encaminhamento ao vendedor em pergunta de política já respondida (a ferramenta recusaria e o modelo tentaria de novo).
+      tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags).filter((t) => !(t.name === "consultar_loja" && marks.knowN) && !(t.name === "solicitar_atendimento_humano" && isAnsweredPolicyQuestion(p.text, knowledge))),
       toolExecutor: executeVitreTool,
       effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
       context: ctx,
@@ -758,15 +774,17 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     now: now(),
   });
   marks.persistMs = now() - tPersist0;
-  await writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug, timings: marks, cachedInputTokens, modelUsed });
+  // Rastro e eventos comerciais (documentos independentes, cada um idempotente) gravados em paralelo.
+  const finais: Array<Promise<unknown>> = [writeTrace(p, { stopReason, guardResult, toolNames, costUsd, inputTokens, outputTokens, cards: cards.length, startedAt, now: now(), debug, timings: marks, cachedInputTokens, modelUsed })];
   if (feat.metrics) {
     // Eventos comerciais do turno (pseudonimizados; uma vez por mensagem graças ao dedupe).
     const ev = async (type: string, counters: Record<string, number>, data?: Record<string, unknown>) => { try { await recordCommerceEvent(session.atendimentoId, { type, dedupeId: `${p.messageId}_${type}`, counters, data }, now()); } catch { /* métrica nunca derruba o atendimento */ } };
-    if (cards.length) await ev("product_recommended", { recommended: cards.length }, { productIds: cards.map((c) => c.productId) });
-    if (ctx.proposal) await ev(ctx.proposal.kind === "combo" ? "combo_shown" : `cart_proposal_${ctx.proposal.kind}`, { [ctx.proposal.kind === "combo" ? "combosShown" : "proposalsShown"]: 1 }, { items: ctx.proposal.items.length, totalCents: ctx.proposal.totalCents });
-    if (ctx.complementShown) await ev("complement_shown", { complementsShown: 1 });
-    if (ctx.upsellShown) await ev("upsell_shown", { upsellsShown: 1 });
+    if (cards.length) finais.push(ev("product_recommended", { recommended: cards.length }, { productIds: cards.map((c) => c.productId) }));
+    if (ctx.proposal) finais.push(ev(ctx.proposal.kind === "combo" ? "combo_shown" : `cart_proposal_${ctx.proposal.kind}`, { [ctx.proposal.kind === "combo" ? "combosShown" : "proposalsShown"]: 1 }, { items: ctx.proposal.items.length, totalCents: ctx.proposal.totalCents }));
+    if (ctx.complementShown) finais.push(ev("complement_shown", { complementsShown: 1 }));
+    if (ctx.upsellShown) finais.push(ev("upsell_shown", { upsellsShown: 1 }));
   }
+  await Promise.all(finais);
   return { kind: "DONE", aiReplied: true, reason: stopReason, offerContact };
 }
 

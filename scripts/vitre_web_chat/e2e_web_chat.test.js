@@ -965,15 +965,17 @@ async function atdIdDe(token) {
     await setCfg({ viewportDiag: false });
   });
 
+  // O dado oficial chega ao modelo pela ferramenta consultar_loja OU (2026-12-10) já no contexto, sem a ferramenta.
+  const oficialEnviadoAoModelo = () => { const ms = lastReq().messages; const t = ms.filter((m) => m.role === 'tool').pop(); if (t) return JSON.stringify(t.content); const sys = String(ms[0].content || ''); const i = sys.indexOf('INFORMAÇÕES OFICIAIS CONFIRMADAS'); return i >= 0 ? sys.slice(i).split('\nINTENÇÃO')[0] : ''; };
   await test('F2-LOJA. conhecimento da loja: troca, cuidados e coleções vêm do conteúdo OFICIAL; frete/prazo e transportadora ficam de fora; instrução embutida na página é só dado', async () => {
     const t = await novaSessao();
     const r1 = await enviar(t, 'LOJA troca e devolução');
     const x1 = valeriaDe(r1).text; assert(/7 dias/.test(x1), 'troca: ' + x1);
-    const tool1 = JSON.stringify(lastReq().messages.filter((m) => m.role === 'tool').pop().content);
+    const tool1 = oficialEnviadoAoModelo(); // ferramenta OU bloco oficial do contexto
     assert(!/Correios|5 a 15|SEDEX|PAC/i.test(tool1), 'prazo/transportadora vazou ao modelo: ' + tool1);
     const r2 = await enviar(t, 'LOJA como limpar acrílico');
     assert(/pano macio|sabão neutro/i.test(valeriaDe(r2).text), 'cuidados: ' + valeriaDe(r2).text);
-    const tool2 = JSON.stringify(lastReq().messages.filter((m) => m.role === 'tool').pop().content);
+    const tool2 = oficialEnviadoAoModelo(); // ferramenta OU bloco oficial do contexto
     assert(!/evil\.example|https?:\/\//.test(tool2), 'link da página foi ao modelo');
     const r3 = await enviar(t, 'LOJA coleção organização de maquiagem');
     assert(/penteadeira|coleção/i.test(valeriaDe(r3).text), 'coleção: ' + valeriaDe(r3).text);
