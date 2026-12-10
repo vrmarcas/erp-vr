@@ -12,7 +12,7 @@
  */
 import type { LlmToolSchema } from "../valeria_core/llm_tool_calling_client";
 import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversation_engine";
-import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts } from "./shopify_catalog";
+import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts, singular } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
 import { searchKnowledge, type KnowledgePassage } from "./store_knowledge";
 import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
@@ -693,23 +693,30 @@ const TITLE_STOP = new Set(["em", "de", "da", "do", "para", "com", "e", "acrilic
  */
 export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct>, max = 3): CatalogProduct[] {
   const t = normalizeText(text);
+  const tw = new Set(t.split(" ").filter(Boolean));
   const out: CatalogProduct[] = [];
   const wordsOf = (p: CatalogProduct) => normalizeText(p.title).split(" ").filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
   const all = [...seen.values()];
   for (const p of all) {
     const words = wordsOf(p);
     if (!words.length) continue;
-    const hit = words.filter((w) => t.includes(w)).length;
-    if (hit / words.length < 0.6) continue;
+    const tem = (w: string) => tw.has(w) || tw.has(singular(w)) || [...tw].some((x) => singular(x) === singular(w));
+    const hit = words.filter((w) => t.includes(w) || tem(w)).length;
     // Palavra DISTINTIVA (só deste produto entre os vistos no turno): o texto precisa citá-la — "Porta Vinho Cosenza" não pode puxar o cartão do "Porta Vinho Lyon".
     const rare = words.filter((w) => !all.some((o) => o !== p && wordsOf(o).includes(w)));
-    if (rare.length && !rare.some((w) => t.includes(w))) continue;
+    if (rare.length && !rare.some((w) => t.includes(w) || tem(w))) continue;
+    // Etapa 2: o cartão é resolvido pelo produtoId do catálogo a partir do NOME PRÓPRIO citado ("Matera", "Terni") — diferenças de
+    // redação ("Pote Organizador Matera" × "Potes Organizadores…") não impedem o cartão. Sem nome próprio, vale a regra dos 60%.
+    const nomeProprio = rare.some((w) => w.length >= 4 && !GENERIC_TITLE.has(w) && !SUBSTANTIVO_COMUM.has(singular(w)) && tem(w));
+    if (!nomeProprio && hit / words.length < 0.6) continue;
     out.push(p);
     if (out.length >= max) break;
   }
   return out;
 }
 
+/** Substantivos comuns dos títulos: não identificam um produto sozinhos (o nome próprio — Matera, Terni, Lille — identifica). */
+const SUBSTANTIVO_COMUM = new Set(["cafe", "vinho", "bolsa", "bone", "colar", "lavabo", "toalha", "papel", "higienico", "cama", "mesa", "servir", "bancada", "closet", "joia", "capsula", "talher", "guardanapo", "louca", "revista", "livro", "chuveiro", "jogo", "americano", "make", "gaveta", "rodizio", "cristalino", "sala", "quarto", "hall", "decorar", "organizar", "alca", "lenco", "cafeteira", "imagen", "imagem", "argola", "apoio", "divisoria", "gin", "aberto", "duplo", "lateral", "aparador", "banco", "escadinha", "carrinho", "bar", "galheteiro", "oratorio"]);
 const GENERIC_TITLE = new Set(["organizador", "organizadores", "porta", "caixa", "bandeja", "quadro", "decorativo", "decorativa", "maquiagem", "multiuso", "potes", "pote", "suporte", "kit", "conjunto"]);
 /**
  * Coerência texto × cartões (2026-12-10): um cartão vindo das ferramentas só aparece se a RESPOSTA cita o produto
@@ -790,7 +797,10 @@ export function describeProducts(ps: CatalogProduct[], ctx: VitreToolContext): s
 /** Dúvida SÓ de cuidados/pós-venda (limpeza, conservação, garantia, troca…), sem intenção de compra: a resposta não deve virar oferta de produtos. */
 export function isCareOnly(text: string): boolean {
   const t = normalizeText(text);
-  const care = /\b(limp|lavar|alcool|detergente|conserv|armazen|guardar|cuidad|arranh|risc|sol|calor|micro|amarel|garantia|defeito|troca|trocar|devol|arrepend|reembols|pos venda|quebr|trinc|lasc|manual)/.test(t);
+  // Etapa 2: "guardar/armazenar" só é cuidado quando o objeto é a PRÓPRIA peça ("como guardar o acrílico"); "guardar cápsulas",
+  // "guardar perfumes" é armazenamento de objetos — pedido de produto (antes os cartões sumiam e vinha conselho de conservação).
+  const guardaPeca = /\b(como (guardar|armazenar)|(guardar|armazenar) (o |a |os |as |meu |minha |meus |minhas )?(acrilico|pecas?|produtos?|organizador(es)?|bandejas?)\b)/.test(t);
+  const care = guardaPeca || /\b(limp|lavar|alcool|detergente|conserv|cuidad|arranh|risc|sol|calor|micro|amarel|garantia|defeito|troca|trocar|devol|arrepend|reembols|pos venda|quebr|trinc|lasc|manual)/.test(t);
   // "não sei onde guardar meus bonés" é pedido de produto, não cuidado com a peça (Fase 4.1: D04 perdia os cartões).
   const shop = /\b(quero (comprar|ver|um|uma)|procuro|mostr|opcoes|recomend|sugir|presente|barato|combina|carrinho|adicion|comprar|outro modelo|parecido|onde guardar|colecao|organizar (meu|minha|os|as)|tenho muit)/.test(t);
   return care && !shop;

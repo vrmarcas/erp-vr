@@ -141,17 +141,37 @@ export function bareBudgetCents(text: string): number | null {
   return m ? toCents(m[1]) : null;
 }
 
+/**
+ * Etapa 2: mensagem que traz SÓ o orçamento ("Meu orçamento é de até R$ 200"), sem dizer o que procura. Nesse caso o orçamento
+ * vale para a necessidade que vier a seguir (antes, "Quero algo para maquiagem" o apagava e a ValerIA oferecia item acima do teto).
+ */
+export function isBudgetOnly(text: string): boolean {
+  if (!parseBudgetCents(text)) return false;
+  const resto = normalizeText(text).replace(/\br\$?\s*(?=\d)/g, " ").replace(/[0-9.,]+/g, " ")
+    .replace(/\b(meu|minha|o|a|e|de|do|da|ate|até|no|maximo|max|orcamento|valor|limite|posso|quero|consigo|pretendo|gastar|investir|pagar|tenho|uns|umas|cerca|mais|menos|ou|reais|real|tipo|por|ai|aí|em|torno|faixa|entre|so|so|somente|apenas|disponivel)\b/g, " ").trim();
+  return resto.length === 0;
+}
+
 export function nextState(prev: WebConversationState, currentText: string): WebConversationState {
   const s: WebConversationState = { ...EMPTY_STATE, ...prev, ultimosProdutosIds: [...(prev.ultimosProdutosIds || [])], recusados: [...(prev.recusados || [])] };
   const budget = parseBudgetCents(currentText);
   if (budget) { s.orcamentoMaxCents = budget; s.orcamentoTexto = currentText.slice(0, 120); }
-  else if (clearsBudget(currentText) || isNewNeed(currentText)) { s.orcamentoMaxCents = null; s.orcamentoTexto = null; }
+  // Necessidade nova apaga o orçamento anterior — exceto quando ele foi dito SOZINHO, à espera da necessidade (Etapa 2).
+  else if (clearsBudget(currentText) || (isNewNeed(currentText) && !(prev.orcamentoTexto && isBudgetOnly(prev.orcamentoTexto) && !(prev.ultimosProdutosIds || []).length))) { s.orcamentoMaxCents = null; s.orcamentoTexto = null; }
   if (isCustomIntent(currentText)) s.personalizacao = true;
   if (/\b(presente|presentear)\b/.test(normalizeText(currentText))) s.presente = true;
   const q = parseQuantity(currentText);
   if (q) s.quantidade = q;
   else if (isNewNeed(currentText)) s.quantidade = null;
   return s;
+}
+
+/** Espaço disponível dito pelo cliente ("prateleira de 30 cm", "nicho de 40cm de largura") — só com palavra de espaço. */
+export function availableSpaceCm(text: string): number | null {
+  const t = normalizeText(text);
+  const m = t.match(/\b(prateleira|nicho|espaco|bancada|parede|gaveta|armario|largura|comprimento|vao|cabe|caber|mesa)\b[^.?!]{0,40}?\b(\d{1,3})\s?cm\b|\b(\d{1,3})\s?cm\b[^.?!]{0,30}?\b(de largura|de comprimento|de espaco|livres?|disponive)/);
+  const n = m ? Number(m[2] ?? m[3]) : NaN;
+  return Number.isFinite(n) && n >= 5 && n <= 400 ? n : null;
 }
 
 /** Bloco de contexto (system) montado pelo backend a cada turno — dados verificados, nunca do modelo. */
@@ -181,6 +201,8 @@ export function buildContextBlock(params: {
     linhas.push("  Preço, medidas e material destes produtos já estão acima (dados da ficha): para comparar ou responder sobre eles, use-os direto — só chame detalhar_produto se precisar de um dado que não está aqui.");
     linhas.push("  Se a mensagem atual for um assunto novo, NÃO retome esses produtos.");
   }
+  const espaco = availableSpaceCm(params.currentText);
+  if (espaco) linhas.push(`ESPAÇO DISPONÍVEL INFORMADO: ${espaco} cm. Recomende só peças/variantes cuja medida da FICHA caiba (diga a medida) e, se nenhuma couber, diga com naturalidade; nunca deduza medida.`);
   if (state.orcamentoMaxCents) {
     linhas.push(`ORÇAMENTO DO CLIENTE: até ${formatBrl(state.orcamentoMaxCents)} por unidade. As buscas e os cartões já vêm dentro desse valor; não ofereça nada acima sem o cliente pedir (nem tamanho/variante acima do valor) e não mencione este mecanismo — fale só "dentro do seu orçamento".`);
   }

@@ -361,13 +361,18 @@ export async function getCatalog(source: CatalogSource, storeBaseUrl: string, op
 
 // ── consultas ────────────────────────────────────────────────────────────────
 
-const STOPWORDS = new Set(["de", "da", "do", "das", "dos", "para", "pra", "em", "com", "um", "uma", "o", "a", "os", "as", "e", "que", "quero", "queria", "procuro", "algum", "alguma", "tem", "voces", "vcs", "acrilico", "produto", "produtos", "algo", "me", "meu", "minha"]);
+const STOPWORDS = new Set(["de", "da", "do", "das", "dos", "para", "pra", "em", "com", "um", "uma", "o", "a", "os", "as", "e", "que", "quero", "queria", "procuro", "algum", "alguma", "tem", "voces", "vcs", "acrilico", "produto", "produtos", "algo", "me", "meu", "minha",
+  // Etapa 2: adjetivos de tamanho/gosto e conectivos são RESTRIÇÕES, não termos de produto ("lavabo pequeno" casava com
+  // "pequenos itens" na descrição dos potes e as peças de lavabo ficavam de fora).
+  "pequeno", "pequena", "pequenos", "pequenas", "grande", "grandes", "bonito", "bonita", "bonitos", "bonitas", "lindo", "linda", "bem", "muito", "muita", "mas", "ele", "ela", "eles", "elas", "esta", "estao", "coisa", "coisas", "casa", "estreito", "estreita", "apertado", "apertada"]);
 const SYNONYMS: Record<string, string[]> = {
   make: ["maquiagem"], maquiagem: ["make"], cafe: ["capsula", "capsulas"], capsula: ["cafe"],
   vinho: ["vinhos", "adega"], toalha: ["toalhas"], colar: ["colares", "joias"], joia: ["colar"], bones: ["bone"], bone: ["bones"],
   bolsas: ["bolsa"], bolsa: ["bolsas"], talher: ["talheres"], talheres: ["talher"], louca: ["loucas", "pratos"], pratos: ["louca"],
   bandeja: ["bandejas"], mesa: ["mesas"], cozinha: ["talher", "louca", "capsula", "pote"], banheiro: ["toalha", "higienico", "chuveiro", "lavabo"],
   closet: ["bolsa", "bone", "colar", "escadinha"], organizar: ["organizador"], organizacao: ["organizador"],
+  // Etapa 2: ambiente de trabalho → ambiente "escritorio" das fichas.
+  office: ["escritorio"], escritorio: ["escritorio"], trabalho: ["escritorio"], trabalhar: ["escritorio"], estudo: ["escritorio"], estudar: ["escritorio"],
 };
 
 /**
@@ -384,6 +389,8 @@ export function singular(t: string): string {
 export function tokenize(q: string): string[] {
   const base = normalizeText(q).split(" ").filter((t) => t.length >= 2 && !STOPWORDS.has(t));
   const out = new Set(base);
+  // "mesa" de trabalho/estudo não é mesa posta: no contexto de escritório o termo sai da busca (as peças "para Mesa" são de jantar).
+  if (base.some((t) => /^(office|escritorio|trabalho|trabalhar|estudo|estudar)$/.test(t))) for (let i = base.length - 1; i >= 0; i--) if (/^mesas?$/.test(base[i])) base.splice(i, 1);
   for (const t of base) { const sg = singular(t); if (sg !== t && sg.length >= 3) out.add(sg); for (const s of [...(SYNONYMS[t] ?? []), ...(SYNONYMS[sg] ?? [])]) out.add(s); }
   return Array.from(out);
 }
@@ -413,7 +420,8 @@ export function searchProducts(products: CatalogProduct[], query: string, f: Sea
         if (re.test(title)) score += 5;
         const hits = (p.searchText.match(re) ?? []).length;
         score += Math.min(hits, 4);
-        if (p.environments.some((e) => e.includes(t))) score += 2;
+        // Ambiente/finalidade dito pelo cliente que é o AMBIENTE da peça (ficha) pesa mais (aderência verificável — Etapa 2).
+        if (p.environments.some((e) => e.includes(t))) score += 6;
       }
       if (baseTokens.length >= 2 && baseTokens.every((t) => new RegExp(`\\b${t}`).test(title))) score += 20;
       return { p, score };

@@ -3,7 +3,7 @@
  * O BACKEND executa a ferramenta verificada ANTES do modelo e entrega o resultado no contexto: o modelo só redige (1 chamada, sem
  * inventar produto). Se a base for ambígua ou não houver dado, devolve null e o fluxo inteligente normal decide.
  */
-import { normalizeText, type CatalogProduct } from "./shopify_catalog";
+import { normalizeText, singular, type CatalogProduct } from "./shopify_catalog";
 import { usageGroups, typeKey } from "./commerce";
 
 export type PreIntent = "complement" | "upgrade" | "cheaper" | "price_objection";
@@ -94,4 +94,23 @@ export function giftTiers(products: CatalogProduct[], budgetCents: number | null
   const pickAt = (q: number, used: Set<string>) => { const i = Math.min(pool.length - 1, Math.floor(q * pool.length)); for (let d = 0; d < pool.length; d++) for (const j of [i + d, i - d]) { const p = pool[j]; if (p && !used.has(typeKey(p))) { used.add(typeKey(p)); return p; } } return null; };
   const used = new Set<string>(); const out = [pickAt(0.2, used), pickAt(0.55, used), pickAt(budgetCents ? 0.97 : 0.9, used)].filter((x): x is CatalogProduct => !!x);
   return Array.from(new Map(out.map((p) => [p.productId, p])).values()).sort((a, b) => a.priceMinCents - b.priceMinCents);
+}
+
+/**
+ * Etapa 2 — pergunta de USO ("Serve para guardar perfumes?", "Dá pra colocar canetas?", "Cabem cápsulas Nespresso?").
+ * Devolve os termos do objeto citado; o backend confere nas FICHAS se esse uso aparece (nunca o modelo deduz).
+ */
+const USO_STOP = new Set(["serve", "serviria", "servem", "da", "pra", "para", "guardar", "colocar", "organizar", "por", "usar", "como", "isso", "esse", "essa", "ele", "ela", "meus", "minhas", "meu", "minha", "os", "as", "o", "a", "de", "do", "da", "uns", "umas", "algum", "alguma", "cabe", "cabem", "comporta", "caber", "tambem", "tb", "nele", "nela", "dentro", "acrilico", "peca", "produto"]);
+export function detectUseQuestion(text: string): string[] | null {
+  const t = normalizeText(text);
+  if (t.length > 120) return null;
+  if (!/\b(serve(m|ria)? (para|pra)|da (pra|para) (guardar|colocar|usar|organizar)|cabe(m)? (um|uma|uns|umas|meu|minha|meus|minhas)?\s*\w+|comporta)\b/.test(t)) return null;
+  const objs = t.split(" ").filter((w) => w.length >= 4 && !USO_STOP.has(w) && !/^\d+$/.test(w));
+  return objs.length ? objs.slice(0, 3) : null;
+}
+
+/** Produtos cuja FICHA (título, descrição, ambientes) cita o objeto perguntado — singular/plural tolerados. */
+export function productsCitingUse(products: CatalogProduct[], objetos: string[], limit = 3): CatalogProduct[] {
+  const stems = objetos.map((o) => singular(o)).filter((o) => o.length >= 4);
+  return products.filter((p) => p.available && stems.some((s) => new RegExp(`\\b${s}`).test(normalizeText(`${p.title} ${p.description} ${p.environments.join(" ")}`)))).slice(0, limit);
 }
