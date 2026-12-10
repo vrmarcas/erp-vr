@@ -445,7 +445,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const rule = cfg.installments;
     const cartProdsP = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
     const sobreCarrinho = /\b(meu|no|do|o) carrinho\b|\btotal\b|\bcompra toda\b/i.test(p.text);
-    const base = prods.length && !sobreCarrinho ? resolveBaseProduct(p.text, { last: lastProducts, cart: cartProdsP, page: pageProduct, all: prods }) : null;
+    // "esse/este/aqui" numa página de produto = o produto DA PÁGINA (não o último recomendado).
+    const deitico = !!pageProduct && /\b(esse|essa|este|esta|isso|isto|aqui|desse|dessa|deste|desta)\b/i.test(p.text);
+    const base = prods.length && !sobreCarrinho ? (deitico ? pageProduct : resolveBaseProduct(p.text, { last: lastProducts, cart: cartProdsP, page: pageProduct, all: prods })) : null;
     const alvo: Array<{ title: string; cents: number }> = [];
     const addP = (pr: CatalogProduct | null | undefined, variantCents?: number) => {
       if (!pr) return; const cents = variantCents ?? pr.priceMinCents;

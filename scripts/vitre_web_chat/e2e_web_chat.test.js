@@ -939,6 +939,9 @@ async function atdIdDe(token) {
     const plc = VP.plano(cents(barato) * q);
     assert(valeriaDe(r3).text.includes('até ' + plc.parcelas + 'x de ' + VP.brl(plc.parcelaCents)), 'carrinho: ' + JSON.stringify(plc) + ' ' + valeriaDe(r3).text);
     eq(oai.stats.calls, n1, 'parcelamento gastou IA');
+    // depois de recomendações, "esse" numa página de produto = produto DA PÁGINA
+    const r4 = await enviar(t2, 'Em quantas vezes consigo pagar esse?', { pagePath: '/products/' + SINGLE.handle });
+    const pls = VP.plano(cents(SINGLE)); assert(valeriaDe(r4).text.includes(SINGLE.title.split(' | ')[0].slice(0, 12)) || (pls.parcelavel && valeriaDe(r4).text.includes(VP.brl(pls.parcelaCents))), 'esse ≠ página: ' + valeriaDe(r4).text);
     // pergunta mista (parcela + outro assunto) vai à IA com os números do backend no contexto
     await enviar(t2, 'Em quantas vezes sai esse e qual a cor dele?', { pagePath: '/products/' + SINGLE.handle });
     const sys = JSON.stringify(lastReq().messages.filter((m) => m.role === 'system'));
