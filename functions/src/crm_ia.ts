@@ -119,7 +119,8 @@ export async function gerarMensagemCrm(deps: {
 }
 
 export const crmGerarMensagemIA = functions
-  .runWith({ secrets: [CRM_IA_SECRET], timeoutSeconds: 30, memory: "256MB" })
+  // Conta de serviço EXCLUSIVA: só Firestore, logs e este secret (as demais funções do ERP nunca leem a chave do CRM).
+  .runWith({ secrets: [CRM_IA_SECRET], serviceAccount: "erp-crm-ia@erp-vrmarcas.iam.gserviceaccount.com", timeoutSeconds: 30, memory: "256MB" })
   .https.onCall(async (data, context) => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, ["comercial"], "gerar mensagem com IA no CRM");
