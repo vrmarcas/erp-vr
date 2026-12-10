@@ -36,4 +36,7 @@ describe("promessa de botão no texto do modelo", () => {
   test("promessa de botão inexistente sem cartões → remove", () => {
     expect(decideButtonPromise("Toque no botão abaixo para ver mais.", base)).toBe("strip");
   });
+  test("proposta de carrinho (botão próprio): 'toque no botão para adicionar' é mantido", () => {
+    expect(decideButtonPromise("Preparei o cartão abaixo com os itens. Toque no botão para adicionar.", { ...base, cards: 1, visitorText: "pode colocar 2 no carrinho" })).toBe("keep");
+  });
 });

@@ -683,7 +683,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   }
   // Texto prometeu "o botão abaixo" sem ação estruturada: o backend monta o botão (ou remove a promessa) — nunca botão fantasma.
   // Hotfix 2026-12-10: só vira WhatsApp com necessidade comercial real ou pedido explícito (ver button_promise.ts).
-  const promessa = !ctx.whatsapp && !ctx.handoff ? decideButtonPromise(replyText, { cards: cards.length, personalizacao: !!state.personalizacao, customIntent: isCustomIntent(p.text), visitorText: p.text, whatsappNumber: !!ctx.whatsappNumber }) : "none";
+  const promessa = !ctx.whatsapp && !ctx.handoff ? decideButtonPromise(replyText, { cards: cards.length + (ctx.proposal ? 1 : 0) /* proposta de carrinho também tem botão */, personalizacao: !!state.personalizacao, customIntent: isCustomIntent(p.text), visitorText: p.text, whatsappNumber: !!ctx.whatsappNumber }) : "none";
   if (promessa === "whatsapp") {
     await forceWhatsappForward(ctx, { nome: state.nomeCliente, cartLines: cartResolved?.lines ?? [], lastProductTitle: lastProducts[0]?.title ?? null, visitorTexts, sendImage: isSendIntent(p.text) });
     replyText = (state.personalizacao || isCustomIntent(p.text)) ? MSG_WA_CUSTOM_READY : "Toque no botão abaixo para continuar pelo WhatsApp com a equipe da Vitre — o resumo já vai pronto.";
