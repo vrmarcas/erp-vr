@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.2-fase2 (2026-12-10)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.6-fase2 (2026-12-10)
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.5-fase2";
+  var VERSION = "1.5.6-fase2";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -96,7 +96,7 @@
     // Teclado aberto: o painel preenche a área visual (sem padding de área segura, que só vale com o teclado fechado).
     ".panel.kb{top:var(--kb-top,0px) !important;bottom:auto !important;height:var(--kb-h,100%) !important;max-height:var(--kb-h,100%);padding-bottom:0 !important;border-radius:0;animation:none}.panel.kb .grab{display:none}.panel.kb .bar{display:none}.panel.kb{box-shadow:0 160px 0 0 #fff}",
     ".grab{display:block;position:relative;width:100%;height:16px;background:#134F57;border-radius:18px 18px 0 0;flex:none}.grab::after{content:\"\";position:absolute;left:50%;top:7px;width:42px;height:4px;margin-left:-21px;border-radius:2px;background:rgba(255,255,255,.6)}.hdr{padding-top:4px;gap:8px}.hdr .exp{display:inline-block}.hdr .t2{white-space:nowrap;font-size:11px}.hdr button{padding:4px 5px;font-size:18px}",
-    ".comp{padding-bottom:10px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
+    ".comp{padding-bottom:12px}.comp textarea{font-size:16px}}",  // 16px evita o zoom automático do Safari ao focar
     "@supports (height:1dvh){@media (max-width:640px){.panel{height:var(--sheet-h,82dvh)}.panel.full{height:100dvh}}}",
     "@media (max-width:359px){.launcher .lblL{display:none}.launcher .lblS{display:block}}",
     "@keyframes vv-up{from{transform:translateY(100%)}to{transform:none}}",
@@ -148,9 +148,11 @@
     ".comp textarea:focus{border-color:#1E7A86}",
     ".comp button{border:none;background:#134F57;color:#fff;border-radius:12px;padding:0 14px;font-weight:700;cursor:pointer}",
     ".comp button:disabled{opacity:.5;cursor:default}",
-    ".foot .ver{opacity:.7}",
-    ".foot{font-size:10.5px;color:#7A8E90;text-align:center;padding:0 12px 8px;background:#fff}",
-    ".foot a{color:#1E7A86}",
+    // identificação discreta de IA no início da conversa (substitui o antigo rodapé fixo)
+    ".ainote{align-self:center;font-size:11px;color:#7A8E90;text-align:center;letter-spacing:.01em;padding:0 8px}",
+    ".ainote a{color:#1E7A86;text-decoration:none}.ainote a:hover{text-decoration:underline}",
+    ".about{align-self:stretch;background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.5;color:#0D3A40}",
+    ".about b{display:block;font-size:13px;margin-bottom:4px;color:#134F57}.about p{margin:0 0 8px}.about a{color:#1E7A86}.about .ver{color:#7A8E90;font-size:11px}",
     ".form{background:#fff;border:1px solid #E1ECED;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;align-self:stretch}",
     ".form input{border:1px solid #CFE2E4;border-radius:8px;padding:8px 10px;font-size:13px;color:#0D3A40}",
     ".form label{font-size:11.5px;color:#41595C;display:flex;gap:6px;align-items:flex-start}",
@@ -159,14 +161,14 @@
     ".form .ok{background:#134F57;color:#fff;flex:1}.form .cx{background:#EEF3F3;color:#134F57}",
     ".form .err{color:#9A3B3B;font-size:11.5px;min-height:14px}",
     ".menu{position:absolute;top:56px;" + (POSITION === "left" ? "left" : "right") + ":10px;background:#fff;border:1px solid #E1ECED;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);display:none;flex-direction:column;z-index:2}",
-    ".menu.on{display:flex}.menu button{background:#fff;border:none;text-align:left;padding:10px 14px;font-size:13px;color:#0D3A40;cursor:pointer}.menu button:hover{background:#F2F8F8}",
+    ".menu.on{display:flex}.menu button{background:#fff;border:none;text-align:left;padding:10px 14px;font-size:13px;color:#0D3A40;cursor:pointer}.menu button:hover{background:#F2F8F8}.menu a{display:block;padding:10px 14px;font-size:13px;color:#0D3A40;text-decoration:none}.menu a:hover{background:#F2F8F8}",
     // ── Safari iOS (achado do teste real, 2026-12-09) ─────────────────────────────────────────────
     // CAUSA: a regra mobile ".comp textarea{font-size:16px}" vinha ANTES da regra base (14px), mesma especificidade, e perdia.
     // O Safari aplica zoom automático ao focar campo com fonte < 16px; com o zoom a viewport visual encolhe e o painel/preços/botões
     // "estouram" a largura. Todo campo editável fica com 16px no celular (sem user-scalable=no: o zoom do usuário é preservado).
     "@media (max-width:640px){.root textarea,.root input,.root select{font-size:16px !important}.root .card select{padding:8px 6px}.root .form input{padding:10px}}",
     // Nada pode ultrapassar a largura: filhos flex encolhem (min-width:0), texto longo quebra, preço/subtotal nunca é cortado.
-    ".root,.panel{max-width:100%}.panel{overflow:hidden}.msgs,.msgs>*{min-width:0;max-width:100%}.m,.box,.card,.form,.foot{overflow-wrap:anywhere}",
+    ".root,.panel{max-width:100%}.panel{overflow:hidden}.msgs,.msgs>*{min-width:0;max-width:100%}.m,.box,.card,.form,.about,.ainote{overflow-wrap:anywhere}",
     ".box{min-width:0}.box .ln>*{min-width:0}.box .ln .t{flex:1 1 auto}.box .ln>div:last-child{flex:none;white-space:nowrap;font-weight:700}.box .tot span{white-space:nowrap}",
     ".hdr{min-width:0}.hdr button{flex:none}.comp{min-width:0}.comp textarea{min-width:0;width:100%}.comp button{flex:none}.form input,.form textarea{min-width:0;width:100%}.form .row{flex-wrap:wrap}",
     ".cards{max-width:100%;overscroll-behavior-x:contain}.card{min-width:0}",
@@ -196,6 +198,8 @@
       el("button", { type: "button", text: "Meu carrinho", "data-cartview": "1", onclick: function () { menuEl.classList.remove("on"); showCart(); } }),
       el("button", { type: "button", text: "Iniciar nova conversa", "data-newconv": "1", onclick: function () { menuEl.classList.remove("on"); newConversation(); } }),
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
+      el("button", { type: "button", text: "Sobre a ValerIA", onclick: function () { menuEl.classList.remove("on"); showAbout(); } }),
+      el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", role: "menuitem", text: "Política de privacidade", onclick: function () { menuEl.classList.remove("on"); } }),
     ]);
     msgsEl = el("div", { class: "msgs", role: "log", "aria-live": "polite" });
     typingEl = el("div", { class: "typing", role: "status", "aria-live": "polite", "aria-label": "ValerIA está preparando a resposta" }, [el("i"), el("i"), el("i"), el("span", { class: "tl", text: "" })]);
@@ -221,11 +225,6 @@
       msgsEl,
       chipsEl,
       el("div", { class: "comp" }, [input, sendBtn]),
-      el("div", { class: "foot" }, [
-        document.createTextNode("A ValerIA é uma consultora virtual com inteligência artificial. Confira preços e condições na página do produto. "),
-        el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Privacidade" }),
-        IS_HOMOLOG ? el("span", { class: "ver", text: " · v" + VERSION + (DIAG ? " · diag" : "") }) : null,
-      ]),
     ]);
     try { host.setAttribute("data-version", VERSION); } catch (e) {}
     rootEl = root; launcherEl = launcher; root.appendChild(launcher); root.appendChild(panel); shadow.appendChild(root);
@@ -633,6 +632,26 @@
   }
   // Indicador honesto enquanto a resposta é preparada (sem prometer etapas que podem não ocorrer).
   var typingTimers = [];
+  // Identificação discreta do uso de IA: uma linha no início do atendimento (não fica fixa no rodapé).
+  function addAiNote() {
+    if (msgsEl.querySelector(".ainote")) return;
+    var n = el("div", { class: "ainote" }, [
+      document.createTextNode("Atendimento com inteligência artificial · "),
+      el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Privacidade" }),
+    ]);
+    msgsEl.insertBefore(n, msgsEl.firstChild);
+  }
+  function showAbout() {
+    var old = msgsEl.querySelector(".about"); if (old) old.remove();
+    var box = el("div", { class: "about", role: "note" }, [
+      el("b", { text: "Sobre a ValerIA" }),
+      el("p", { text: "A ValerIA é a consultora virtual da Vitre Decor. Ela utiliza inteligência artificial para ajudar você a encontrar e comparar peças — não é uma pessoa." }),
+      el("p", { text: "Preços, prazos e condições finais são sempre os apresentados na loja e no checkout." }),
+      el("a", { href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", text: "Política de privacidade" }),
+      IS_HOMOLOG ? el("div", { class: "ver", text: "v" + VERSION + (DIAG ? " · diag" : "") }) : null,
+    ]);
+    msgsEl.insertBefore(box, typingEl); scroll();
+  }
   function setTyping(on) {
     typingTimers.forEach(clearTimeout); typingTimers = [];
     var tl = typingEl.querySelector(".tl");
@@ -676,6 +695,7 @@
       // Marca opaca (pseudônimo) da sessão, gravada como propriedade OCULTA _valeria nos itens adicionados pelo chat.
       try { if (window.crypto && crypto.subtle && state.token) crypto.subtle.digest("SHA-256", new TextEncoder().encode(state.token)).then(function (d) { state.tag = "vlr_" + Array.prototype.map.call(new Uint8Array(d), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("").slice(0, 16); }); } catch (e) {}
       Array.prototype.forEach.call(menuEl.querySelectorAll("[data-cartview]"), function (b) { b.style.display = state.features.cartView ? "" : "none"; });
+      addAiNote();
       addSystem(r.disclosure || "Sou a ValerIA, assistente virtual da Vitre Decor.");
       (r.messages || []).forEach(renderMessage);
       if ((r.messages || []).length) chipsEl.style.display = "none";
