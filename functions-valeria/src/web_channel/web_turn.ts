@@ -31,7 +31,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { isAnsweredPolicyQuestion, autoCardsFromText, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { isAnsweredPolicyQuestion, autoCardsFromText, coherentCards, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge, KNOWLEDGE_TOPIC_RE, searchKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { installmentPlan, centsToNextTier, PARCEL_INTENT_RE } from "./installments";
@@ -722,6 +722,14 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   } else {
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : commercialFallback({ stopReason, cards: cards.length, text: p.text });
     cards = ctx.handoff ? [] : cards;
+  }
+  // Cartões coerentes com o texto: produto não citado na resposta não vira cartão "solto" (respostas genéricas "veja abaixo" mantêm).
+  // Exceção: complemento/opção superior buscados pelo BACKEND para esta pergunta ("o que combina?") são o assunto da resposta (com selo "Sugestão").
+  if (!fastReply && finalText) {
+    const assunto = preIntentDone && (preIntent === "complement" || preIntent === "upgrade") ? cards.filter((c) => c.role === "complement" || c.role === "upsell") : [];
+    const coerentes = coherentCards(cards, replyText, [MSG_GUARD_WITH_CARDS, MSG_FALLBACK_WITH_CARDS, MSG_FALLBACK_WITH_CARDS_GIFT].includes(replyText));
+    // Só sugestões (complemento/opção superior) são filtradas: os demais cartões já vêm de citação no texto ou de pedido explícito.
+    cards = cards.filter((c) => !(c.role === "complement" || c.role === "upsell") || assunto.includes(c) || coerentes.includes(c) || !!ctx.explicitShown?.has(c.productId));
   }
   // Texto prometeu "o botão abaixo" sem ação estruturada: o backend monta o botão (ou remove a promessa) — nunca botão fantasma.
   // Hotfix 2026-12-10: só vira WhatsApp com necessidade comercial real ou pedido explícito (ver button_promise.ts).
