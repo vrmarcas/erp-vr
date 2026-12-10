@@ -39,8 +39,14 @@ const ACOES_OBJECAO: Record<string, string> = {
   "prefere falar com pessoa": "Garantir resposta rápida da equipe no horário comercial.",
 };
 
-export function gerarOportunidades(conversas: ConversaInsumo[], opts: InsightsOpcoes = {}): { oportunidades: Oportunidade[]; resumo: ReturnType<typeof computeInsights> } {
-  const r = computeInsights(conversas, opts);
+export type ResumoInsights = ReturnType<typeof computeInsights>;
+
+export function gerarOportunidades(conversas: ConversaInsumo[], opts: InsightsOpcoes = {}): { oportunidades: Oportunidade[]; resumo: ResumoInsights } {
+  return oportunidadesDeResumo(computeInsights(conversas, opts));
+}
+
+/** Mesmas regras a partir de um resumo já agregado (processamento incremental de dados reais). */
+export function oportunidadesDeResumo(r: ResumoInsights): { oportunidades: Oportunidade[]; resumo: ResumoInsights } {
   const n = Math.max(1, r.conversasAnalisadas);
   const out: Oportunidade[] = [];
   const add = (categoria: CategoriaOportunidade, titulo: string, acaoSugerida: string, conversasN: number, sinais: string[]) => {

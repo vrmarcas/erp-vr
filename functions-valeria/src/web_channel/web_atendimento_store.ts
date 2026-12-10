@@ -410,7 +410,7 @@ export async function saveVisitorContact(atendimentoId: string, c: { nome: strin
  * mínimo de que a exclusão ocorreu (número do visitante e data), sem conteúdo.
  * Só age em atendimentos do canal site (nunca WhatsApp/Meta).
  */
-export async function forgetWebConversation(atendimentoId: string, por: "visitante" | "equipe", now = Date.now()): Promise<{ mensagens: number; rastros: number; eventos: number }> {
+export async function forgetWebConversation(atendimentoId: string, por: "visitante" | "equipe" | "retencao", now = Date.now()): Promise<{ mensagens: number; rastros: number; eventos: number }> {
   const atdRef = db().collection(ATENDIMENTOS_COL).doc(atendimentoId);
   const snap = await atdRef.get();
   if (snap.exists && snap.get("channel") !== "site") throw new Error("NOT_SITE_CHANNEL");
@@ -435,7 +435,7 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
     await atdRef.set({
       nome: typeof n === "number" ? `Visitante #${n} (dados excluídos)` : "Visitante (dados excluídos)",
       email: null, telefoneE164: null, resumo: null,
-      ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
+      ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : por === "retencao" ? "[conversa excluída ao fim do prazo de retenção]" : "[conversa excluída pela equipe a pedido do titular]",
       consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
       resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(), webMetrics: FieldValue.delete(), nomeInformadoEm: FieldValue.delete(),
       exclusaoSolicitadaEm: now, exclusaoPor: por,
