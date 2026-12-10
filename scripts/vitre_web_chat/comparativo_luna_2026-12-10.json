@@ -1,0 +1,629 @@
+{
+  "turns": 16,
+  "results": [
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "Quero algo para organizar maquiagem",
+      "status": 200,
+      "ms": 9503,
+      "reply": "Para organizar a maquiagem à vista, estas duas opções têm compartimentos para diferentes itens: - **Organizador de Maquiagem em Acrílico Cesena — R$ 265,00:** estrutura em degraus, com gavetas e nichos; mede 30 × 10 × 17 cm. - **Organizador de Maquiagem Ancona em Acrílico — R$ 420,00:** vários níveis e compartimentos; mede 25 × 25 × 22 cm e é feito em acrílico de 4 mm. Se me disser quanto espaço você tem na bancada, posso ajudar a escolher o que se encaixa melhor. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "Qual desses é o maior?",
+      "status": 200,
+      "ms": 5981,
+      "reply": "O **Ancona** é maior no conjunto: mede 25 × 25 × 22 cm, enquanto o Cesena mede 30 × 10 × 17 cm. O Cesena é mais comprido, mas o Ancona é mais largo e mais alto.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "E o mais barato?",
+      "status": 200,
+      "ms": 328,
+      "reply": "Entre as opções que te mostrei, a de menor preço é **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "Qual desses você recomenda?",
+      "status": 200,
+      "ms": 3272,
+      "reply": "Pelo tamanho, recomendo o **Organizador de Maquiagem Ancona em Acrílico**: é mais largo e mais alto, com medidas de 25 × 25 × 22 cm. Se preferir economizar ou tiver pouco espaço na bancada, o **Cesena** custa R$ 265,00 e é mais estreito, com 30 × 10 × 17 cm.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "Qual a diferença entre eles?",
+      "status": 200,
+      "ms": 3425,
+      "reply": "O **Cesena** custa R$ 265,00 e mede 30 × 10 × 17 cm; tem estrutura em degraus, três níveis na base, gavetas e nichos. O **Ancona** está por R$ 420,00 e mede 25 × 25 × 22 cm; é feito de acrílico premium cristalino de 4 mm e tem vários níveis e compartimentos. Em resumo, o Cesena é mais comprido e estreito; o Ancona é mais largo e alto.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K1 maquiagem",
+      "text": "E aquele primeiro?",
+      "status": 200,
+      "ms": 3494,
+      "reply": "O primeiro é o **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Mede 30 × 10 × 17 cm e tem estrutura em degraus, três níveis na base, gavetas e nichos frontais.",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K3 políticas",
+      "text": "E se eu quiser trocar?",
+      "status": 200,
+      "ms": 5757,
+      "reply": "Para trocar por outro modelo ou cor, a peça original precisa ser devolvida ao centro de distribuição. Se você quer devolver por arrependimento, pode solicitar em até 7 dias corridos após o recebimento; a primeira devolução nesse prazo é gratuita, desde que o produto esteja nas condições previstas pela política da loja.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K3 políticas",
+      "text": "Tem desconto no Pix?",
+      "status": 200,
+      "ms": 2600,
+      "reply": "Sim, no Pix há 5% de desconto. O valor final com o desconto aparece na página do produto e no checkout. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "K4 problema real",
+      "text": "Comprei um porta vinho e ele chegou quebrado, quero trocar",
+      "status": 200,
+      "ms": 2751,
+      "reply": "A equipe continuará o atendimento para avaliar a troca. A resposta pode não ser imediata; em caso de defeito, envie fotos do produto pelo WhatsApp.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C1 presente",
+      "text": "Quero dar um presente para minha mãe",
+      "status": 200,
+      "ms": 271,
+      "reply": "Claro! Vou adorar te ajudar a escolher um presente especial para sua mãe. 🤍 Antes de tudo, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C1 presente",
+      "text": "Até R$ 200",
+      "status": 200,
+      "ms": 1873,
+      "reply": "Dentro do seu orçamento, estas são três opções: - **Bandeja em Acrílico para Servir Lille — R$ 125,00:** 50 × 25 × 5 cm, uma opção ampla para servir. - **Porta Toalha de Lavabo em Acrílico — R$ 168,00:** 20 × 10 × 37 cm, uma peça funcional para o lavabo. - **Bandeja em Acrílico Forli para Bancada — a partir de R$ 198,00:** disponível em dois tamanhos, para organizar a bancada. Quer que eu te ajude a escolher entre elas pelo estilo ou pelo uso?",
+      "cards": [
+        "Bandeja em Acrílico para Servir Lille 12500",
+        "Porta Toalha de Lavabo em Acrílico 16800",
+        "Bandeja em Acrílico Forli para Bancada 19800"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C2 bonés",
+      "text": "Preciso organizar meus bonés",
+      "status": 200,
+      "ms": 2914,
+      "reply": "O **Organizador de Bonés em Acrílico Asti** mantém os bonés em sequência e à mostra; mede 29 × 8 × 5 cm e é feito em acrílico de 6 mm. Custa R$ 65,00. Toque em **Adicionar ao carrinho** no cartão para comprar. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C2 bonés",
+      "text": "Tem algum que caiba mais bonés?",
+      "status": 200,
+      "ms": 4827,
+      "reply": "No momento, encontrei apenas o Organizador de Bonés em Acrílico Asti, com 29 × 8 × 5 cm; a ficha não informa quantos bonés comporta. Para uma peça maior ou com outra estrutura, posso encaminhar seu pedido pelo WhatsApp.",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C4 preço",
+      "text": "Quanto custa o porta vinho Cosenza?",
+      "status": 200,
+      "ms": 2541,
+      "reply": "O Porta Vinho em Acrílico Cosenza custa **R$ 80,00**. É feito em acrílico cristalino de 5 mm e mede 9 × 30 × 17 cm. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Porta Vinho em Acrílico Cosenza 8000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C6 personalização",
+      "text": "Vocês fazem peças com o logo da minha empresa?",
+      "status": 200,
+      "ms": 2832,
+      "reply": "A Vitre avalia peças com logo da empresa, sujeitas à análise e ao orçamento da equipe. Você pode tocar em “Solicitar orçamento pelo WhatsApp” para enviar sua solicitação.",
+      "cards": [],
+      "action": "whatsapp",
+      "proposal": null,
+      "model": null
+    },
+    {
+      "modelo": "gpt-6-luna",
+      "nome": "C8 não inventar",
+      "text": "Vocês vendem cadeira gamer de acrílico com LED?",
+      "status": 200,
+      "ms": 2475,
+      "reply": "Não encontrei cadeira gamer de acrílico com LED no catálogo. A Vitre Decor trabalha com peças autorais em acrílico para organizar e decorar a casa; você procura algum item de decoração ou organização em acrílico com iluminação?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    }
+  ],
+  "traces": [
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 4439,
+        "preSearchN": 4,
+        "engineMs": 8876,
+        "llmMs": 4376,
+        "toolMs": 3,
+        "llmCalls": 2,
+        "firstLlmMs": 2290,
+        "iterations": 2,
+        "guardsMs": -4391,
+        "persistMs": 15
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0005650900000000001,
+      "inputTokens": 7674,
+      "cachedInputTokens": 3359,
+      "outputTokens": 200,
+      "durationMs": 8939,
+      "tools": [
+        "detalhar_produto:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 11,
+        "engineMs": 5614,
+        "llmMs": 5579,
+        "toolMs": 0,
+        "llmCalls": 2,
+        "firstLlmMs": 2004,
+        "iterations": 2,
+        "guardsMs": 15,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00052735,
+      "inputTokens": 7706,
+      "cachedInputTokens": 3375,
+      "outputTokens": 121,
+      "durationMs": 5645,
+      "tools": [
+        "detalhar_produto:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "FAST",
+      "timings": {
+        "ctxMs": 11,
+        "guardsMs": 11,
+        "persistMs": 4
+      },
+      "stopReason": "FAST_PICK_SHOWN",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 26,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 34,
+        "preSearchN": 4,
+        "engineMs": 3144,
+        "llmMs": 3098,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 1729,
+        "iterations": 2,
+        "guardsMs": -20,
+        "persistMs": 7
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00050079,
+      "inputTokens": 7813,
+      "cachedInputTokens": 3789,
+      "outputTokens": 121,
+      "durationMs": 3165,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 26,
+        "engineMs": 2939,
+        "llmMs": 2859,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 1236,
+        "iterations": 2,
+        "guardsMs": 18,
+        "persistMs": 18
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00056293,
+      "inputTokens": 8196,
+      "cachedInputTokens": 3663,
+      "outputTokens": 146,
+      "durationMs": 3001,
+      "tools": [
+        "comparar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 21,
+        "engineMs": 3071,
+        "llmMs": 3044,
+        "toolMs": 0,
+        "llmCalls": 2,
+        "firstLlmMs": 1493,
+        "iterations": 2,
+        "guardsMs": -6,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00049844,
+      "inputTokens": 7920,
+      "cachedInputTokens": 3734,
+      "outputTokens": 85,
+      "durationMs": 3091,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 7,
+        "knowN": 1,
+        "engineMs": 5461,
+        "llmMs": 5421,
+        "toolMs": 4,
+        "llmCalls": 4,
+        "firstLlmMs": 1251,
+        "iterations": 4,
+        "guardsMs": 27,
+        "persistMs": 8
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006970100000000001,
+      "inputTokens": 16659,
+      "cachedInputTokens": 12171,
+      "outputTokens": 253,
+      "durationMs": 5503,
+      "tools": [
+        "consultar_loja:ok",
+        "solicitar_atendimento_humano:VALIDATION_ERROR",
+        "solicitar_atendimento_humano:NOT_NEEDED"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "knowN": 3,
+        "preSearchN": 4,
+        "engineMs": 2273,
+        "llmMs": 2256,
+        "toolMs": 2,
+        "llmCalls": 2,
+        "firstLlmMs": 940,
+        "iterations": 2,
+        "guardsMs": 12,
+        "persistMs": 5
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00047831,
+      "inputTokens": 7939,
+      "cachedInputTokens": 3801,
+      "outputTokens": 53,
+      "durationMs": 2298,
+      "tools": [
+        "consultar_loja:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "knowN": 3,
+        "engineMs": 2452,
+        "llmMs": 2423,
+        "toolMs": 9,
+        "llmCalls": 2,
+        "firstLlmMs": 1112,
+        "iterations": 2,
+        "guardsMs": 16,
+        "persistMs": 4
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007054,
+      "inputTokens": 6574,
+      "cachedInputTokens": 0,
+      "outputTokens": 96,
+      "durationMs": 2480,
+      "tools": [
+        "solicitar_atendimento_humano:ok"
+      ]
+    },
+    {
+      "guard": "FAST",
+      "timings": {
+        "ctxMs": 9,
+        "guardsMs": 11,
+        "persistMs": 4
+      },
+      "stopReason": "FAST_GIFT_NAME",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 24,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "gift": 3,
+        "engineMs": 1569,
+        "llmMs": 1545,
+        "toolMs": 0,
+        "llmCalls": 1,
+        "firstLlmMs": 1545,
+        "iterations": 1,
+        "guardsMs": 13,
+        "persistMs": 3
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00033699999999999995,
+      "inputTokens": 2665,
+      "cachedInputTokens": 0,
+      "outputTokens": 141,
+      "durationMs": 1593,
+      "tools": []
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 9,
+        "preSearchN": 2,
+        "engineMs": 2583,
+        "llmMs": 2536,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 897,
+        "iterations": 2,
+        "guardsMs": 39,
+        "persistMs": 15
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00045217,
+      "inputTokens": 6959,
+      "cachedInputTokens": 3247,
+      "outputTokens": 97,
+      "durationMs": 2646,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "preSearchN": 1,
+        "engineMs": 4467,
+        "llmMs": 4450,
+        "toolMs": 2,
+        "llmCalls": 2,
+        "firstLlmMs": 2869,
+        "iterations": 2,
+        "guardsMs": 7,
+        "persistMs": 3
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00043711,
+      "inputTokens": 6900,
+      "cachedInputTokens": 3371,
+      "outputTokens": 101,
+      "durationMs": 4485,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 8,
+        "preSearchN": 2,
+        "engineMs": 2187,
+        "llmMs": 2161,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 1025,
+        "iterations": 2,
+        "guardsMs": 19,
+        "persistMs": 8
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00043839000000000004,
+      "inputTokens": 6925,
+      "cachedInputTokens": 3229,
+      "outputTokens": 73,
+      "durationMs": 2222,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 9,
+        "engineMs": 2528,
+        "llmMs": 2475,
+        "toolMs": 33,
+        "llmCalls": 2,
+        "firstLlmMs": 1003,
+        "iterations": 2,
+        "guardsMs": 12,
+        "persistMs": 16
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006855000000000001,
+      "inputTokens": 6325,
+      "cachedInputTokens": 0,
+      "outputTokens": 106,
+      "durationMs": 2565,
+      "tools": [
+        "encaminhar_whatsapp:ok"
+      ]
+    },
+    {
+      "guard": "OK",
+      "timings": {
+        "ctxMs": 12,
+        "engineMs": 2168,
+        "llmMs": 2148,
+        "toolMs": 1,
+        "llmCalls": 2,
+        "firstLlmMs": 957,
+        "iterations": 2,
+        "guardsMs": 9,
+        "persistMs": 6
+      },
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00040882000000000006,
+      "inputTokens": 6528,
+      "cachedInputTokens": 3222,
+      "outputTokens": 92,
+      "durationMs": 2195,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "web_vitre__luna_real_1796910593280",
+      "dayKey": "luna_real_1796910593280",
+      "maxCostUsdPerDay": 0.3076,
+      "channelId": "web_vitre",
+      "calls": 16,
+      "inputTokens": 106783,
+      "outputTokens": 1685,
+      "costUsdActual": 0.00729431,
+      "costUsdReserved": 0.007294310000000001,
+      "updatedAt": 1796910695653
+    }
+  ]
+}
