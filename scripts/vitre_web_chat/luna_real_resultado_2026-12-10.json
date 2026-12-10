@@ -1,0 +1,692 @@
+{
+  "turns": 29,
+  "results": [
+    {
+      "nome": "C1 nome+presente",
+      "text": "Olá",
+      "status": 200,
+      "ms": 645,
+      "reply": "Oi! Que bom ter você por aqui! Como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C1 nome+presente",
+      "text": "Gabriel",
+      "status": 200,
+      "ms": 1932,
+      "reply": "Prazer, Gabriel! Como posso te ajudar hoje?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C1 nome+presente",
+      "text": "Quero dar um presente para minha mãe",
+      "status": 200,
+      "ms": 5420,
+      "reply": "Que especial! É para alguma ocasião especial?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C1 nome+presente",
+      "text": "Até R$ 200",
+      "status": 200,
+      "ms": 4536,
+      "reply": "Dentro do seu orçamento, Gabriel, você pode considerar: - **Bandeja em Acrílico para Servir Lille** — R$ 125; mede 50 × 25 × 5 cm. - **Porta Toalha de Lavabo em Acrílico** — R$ 168; mede 20 × 10 × 37 cm. - **Bandeja em Acrílico Forli para Bancada** — há opção por R$ 198, com 31 × 13 × 4 cm. A Lille é a opção mais acessível e maior para servir; o porta-toalha é uma alternativa para o lavabo, e a Forli é uma bandeja compacta para bancada. Alguma dessas combina com o estilo da sua mãe?",
+      "cards": [
+        "Bandeja em Acrílico para Servir Lille 12500",
+        "Porta Toalha de Lavabo em Acrílico 16800",
+        "Bandeja em Acrílico Forli para Bancada 19800"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C2 bonés",
+      "text": "Preciso organizar meus bonés",
+      "status": 200,
+      "ms": 3392,
+      "reply": "O **Organizador de Bonés em Acrílico Asti** mantém os bonés em sequência, à mostra e com as abas alinhadas. Mede 29 × 8 × 5 cm, é feito em acrílico de 6 mm e custa R$ 65,00. Toque em **Adicionar ao carrinho** no cartão se quiser levar; quantos bonés você pretende organizar?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C2 bonés",
+      "text": "Tem algum que caiba mais bonés?",
+      "status": 200,
+      "ms": 5848,
+      "reply": "Encontrei apenas o **Organizador de Bonés em Acrílico Asti**, com 29 × 8 × 5 cm; a ficha não informa quantos bonés comporta. Não apareceu uma opção maior no catálogo. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador de Bonés em Acrílico Asti 6500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C3 página+semelhantes+parcelas",
+      "text": "Quais são as medidas?",
+      "status": 200,
+      "ms": 4174,
+      "reply": "O Galheteiro Noyon está disponível em duas medidas: 17 × 8 × 24 cm ou 17 × 17 × 24 cm (comprimento × largura × altura). E, a propósito, como posso te chamar?",
+      "cards": [
+        "Galheteiro em Acrílico para Mesa Noyon 10500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C3 página+semelhantes+parcelas",
+      "text": "Tem opções semelhantes?",
+      "status": 200,
+      "ms": 5594,
+      "reply": "Encontrei o Galheteiro em Acrílico para Mesa Noyon, nas opções de 17 × 8 × 24 cm e 17 × 17 × 24 cm (comprimento × largura × altura). Não encontrei outro modelo semelhante disponível no momento. Você prefere comparar as duas medidas?",
+      "cards": [
+        "Galheteiro em Acrílico para Mesa Noyon 10500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C3 página+semelhantes+parcelas",
+      "text": "Em quantas vezes posso pagar?",
+      "status": 200,
+      "ms": 3059,
+      "reply": "Individualmente, Galheteiro em Acrílico para Mesa Noyon (R$ 105,00) é pago integralmente no cartão. Mas você pode incluir outras peças no carrinho e parcelar o valor total da compra, respeitando a parcela mínima de R$ 70,00. No Pix sai por R$ 99,75, com 5% de desconto. As condições finais, com frete e eventuais cupons, aparecem no checkout.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C4 preço/disponibilidade",
+      "text": "Quanto custa o porta vinho Cosenza?",
+      "status": 200,
+      "ms": 2918,
+      "reply": "O Porta Vinho em Acrílico Cosenza custa R$ 80,00. Ele mede 9 cm de comprimento, 30 cm de largura e 17 cm de altura. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Porta Vinho em Acrílico Cosenza 8000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C4 preço/disponibilidade",
+      "text": "Ele está disponível para entrega?",
+      "status": 200,
+      "ms": 3560,
+      "reply": "Sim, o Porta Vinho em Acrílico Cosenza está disponível. A loja entrega em todo o Brasil; as opções e taxas de entrega aparecem ao finalizar a compra. A produção leva de 6 a 8 dias úteis, além do prazo de transporte, que varia conforme o destino.",
+      "cards": [
+        "Porta Vinho em Acrílico Cosenza 8000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C5 carrinho/checkout",
+      "text": "Pode colocar uma unidade desse no carrinho?",
+      "status": 200,
+      "ms": 4266,
+      "reply": "O Galheteiro Noyon tem duas opções: 17 × 8 × 24 cm por R$ 105,00 ou 17 × 17 × 24 cm por R$ 165,00. Qual delas você quer adicionar ao carrinho?",
+      "cards": [
+        "Galheteiro em Acrílico para Mesa Noyon 10500"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C5b carrinho (com item)",
+      "text": "O que tem no meu carrinho?",
+      "status": 200,
+      "ms": 910,
+      "reply": "No seu carrinho: 1× Galheteiro em Acrílico para Mesa Noyon (17X8X24) — R$ 105,00. Subtotal: R$ 105,00. Frete e prazo aparecem no carrinho ao informar o CEP. Posso ajustar alguma quantidade ou remover um item.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C5b carrinho (com item)",
+      "text": "Quero ver meu carrinho",
+      "status": 200,
+      "ms": 1116,
+      "reply": "Claro! Seus produtos estão guardados no carrinho da loja (1 item · subtotal R$ 105,00). Use \"Abrir meu carrinho\" aqui embaixo para conferir, alterar quantidades ou calcular o frete.",
+      "cards": [],
+      "action": "open_cart",
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C5b carrinho (com item)",
+      "text": "Quero finalizar a compra",
+      "status": 200,
+      "ms": 628,
+      "reply": "Perfeito! Toque em \"Finalizar minha compra\" no cartão do carrinho abaixo para pagar no checkout seguro da loja.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C6 personalização",
+      "text": "Vocês fazem peças com o logo da minha empresa?",
+      "status": 200,
+      "ms": 3416,
+      "reply": "A Vitre avalia peças personalizadas com o logo da sua empresa, sujeitas à análise e ao orçamento da equipe. Você pode tocar em “Solicitar orçamento pelo WhatsApp” para conversar sobre a ideia.",
+      "cards": [],
+      "action": "whatsapp",
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C6 personalização",
+      "text": "Seriam 50 unidades",
+      "status": 200,
+      "ms": 9582,
+      "reply": "Toque no botão abaixo para continuar pelo WhatsApp com a equipe da Vitre — o resumo já vai pronto.",
+      "cards": [],
+      "action": "whatsapp",
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C6 personalização",
+      "text": "Quero enviar a arte",
+      "status": 200,
+      "ms": 3690,
+      "reply": "O botão “Solicitar orçamento pelo WhatsApp” está disponível para você continuar com a equipe e enviar a arte do logo para as 50 unidades.",
+      "cards": [],
+      "action": "whatsapp",
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C7 políticas",
+      "text": "Qual o prazo de produção?",
+      "status": 200,
+      "ms": 1542,
+      "reply": "O prazo de produção é de 6 a 8 dias úteis. O transporte é acrescentado a esse período e varia conforme o destino; a estimativa total aparece no carrinho. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C7 políticas",
+      "text": "E se eu quiser trocar?",
+      "status": 200,
+      "ms": 4748,
+      "reply": "Se quiser trocar por outro modelo ou cor, a peça original precisa ser devolvida ao centro de distribuição. A equipe continua o atendimento para orientar seu caso; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar nome e WhatsApp ou e-mail para continuarmos?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C7 políticas",
+      "text": "Tem desconto no Pix?",
+      "status": 200,
+      "ms": 265,
+      "reply": "Se quiser trocar por outro modelo ou cor, a peça original precisa ser devolvida ao centro de distribuição. A equipe continua o atendimento para orientar seu caso; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar nome e WhatsApp ou e-mail para continuarmos?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C8 não inventar",
+      "text": "Vocês vendem cadeira gamer de acrílico com LED?",
+      "status": 200,
+      "ms": 3565,
+      "reply": "Não encontrei cadeira gamer de acrílico com LED no catálogo. A Vitre Decor é especializada em peças autorais de acrílico para organizar e decorar a casa; se quiser, posso buscar uma peça para outro ambiente ou uso. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C8 não inventar",
+      "text": "E mesa de jantar de vidro?",
+      "status": 200,
+      "ms": 2556,
+      "reply": "Não encontrei mesa de jantar de vidro no catálogo da Vitre Decor. A loja oferece peças autorais em acrílico para organizar e decorar a casa, como bandejas para mesa.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C9 continuidade",
+      "text": "Quero algo para organizar maquiagem",
+      "status": 200,
+      "ms": 3612,
+      "reply": "- **Organizador de Maquiagem em Acrílico Cesena — R$ 265,00:** compacto, com 30 × 10 × 17 cm, gavetas, nichos e níveis para deixar os itens à vista. - **Organizador de Maquiagem Ancona em Acrílico — R$ 420,00:** mede 25 × 25 × 22 cm e tem vários níveis e compartimentos. - **Organizador Multiuso Siena em Acrílico — R$ 550,00:** formato vertical, com 55 × 20 × 32 cm, para maquiagens e outros itens. Qual deles combina melhor com o espaço da sua bancada?",
+      "cards": [
+        "Organizador de Maquiagem em Acrílico Cesena 26500",
+        "Organizador de Maquiagem Ancona em Acrílico 42000",
+        "Organizador Multiuso Siena em Acrílico 55000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C9 continuidade",
+      "text": "Qual desses é o maior?",
+      "status": 200,
+      "ms": 3897,
+      "reply": "Pelas medidas gerais, o **Organizador Multiuso Siena** é o maior: mede 55 cm de altura, 32 cm de comprimento e 20 cm de largura. Ele é mais alto que os outros dois. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Organizador Multiuso Siena em Acrílico 55000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C9 continuidade",
+      "text": "E o mais barato?",
+      "status": 200,
+      "ms": 1592,
+      "reply": "Me conta um pouco mais do que você procura — para qual ambiente ou ocasião, e uma faixa de valor, se tiver em mente?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C10 complemento",
+      "text": "O que combina com ele?",
+      "status": 200,
+      "ms": 1891,
+      "reply": "A Caixa para Gin em Acrílico com Divisórias combina com o Porta Vinho Cosenza e complementa a organização das bebidas. Toque em “Adicionar ao carrinho” no cartão para incluir. E, a propósito, como posso te chamar?",
+      "cards": [
+        "Caixa para Gin em Acrílico com Divisórias 19000"
+      ],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C11 upsell",
+      "text": "Tem uma versão maior ou melhor desse?",
+      "status": 200,
+      "ms": 1458,
+      "reply": "Não encontrei uma versão maior ou superior do Organizador de Bonés em Acrílico Asti. Posso ajudar a comparar com outros organizadores, se quiser. E, a propósito, como posso te chamar?",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    },
+    {
+      "nome": "C12 humano",
+      "text": "Quero falar com uma vendedora, por favor",
+      "status": 200,
+      "ms": 3833,
+      "reply": "Claro. A equipe continua seu atendimento por aqui; a resposta pode não ser imediata.",
+      "cards": [],
+      "action": null,
+      "proposal": null,
+      "model": null
+    }
+  ],
+  "traces": [
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0011048400000000002,
+      "inputTokens": 19093,
+      "cachedInputTokens": 10444,
+      "outputTokens": 271,
+      "durationMs": 8061,
+      "tools": [
+        "buscar_produtos:ok",
+        "buscar_produtos:ok",
+        "buscar_produtos:ok",
+        "buscar_produtos:ok",
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0003724,
+      "inputTokens": 3524,
+      "cachedInputTokens": 0,
+      "outputTokens": 40,
+      "durationMs": 1214,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00047782,
+      "inputTokens": 7540,
+      "cachedInputTokens": 3652,
+      "outputTokens": 105,
+      "durationMs": 2763,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00051095,
+      "inputTokens": 10198,
+      "cachedInputTokens": 6365,
+      "outputTokens": 128,
+      "durationMs": 3627,
+      "tools": [
+        "propor_carrinho:VARIANTE_AMBIGUA",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00044741000000000003,
+      "inputTokens": 6898,
+      "cachedInputTokens": 3121,
+      "outputTokens": 77,
+      "durationMs": 2181,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00034150000000000006,
+      "inputTokens": 3205,
+      "cachedInputTokens": 0,
+      "outputTokens": 42,
+      "durationMs": 1279,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0002856,
+      "inputTokens": 2696,
+      "cachedInputTokens": 0,
+      "outputTokens": 32,
+      "durationMs": 1100,
+      "tools": []
+    },
+    {
+      "stopReason": "FAST_CART_OPEN",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 244,
+      "tools": []
+    },
+    {
+      "stopReason": "FAST_CHECKOUT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 79,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00042937,
+      "inputTokens": 6732,
+      "cachedInputTokens": 3087,
+      "outputTokens": 68,
+      "durationMs": 3502,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00058029,
+      "inputTokens": 8197,
+      "cachedInputTokens": 3399,
+      "outputTokens": 133,
+      "durationMs": 3289,
+      "tools": [
+        "detalhar_produto:ok",
+        "detalhar_produto:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006095,
+      "inputTokens": 5725,
+      "cachedInputTokens": 0,
+      "outputTokens": 74,
+      "durationMs": 3205,
+      "tools": [
+        "solicitar_atendimento_humano:ok"
+      ]
+    },
+    {
+      "stopReason": "FAST_CART_VIEW",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 139,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007476000000000001,
+      "inputTokens": 6961,
+      "cachedInputTokens": 0,
+      "outputTokens": 103,
+      "durationMs": 4543,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0007383000000000001,
+      "inputTokens": 6873,
+      "cachedInputTokens": 0,
+      "outputTokens": 102,
+      "durationMs": 2962,
+      "tools": [
+        "encaminhar_whatsapp:ok"
+      ]
+    },
+    {
+      "stopReason": "FAST_GIFT_OCCASION",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 4846,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00040535,
+      "inputTokens": 6474,
+      "cachedInputTokens": 3195,
+      "outputTokens": 91,
+      "durationMs": 3041,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00042908,
+      "inputTokens": 6854,
+      "cachedInputTokens": 3348,
+      "outputTokens": 90,
+      "durationMs": 5268,
+      "tools": [
+        "buscar_produtos:ok"
+      ]
+    },
+    {
+      "stopReason": "FAST_PARCEL",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0,
+      "inputTokens": 0,
+      "cachedInputTokens": 0,
+      "outputTokens": 0,
+      "durationMs": 528,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00062042,
+      "inputTokens": 8063,
+      "cachedInputTokens": 3332,
+      "outputTokens": 228,
+      "durationMs": 3350,
+      "tools": [
+        "detalhar_produto:ok",
+        "detalhar_produto:ok",
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0003496,
+      "inputTokens": 2691,
+      "cachedInputTokens": 0,
+      "outputTokens": 161,
+      "durationMs": 3272,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00026750000000000005,
+      "inputTokens": 2445,
+      "cachedInputTokens": 0,
+      "outputTokens": 46,
+      "durationMs": 988,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00045620000000000003,
+      "inputTokens": 6905,
+      "cachedInputTokens": 3220,
+      "outputTokens": 111,
+      "durationMs": 3246,
+      "tools": [
+        "detalhar_produto:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0008572300000000001,
+      "inputTokens": 11161,
+      "cachedInputTokens": 3693,
+      "outputTokens": 147,
+      "durationMs": 3932,
+      "tools": [
+        "consultar_loja:ok",
+        "solicitar_atendimento_humano:ok"
+      ]
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.00026000000000000003,
+      "inputTokens": 2415,
+      "cachedInputTokens": 0,
+      "outputTokens": 37,
+      "durationMs": 1092,
+      "tools": []
+    },
+    {
+      "stopReason": "FINAL_TEXT",
+      "model": "gpt-6-luna",
+      "modelUsed": "gpt-6-luna",
+      "costUsd": 0.0006821,
+      "inputTokens": 6271,
+      "cachedInputTokens": 0,
+      "outputTokens": 110,
+      "durationMs": 2716,
+      "tools": [
+        "encaminhar_whatsapp:ok"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "web_vitre__luna_real_1796875822781",
+      "dayKey": "luna_real_1796875822781",
+      "maxCostUsdPerDay": 0.3076,
+      "channelId": "web_vitre",
+      "calls": 26,
+      "inputTokens": 140921,
+      "outputTokens": 2196,
+      "costUsdActual": 0.010973060000000003,
+      "costUsdReserved": 0.010973060000000001,
+      "updatedAt": 1796876010650
+    }
+  ]
+}

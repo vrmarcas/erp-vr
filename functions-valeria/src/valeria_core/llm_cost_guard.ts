@@ -156,6 +156,7 @@ export function costGuardLimitsFor(scenarioMessageCount: number): CostGuardLimit
 
 export type CostGuardBlockReason =
   | "MODEL_NOT_ALLOWED"
+  | "MODEL_NOT_PRICED"
   | "EXECUTION_CALL_LIMIT_EXCEEDED"
   | "EXECUTION_TOKEN_LIMIT_EXCEEDED"
   | "EXECUTION_COST_LIMIT_EXCEEDED"
@@ -231,6 +232,10 @@ export class CostGuardedLlmClient implements LlmToolCallingClient {
   }
 
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
+    // Modelo sem preço cadastrado NUNCA é chamado: custo 0 anularia o limite de orçamento (fail-closed).
+    if (!pricingFor(request.model)) {
+      return this.block(request.model, "MODEL_NOT_PRICED", `modelo "${request.model}" sem preço cadastrado — bloqueado para não furar o orçamento.`);
+    }
     if (!this.limits.allowedModels.includes(request.model)) {
       return this.block(request.model, "MODEL_NOT_ALLOWED", `modelo "${request.model}" não está na allowlist (${this.limits.allowedModels.join(", ") || "vazia"}).`);
     }

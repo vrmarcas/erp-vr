@@ -4,7 +4,7 @@
  * Terra exige a Responses API para ferramentas.
  */
 import { effectiveReasoningEffort, OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
-import { estimateCostUsd, pricingFor } from "../valeria_core/llm_cost_guard";
+import { estimateCostUsd, pricingFor, CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { parseWebConfig, DEFAULT_WEB_CONFIG } from "../web_channel/web_config";
 
 describe("GPT-6 — esforço de raciocínio por modelo", () => {
@@ -56,5 +56,22 @@ describe("GPT-6 — configuração do canal web", () => {
   test("perf: effort 'none' aceito e padrão", () => {
     expect(parseWebConfig({}).perf.effortFirst).toBe("none");
     expect(parseWebConfig({ perf: { effortFirst: "none", effortAfterTools: "none" } }).perf.effortAfterTools).toBe("none");
+  });
+});
+
+describe("GPT-6 — controle orçamentário", () => {
+  test("modelo sem preço cadastrado é bloqueado antes da chamada (nunca custo zero)", async () => {
+    const inner = { chat: jest.fn() };
+    const g = new CostGuardedLlmClient(inner as never, { allowedModels: ["gpt-9-desconhecido"], maxCallsPerExecution: 4, maxTotalTokensPerExecution: 99999, maxCostUsdPerExecution: 1, maxCostUsdPerSession: 1 }, newCostGuardSessionState());
+    const r = await g.chat({ model: "gpt-9-desconhecido", messages: [], tools: [], maxOutputTokens: 10 } as never);
+    expect(r.ok).toBe(false);
+    expect(inner.chat).not.toHaveBeenCalled();
+  });
+  test("Luna com cache: custo registrado pelo guard usa o desconto de cache", async () => {
+    const inner = { chat: jest.fn(async () => ({ ok: true, text: "oi", toolCalls: [], usage: { inputTokens: 4000, outputTokens: 100, cachedInputTokens: 3000 }, model: "gpt-6-luna", latencyMs: 1, errorCode: null, errorMessage: null, finishReason: "stop" })) };
+    const st = newCostGuardSessionState();
+    const g = new CostGuardedLlmClient(inner as never, { allowedModels: ["gpt-6-luna"], maxCallsPerExecution: 4, maxTotalTokensPerExecution: 99999, maxCostUsdPerExecution: 1, maxCostUsdPerSession: 1 }, st);
+    await g.chat({ model: "gpt-6-luna", messages: [], tools: [], maxOutputTokens: 10 } as never);
+    expect(st.costUsd).toBeCloseTo((1000 * 0.1 + 3000 * 0.01 + 100 * 0.5) / 1e6, 9);
   });
 });
