@@ -65,3 +65,5 @@ export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_
 // transporte); adaptador web em src/web_channel/. Desligado por padrão
 // (erp_vr/valeria_web_config.enabled ausente = canal fechado).
 export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_http";
+// Painel "ValerIA — E-commerce Vitre" do ERP (callable SOMENTE LEITURA, só master; sem secrets; sem Yever).
+export { valeriaEcommerceMetrics } from "./painel_ecommerce/ecommerce_metrics_callable";

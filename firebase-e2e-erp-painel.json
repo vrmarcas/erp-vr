@@ -1,0 +1,10 @@
+{
+  "_comentario": "Fase 3.1 — validação do painel 'ValerIA — E-commerce Vitre' no ERP AUTENTICADO, em emulador isolado (portas próprias). Só demo-*.",
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
+  "functions": [ { "source": "functions-valeria", "codebase": "valeria", "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log"] } ],
+  "emulators": {
+    "auth": { "port": 9199 }, "firestore": { "port": 8183, "websocketPort": 9153 }, "functions": { "port": 5103 },
+    "hub": { "port": 4403 }, "logging": { "port": 4503 }, "eventarc": { "port": 9303 }, "tasks": { "port": 9503 },
+    "ui": { "enabled": false }, "singleProjectMode": true
+  }
+}
