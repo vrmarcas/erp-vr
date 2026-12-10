@@ -13,12 +13,11 @@ describe("retomada da jornada", () => {
     expect(parseFeatures({ journeyResume: "sim" }).journeyResume).toBe(false);
     expect(parseFeatures({ journeyResume: true }).journeyResume).toBe(true);
   });
-  test("até 2 produtos disponíveis, na ordem mostrada; indisponível/inexistente fora; só primeiro nome", () => {
-    const ids = [...(indisp ? [indisp.productId] : []), "nao-existe", disp[0].productId, disp[1].productId, disp[2].productId];
-    const r = buildResumePayload(ids, products, "Maria Souza");
-    expect(r.produtos.map((p) => p.productId)).toEqual([disp[0].productId, disp[1].productId]);
-    expect(r.nome).toBe("Maria");
-    expect(JSON.stringify(r)).not.toMatch(/Souza/);
+  test("versão final: só indica continuidade e quantas peças seguem disponíveis — sem nome, título ou texto", () => {
+    const ids = [...(indisp ? [indisp.productId] : []), "nao-existe", disp[0].productId, disp[1].productId];
+    const r = buildResumePayload(ids, products);
+    expect(r).toEqual({ ok: true, continuidade: true, pecasDisponiveis: 2 });
+    expect(JSON.stringify(r)).not.toMatch(/titulo|nome|url/);
   });
-  test("sem produtos mostrados → lista vazia (o widget não exibe nada)", () => expect(buildResumePayload([], products, null).produtos).toEqual([]));
+  test("sem produtos disponíveis → sem continuidade (o widget não exibe nada)", () => expect(buildResumePayload([], products)).toEqual({ ok: true, continuidade: false, pecasDisponiveis: 0 }));
 });

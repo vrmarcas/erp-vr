@@ -203,9 +203,9 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     // Retomada da jornada dentro do site (desligada por padrão): só produtos já mostrados nesta conversa, sem texto da conversa.
     if (route === "/resume" && req.method === "GET") {
       if (!cfg.features.journeyResume) { res.status(404).json({ ok: false, code: "FEATURE_OFF" }); return; }
-      const [ctxW, nome, cat] = await Promise.all([getWebContext(session.atendimentoId), getAtendimentoNome(session.atendimentoId), getCatalog((depsOverride ?? defaultDeps)(ipHash).catalogSource(cfg), cfg.storeBaseUrl)]);
+      const [ctxW, cat] = await Promise.all([getWebContext(session.atendimentoId), getCatalog((depsOverride ?? defaultDeps)(ipHash).catalogSource(cfg), cfg.storeBaseUrl)]);
       const ids = Array.isArray((ctxW.state as { ultimosProdutosIds?: unknown } | null)?.ultimosProdutosIds) ? ((ctxW.state as { ultimosProdutosIds: unknown[] }).ultimosProdutosIds.map(String)) : [];
-      res.status(200).json(buildResumePayload(ids, cat.snapshot?.products ?? [], nome));
+      res.status(200).json(buildResumePayload(ids, cat.snapshot?.products ?? []));
       return;
     }
     if (route === "/poll" && req.method === "GET") {

@@ -989,14 +989,14 @@ async function atdIdDe(token) {
     await setCfg({ features: F_ALL });
   });
 
-  await test('F3-RETOMADA. retomada da jornada: desligada por padrão (404); ligada devolve só produtos já mostrados, sem texto da conversa', async () => {
+  await test('F3-RETOMADA. retomada da jornada: desligada por padrão (404); ligada indica só continuidade (sem nome, produto ou texto da conversa)', async () => {
     const t = await novaSessao();
     await enviar(t, 'procuro porta vinho');
     const off = await call('/resume', { token: t }); eq(off.status, 404);
     await setCfg({ features: { ...F_ALL, journeyResume: true } });
     const on = await call('/resume', { token: t }); eq(on.status, 200);
-    assert(Array.isArray(on.json.produtos) && on.json.produtos.length >= 1 && on.json.produtos.length <= 2, 'produtos: ' + JSON.stringify(on.json));
-    assert(!/porta vinho/i.test(JSON.stringify(on.json).replace(/"titulo":"[^"]*"|"url":"[^"]*"/g, '')), 'texto da conversa vazou');
+    assert(on.json.continuidade === true && on.json.pecasDisponiveis >= 1, 'retomada: ' + JSON.stringify(on.json));
+    assert(!/porta|vinho|titulo|nome|url/i.test(JSON.stringify(on.json)), 'dado pessoal/produto/conversa vazou: ' + JSON.stringify(on.json));
     const semSessao = await call('/resume', {}); eq(semSessao.status, 401);
     await setCfg({ features: F_ALL });
   });

@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.6.0-retomada";
+  var VERSION = "1.6.1-retomada";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -80,8 +80,9 @@
     ".root{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0D3A40;font-size:14px;line-height:1.45}",
     ".launcher{position:fixed;bottom:calc(" + OFFSET + "px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:11px 16px 11px 12px;border:none;border-radius:999px;background:#134F57;color:#fff;font-size:13.5px;font-weight:600;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 22px rgba(13,58,64,.28);transition:transform .15s ease,box-shadow .15s ease}",
     ".launcher{transition:opacity .18s ease,transform .18s ease}.launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
-    ".resume{position:fixed;bottom:calc(" + OFFSET + "px + 64px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;max-width:min(320px,calc(100vw - 28px));background:#fff;color:#0D3A40;border:1px solid #D7E6E6;border-radius:14px;padding:12px 14px;box-shadow:0 8px 26px rgba(13,58,64,.18);font-size:13px}",
-    ".resume b{display:block;margin-bottom:4px}.resume .acts{display:flex;gap:8px;margin-top:10px}.resume button{border:none;border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer}.resume .go{background:#134F57;color:#fff}.resume .later{background:#EEF4F4;color:#134F57}",
+    ".resume{position:fixed;bottom:calc(" + OFFSET + "px + 64px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;max-width:min(300px,calc(100vw - 28px));background:#FFFFFF;color:#0D3A40;border:1px solid #E4ECEC;border-radius:12px;padding:13px 16px 12px;box-shadow:0 6px 22px rgba(13,58,64,.10);font-size:13px}",
+    ".resume{animation:vrIn .28s ease both;letter-spacing:.1px}.resume.out{opacity:0;transform:translateY(6px);transition:opacity .2s ease,transform .2s ease}@keyframes vrIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.resume{animation:none}.resume.out{transition:none}}",
+    ".resume .rt{font-weight:600;font-size:13.5px;color:#0D3A40;margin-bottom:3px}.resume .rs{font-size:12.5px;color:#4B6366;line-height:1.45}.resume .acts{display:flex;gap:14px;align-items:center;margin-top:11px}.resume button{border:none;background:none;padding:0;font-size:12.5px;cursor:pointer}.resume .go{color:#134F57;font-weight:600;text-decoration:underline;text-underline-offset:3px}.resume .later{color:#6B8285}.resume button:focus-visible{outline:2px solid #9FD3D8;outline-offset:3px;border-radius:4px}",
     ".root.is-open .resume{display:none}",
     ".launcher:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(13,58,64,.34)}",
     ".launcher:focus-visible{outline:3px solid #9FD3D8;outline-offset:2px}",
@@ -937,15 +938,16 @@
       if (Number(localStorage.getItem(LS_RESUME_SNOOZE) || 0) > Date.now() || sessionStorage.getItem(SS_RESUME)) return;
       state.token = state.token || token;
       api("/resume", {}).then(function (r) {
-        if (!r || !r.ok || !r.produtos || !r.produtos.length || state.open) return;
+        if (!r || !r.ok || !r.continuidade || state.open) return;
         try { sessionStorage.setItem(SS_RESUME, "1"); } catch (e) {}
-        var p = r.produtos[0];
+        // Versão final: discreto e sem dados pessoais (nem nome, nem produto) — só o convite; nunca abre o chat sozinho.
+        var fechar = function () { box.classList.add("out"); setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 220); };
         var box = el("div", { class: "resume", role: "status", "aria-live": "polite" }, [
-          el("b", { text: (r.nome ? r.nome + ", ainda" : "Ainda") + " pensando no " + p.titulo + "?" }),
-          el("div", { text: "Posso te ajudar a continuar de onde paramos." }),
+          el("div", { class: "rt", text: "Seu atendimento continua disponível" }),
+          el("div", { class: "rs", text: "A ValerIA guardou a sua seleção para quando quiser retomar." }),
           el("div", { class: "acts" }, [
-            el("button", { type: "button", class: "go", text: "Continuar", onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); if (!state.open) toggle(); } }),
-            el("button", { type: "button", class: "later", text: "Agora não", onclick: function () { try { localStorage.setItem(LS_RESUME_SNOOZE, String(Date.now() + 24 * 3600 * 1000)); } catch (e) {} if (box.parentNode) box.parentNode.removeChild(box); } }),
+            el("button", { type: "button", class: "go", text: "Retomar atendimento", onclick: function () { fechar(); if (!state.open) toggle(); } }),
+            el("button", { type: "button", class: "later", text: "Agora não", onclick: function () { try { localStorage.setItem(LS_RESUME_SNOOZE, String(Date.now() + 24 * 3600 * 1000)); } catch (e) {} fechar(); } }),
           ]),
         ]);
         rootEl.appendChild(box);
