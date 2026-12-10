@@ -11,6 +11,7 @@
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import { FieldPath } from "firebase-admin/firestore";
 import { computeMetrics, periodo, brtDay } from "./metricas_core";
 import { loadWebConfig } from "../web_channel/web_config";
 import { CATALOG_CACHE_COL } from "../web_channel/shopify_catalog";
@@ -54,7 +55,7 @@ const docs = (s: FirebaseFirestore.QuerySnapshot) => s.docs.map((d) => ({ id: d.
 
 export async function buildEcommerceView(periodoSel: { de: string; ate: string }, now = Date.now(), db = admin.firestore()) {
   const desdeMs = Date.parse(periodoSel.de + "T03:00:00Z") - 86400e3;
-  const ID = admin.firestore.FieldPath.documentId();
+  const ID = FieldPath.documentId();
   const [cfg, atds, evs, traces, budgets, orders, carts, catMeta, lastLedger, failures7d] = await Promise.all([
     loadWebConfig(now),
     db.collection("atendimentos").where("channel", "==", "site").get(),
@@ -82,6 +83,21 @@ export async function buildEcommerceView(periodoSel: { de: string; ate: string }
   m.custo.mediaPorConversaUsd = conv > 0 ? { medido: true, valor: Math.round((usd / conv) * 10000) / 10000 } : { medido: false, motivo: "sem conversas reais no período" };
   m.custo.cotacaoUsdBrl = cfg.usdBrlRate;
 
+  // títulos dos produtos (catálogo público em cache; nunca dado de cliente)
+  const titles = new Map<string, string>();
+  try {
+    const chunks = await db.collection(CATALOG_CACHE_COL).where(FieldPath.documentId(), ">=", "chunk_").where(FieldPath.documentId(), "<", "chunk_\uf8ff").get();
+    for (const c of chunks.docs) for (const pr of ((c.get("products") as Array<{ productId: string; title: string }>) || [])) titles.set(String(pr.productId), String(pr.title).replace(/\s*\|\s*Vitre Decor\s*$/i, ""));
+  } catch { /* sem títulos: mostra o id */ }
+  const nomear = (l: unknown) => Array.isArray(l) ? l.map((x: { productId: string }) => ({ ...x, titulo: titles.get(x.productId) || `produto ${x.productId}` })) : l;
+  for (const k of ["maisRecomendados", "maisClicados", "maisAdicionadosPeloChat"]) m.produtos[k] = nomear(m.produtos[k]);
+
+  // OpenAI: consumo de HOJE contra o limite diário (agregado do próprio guard de orçamento)
+  const hoje = brtDay(now);
+  const bHoje = await db.collection("valeria_channel_budget").doc(`web_vitre__${hoje}`).get();
+  const usdHoje = bHoje.exists ? Number(bHoje.get("costUsdActual")) || 0 : 0;
+  const limiteUsd = cfg.dailyBudgetBrl / cfg.usdBrlRate;
+
   // ── estado das integrações: SÓ o que foi verificado nos dados ──
   const catAt = catMeta.exists ? Number(catMeta.get("fetchedAt")) || 0 : 0;
   const lastEv = lastLedger.empty ? null : Number(lastLedger.docs[0].get("receivedAt")) || null;
@@ -91,12 +107,16 @@ export async function buildEcommerceView(periodoSel: { de: string; ate: string }
   const status = {
     shopify: catAt ? { estado: now - catAt < 2 * 3600e3 ? "ok" : "atencao", detalhe: `catálogo público sincronizado em ${brtDay(catAt)} (${new Date(catAt - 3 * 3600e3).toISOString().slice(11, 16)} BRT)` } : { estado: "desconhecido", detalhe: "sem registro de sincronização do catálogo" },
     valeria: { estado: cfg.enabled ? (cfg.aiEnabled ? "ok" : "atencao") : "desligado", detalhe: cfg.enabled ? (cfg.aiEnabled ? "chat ativo com IA" : "chat ativo SEM IA (atendimento humano)") : "chat desligado" },
-    yeverWebhooks: !f.yeverEvents ? { estado: "desligado", detalhe: lastEv ? `flag desligada; último evento em ${brtDay(lastEv)}` : "aguardando integração (flag desligada, nenhum evento recebido)" }
+    yeverWebhooks: !f.yeverEvents ? { estado: "aguardando", detalhe: lastEv ? `desligado em produção; último evento em ${brtDay(lastEv)}` : "aguardando configuração: desligado em produção (homologação isolada só com dados sintéticos)" }
       : { estado: lastEv ? "ok" : "atencao", detalhe: lastEv ? `último evento recebido em ${brtDay(lastEv)}` : "flag ligada, nenhum evento recebido ainda", falhas7d: fail },
-    yeverApi: !f.paymentReconciliation ? { estado: "desligado", detalhe: "confirmação de pagamento desligada — pedidos ficam pendentes de verificação" }
+    yeverApi: !f.paymentReconciliation ? { estado: "aguardando", detalhe: "aguardando configuração: sem credencial em produção (aguardando resposta da Yever sobre escopos)" }
       : !lastVerif ? { estado: "atencao", detalhe: "nenhuma consulta realizada ainda" }
       : { estado: lastVerif.state === "confirmado" ? "ok" : "atencao", detalhe: lastVerif.state === "confirmado" ? `última confirmação em ${brtDay(lastVerif.checkedAtMs as number)}` : `última consulta: ${lastVerif.reason || lastVerif.state}` },
     atribuicao: { estado: f.attributionItem || f.attributionJourney ? "ok" : "desligado", detalhe: f.attributionItem || f.attributionJourney ? `camadas ativas: ${[f.attributionItem && "item", f.attributionJourney && "jornada"].filter(Boolean).join(", ")}` : "desligada — aguardando comprovação da Yever (marca nos itens / identificador do carrinho)" },
+    openai: !cfg.aiEnabled ? { estado: "desligado", detalhe: "IA desligada no canal" } : {
+      estado: m.visao.falhasDoProvedorIa > 0 || usdHoje >= limiteUsd ? "atencao" : "ok",
+      detalhe: `hoje: US$ ${usdHoje.toFixed(4)} de US$ ${limiteUsd.toFixed(2)} (limite R$ ${cfg.dailyBudgetBrl}/dia)${bHoje.exists && Number(bHoje.get("blockedCalls")) ? ` · ${bHoje.get("blockedCalls")} bloqueio(s) por limite` : ""} · falhas do provedor no período: ${m.visao.falhasDoProvedorIa}`,
+    },
     recuperacao: { estado: "desligado", detalhe: "não ativada (retomada no site prevista para a etapa 3.2; recuperação externa não autorizada)" },
   };
   return { ok: true, geradoEm: now, metricas: m, integracoes: status };

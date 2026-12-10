@@ -1298,6 +1298,21 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
   .mbn-ico { font-size: 18px; }
 }
 
+
+/* ValerIA — E-commerce Vitre (Fase 3.1) */
+#pg-valeria-ecommerce .vec-sec{margin:18px 0 6px}
+#pg-valeria-ecommerce .vec-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#pg-valeria-ecommerce .vec-h h3{margin:0;font-size:14px;font-weight:800;color:var(--vr-text,#1F2937)}
+#pg-valeria-ecommerce .vec-h span,#pg-valeria-ecommerce .vec-nm{font-size:11.5px;color:var(--muted,#6B7280)}
+#pg-valeria-ecommerce .vec-v{font-size:20px}
+#pg-valeria-ecommerce .vec-grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+#pg-valeria-ecommerce .vec-box{background:#fff;border:1px solid var(--border,#E5E7EB);border-radius:12px;padding:12px 14px}
+#pg-valeria-ecommerce .vec-bt{font-weight:700;font-size:12.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#pg-valeria-ecommerce .vec-tag{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px}
+#pg-valeria-ecommerce .vec-t{width:100%;border-collapse:collapse;font-size:12px}
+#pg-valeria-ecommerce .vec-t th{text-align:left;font-size:10.5px;color:var(--muted,#6B7280);font-weight:700;padding:4px 0;border-bottom:1px solid var(--border,#E5E7EB)}
+#pg-valeria-ecommerce .vec-t td{padding:5px 0;border-bottom:1px solid #F3F4F6}
+#pg-valeria-ecommerce .vec-t td:not(:first-child),#pg-valeria-ecommerce .vec-t th:not(:first-child){text-align:right;width:70px}
 </style>
 <!-- Firebase SDK (Compat — carregado antes dos scripts) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -1482,10 +1497,14 @@ if (_HOMOLOG_HOSTING_MODE) {
 var _HOMOLOG_EMULATORS_CONNECTED = false;
 if (_HOMOLOG_MODE) {
   try {
-    _db.useEmulator('localhost', 8080);
-    firebase.auth().useEmulator('http://localhost:9099', {disableWarnings:true});
+    // Portas alternativas (só no modo emulador local): ?emulator=1&fsPort=8183&authPort=9199&fnPort=5103 — para validar
+    // em paralelo a outros emuladores sem interrompê-los. Fora do modo emulador nada disto é lido.
+    var _qp = new URLSearchParams(location.search);
+    var _port = function (k, d) { var v = parseInt(_qp.get(k) || '', 10); return (v >= 1024 && v <= 65535) ? v : d; };
+    _db.useEmulator('localhost', _port('fsPort', 8080));
+    firebase.auth().useEmulator('http://localhost:' + _port('authPort', 9099), {disableWarnings:true});
     if (typeof firebase.functions === 'function') {
-      firebase.functions().useEmulator('127.0.0.1', 5001);
+      firebase.functions().useEmulator('127.0.0.1', _port('fnPort', 5001));
     }
     _HOMOLOG_EMULATORS_CONNECTED = true;
     console.warn('[HOMOLOG] Firebase Emulator Suite ativo — projectId=' + firebaseConfig.projectId + '. NÃO é o backend de produção.');
@@ -35745,76 +35764,85 @@ var USR_KEY  = 'erp_usuarios';
 var PERM_KEY = 'erp_permissoes';
 
 // ═══ ValerIA — E-commerce Vitre (Fase 3.1) ════════════════════════════════════
-// Lê SÓ agregados pela callable valeriaEcommerceMetrics (master; Rules não foram ampliadas).
-// "Não medido"/"Aguardando integração" nunca viram zero.
+// Lê SÓ agregados pela callable valeriaEcommerceMetrics (master, validado NO BACKEND; Rules não foram ampliadas).
+// "Não medido"/"Aguardando integração" nunca viram zero. Funil = indicadores independentes (não é jornada sequencial).
 function vecEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function vecHojeBrt(){ return new Date(Date.now()-3*3600e3).toISOString().slice(0,10); }
+function vecNum(n){ return Number(n).toLocaleString('pt-BR'); }
 function vecVal(v, fmt){
   if(v && typeof v==='object' && v.medido===false){
-    var aguard = /integra|desligad|flag|n[aã]o recebido|Yever/i.test(v.motivo||'');
-    return '<span style="color:var(--muted);font-size:13px" title="'+vecEsc(v.motivo)+'">'+(aguard?'Aguardando integração':'Não medido')+'</span>';
+    var aguard = /integra|Yever|flag|n[aã]o recebido/i.test(v.motivo||'');
+    return '<span class="vec-nm" title="'+vecEsc(v.motivo)+'">'+(aguard?'Aguardando integração':'Não medido')+'</span>';
   }
   var n = (v && typeof v==='object') ? ('valor' in v ? v.valor : ('conversas' in v ? v.conversas : null)) : v;
-  if(n==null) return '<span style="color:var(--muted)">Não medido</span>';
+  if(n==null) return '<span class="vec-nm">Não medido</span>';
   if(fmt==='brl') return 'R$ '+(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   if(fmt==='usd') return 'US$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4});
-  if(fmt==='pct') return Number(n).toLocaleString('pt-BR')+'%';
-  return Number(n).toLocaleString('pt-BR');
+  if(fmt==='pct') return vecNum(n)+'%';
+  if(fmt==='ms') return (n>=1000? (n/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' s' : vecNum(n)+' ms');
+  return vecNum(n);
 }
-function vecCard(lbl, html, sub){
-  return '<div class="ekpi"><div class="ekpi-lbl">'+vecEsc(lbl)+'</div><div class="ekpi-val" style="font-size:20px">'+html+'</div>'+(sub?'<div class="ekpi-trend">'+sub+'</div>':'')+'</div>';
+function vecSub(v){ return v&&v.eventos!=null ? vecNum(v.eventos)+' evento'+(v.eventos===1?'':'s') : ''; }
+function vecCard(lbl, html, sub){ return '<div class="ekpi vec-k"><div class="ekpi-lbl">'+vecEsc(lbl)+'</div><div class="ekpi-val vec-v">'+html+'</div>'+(sub?'<div class="ekpi-trend">'+sub+'</div>':'')+'</div>'; }
+function vecSec(t, nota, cards){ return '<section class="vec-sec"><div class="vec-h"><h3>'+vecEsc(t)+'</h3>'+(nota?'<span>'+vecEsc(nota)+'</span>':'')+'</div><div class="ekpi-grid">'+cards.join('')+'</div></section>'; }
+function vecRank(t, lista, vazio){
+  var body;
+  if(lista && lista.medido===false) body='<div class="vec-nm" style="padding:8px 0">'+vecEsc(lista.motivo)+'</div>';
+  else if(!lista || !lista.length) body='<div class="vec-nm" style="padding:8px 0">'+vecEsc(vazio||'Sem registros no período.')+'</div>';
+  else body='<table class="vec-t"><thead><tr><th>Produto</th><th>Conversas</th><th>Eventos</th></tr></thead><tbody>'+lista.map(function(x){return '<tr><td>'+vecEsc(x.titulo||x.productId)+'</td><td>'+vecNum(x.conversas)+'</td><td>'+vecNum(x.eventos)+'</td></tr>';}).join('')+'</tbody></table>';
+  return '<div class="vec-box"><div class="vec-bt">'+vecEsc(t)+'</div>'+body+'</div>';
 }
-function vecSec(t, cards){ return '<h3 style="margin:18px 0 8px;font-size:13px;letter-spacing:.3px;color:var(--vr-text,#333)">'+vecEsc(t)+'</h3><div class="ekpi-grid">'+cards.join('')+'</div>'; }
 function vecRender(){
   var de=document.getElementById('vecDe'), ate=document.getElementById('vecAte'), body=document.getElementById('vecBody');
   if(!de||!ate||!body) return;
   if(!ate.value) ate.value=vecHojeBrt();
   if(!de.value) de.value=new Date(Date.parse(ate.value)-29*86400e3).toISOString().slice(0,10);
-  body.innerHTML='<div style="color:var(--muted);padding:20px">Calculando…</div>';
+  body.innerHTML='<div class="vec-nm" style="padding:20px">Calculando…</div>';
   if(typeof firebase==='undefined'||typeof firebase.functions!=='function'){ body.innerHTML='<div style="padding:20px;color:var(--danger)">Funções indisponíveis neste ambiente.</div>'; return; }
   firebase.functions().httpsCallable('valeriaEcommerceMetrics')({ de: de.value, ate: ate.value }).then(function(res){
-    var d=res.data||{}, m=d.metricas||{}, a=m.atendimento||{}, f=m.funil||{}, c=m.custo||{}, fin=m.financeiro||{}, ab=m.abandono||{}, st=d.integracoes||{};
-    var conv=function(x){ return x&&x.eventos!=null ? vecEsc(x.eventos)+' eventos' : ''; };
+    var d=res.data||{}, m=d.metricas||{}, vg=m.visao||{}, a=m.atendimento||{}, f=m.funil||{}, pr=m.produtos||{}, c=m.custo||{}, fin=m.financeiro||{}, ab=m.abandono||{}, st=d.integracoes||{};
+    var custoMedioBrl = (c.mediaPorConversaUsd&&c.mediaPorConversaUsd.medido!==false&&c.cotacaoUsdBrl) ? '≈ R$ '+(c.mediaPorConversaUsd.valor*c.cotacaoUsdBrl).toFixed(3).replace('.',',')+' (cotação configurada)' : '';
     var h='';
-    h+=vecSec('Atendimento',[
-      vecCard('Conversas reais', vecVal(a.conversasReais), 'testes excluídos: '+vecEsc(a.conversasTesteExcluidas||0)),
-      vecCard('Encaminhamentos à equipe', vecVal(a.encaminhamentosHumanos)),
-      vecCard('Personalização (resumo p/ WhatsApp)', vecVal(a.solicitacoesPersonalizacao), 'conversas · clique ≠ mensagem enviada'),
-      vecCard('Informaram o nome', vecVal(a.visitantesQueInformaramNome))
+    h+=vecSec('Visão geral','somente conversas reais · testes à parte',[
+      vecCard('Conversas reais (visitantes atendidos)', vecVal(vg.conversasReais), 'conversas de teste excluídas: '+vecNum(vg.conversasTesteExcluidas||0)),
+      vecCard('Custo de IA no período', vecVal(c.conversasReaisUsd,'usd'), 'total do canal (inclui testes): '+vecVal(c.canalTotalUsd,'usd').replace(/<[^>]+>/g,'')),
+      vecCard('Custo médio por conversa', vecVal(c.mediaPorConversaUsd,'usd'), custoMedioBrl),
+      vecCard('Tempo médio de resposta', vecVal(vg.respostaMediaGeral,'ms'), vg.respostaMediaGeral&&vg.respostaMediaGeral.medido!==false?'p50 '+vecVal(vg.respostaMediaGeral.p50,'ms')+' · p90 '+vecVal(vg.respostaMediaGeral.p90,'ms'):''),
+      vecCard('Com IA / sem IA', vecVal(vg.respostaMediaComIa,'ms')+' <span style="font-size:13px;color:var(--muted)">/ '+vecVal(vg.respostaMediaSemIa,'ms')+'</span>', vecNum(vg.turnosSemIa||0)+' respostas sem IA (caminho rápido)')
     ]);
-    h+=vecSec('Funil no chat (conversas)',[
-      vecCard('Recomendações', vecVal(f.recomendacoes), conv(f.recomendacoes)),
-      vecCard('Adições ao carrinho', vecVal(f.adicoesAoCarrinho), conv(f.adicoesAoCarrinho)+(f.adicoesAoCarrinho?' · '+vecEsc(f.adicoesAoCarrinho.itens)+' itens':'')),
-      vecCard('Valor de catálogo adicionado', vecVal(f.adicoesAoCarrinho&&f.adicoesAoCarrinho.valorCatalogo,'brl'), 'não é venda'),
-      vecCard('Cliques “Finalizar compra”', vecVal(f.cliquesFinalizarCompra), conv(f.cliquesFinalizarCompra)),
-      vecCard('Recomendação → adição', vecVal(f.conversao&&f.conversao.recomendacaoParaAdicao,'pct'))
+    h+=vecSec('Funil comercial','indicadores independentes · conversas únicas (eventos abaixo) · não é jornada sequencial',[
+      vecCard('Conversas iniciadas', vecVal(f.conversasIniciadas)),
+      vecCard('Com intenção de compra', vecVal(f.conversasComIntencao), 'recomendação, clique, carrinho ou checkout'),
+      vecCard('Recomendações de produtos', vecVal(f.recomendacoes), vecSub(f.recomendacoes)),
+      vecCard('Adicionaram ao carrinho pelo chat', vecVal(f.adicoesAoCarrinho), vecSub(f.adicoesAoCarrinho)+(f.adicoesAoCarrinho?' · '+vecNum(f.adicoesAoCarrinho.itens||0)+' itens':'')),
+      vecCard('Visualizações do carrinho', vecVal(f.visualizacoesDoCarrinho), vecSub(f.visualizacoesDoCarrinho)),
+      vecCard('Cliques “Finalizar compra”', vecVal(f.cliquesFinalizarCompra), vecSub(f.cliquesFinalizarCompra)+' · clique ≠ compra'),
+      vecCard('Pedidos de personalização', vecVal(a.solicitacoesPersonalizacao), vecSub(a.solicitacoesPersonalizacao)),
+      vecCard('Encaminhamentos ao WhatsApp', vecVal(f.encaminhamentosWhatsapp), 'botão preparado · clique ≠ mensagem enviada')
     ]);
-    h+=vecSec('Custo de IA no período',[
-      vecCard('Conversas reais', vecVal(c.conversasReaisUsd,'usd')),
-      vecCard('Médio por conversa', vecVal(c.mediaPorConversaUsd,'usd'), c.cotacaoUsdBrl?'≈ R$ '+((c.mediaPorConversaUsd&&c.mediaPorConversaUsd.valor||0)*c.cotacaoUsdBrl).toFixed(3).replace('.',',')+' (cotação configurada)':''),
-      vecCard('Total do canal (limite diário)', vecVal(c.canalTotalUsd,'usd'), 'inclui testes e conversas apagadas')
+    h+='<section class="vec-sec"><div class="vec-h"><h3>Produtos</h3><span>por conversas únicas · títulos do catálogo público</span></div><div class="vec-grid2">'
+      +vecRank('Mais recomendados', pr.maisRecomendados)+vecRank('Mais clicados (detalhes)', pr.maisClicados)+vecRank('Adicionados ao carrinho pelo chat', pr.maisAdicionadosPeloChat)
+      +'<div class="vec-box"><div class="vec-bt">Complementos e upgrades</div><table class="vec-t"><tbody>'
+      +'<tr><td>Complementos apresentados</td><td>'+vecVal(pr.complementos&&pr.complementos.apresentados)+'</td></tr><tr><td>Complementos aceitos</td><td>'+vecVal(pr.complementos&&pr.complementos.aceitos)+'</td></tr>'
+      +'<tr><td>Upgrades apresentados</td><td>'+vecVal(pr.upgrades&&pr.upgrades.apresentados)+'</td></tr><tr><td>Upgrades aceitos</td><td>'+vecVal(pr.upgrades&&pr.upgrades.aceitos)+'</td></tr>'
+      +'<tr><td>Mais procurados (busca)</td><td>'+vecVal(pr.maisProcurados)+'</td></tr></tbody></table></div></div></section>';
+    h+=vecSec('Vendas (Yever) — só pagamento confirmado','receita assistida não é lucro nem receita incremental',[
+      vecCard('Pedidos pagos', vecVal(fin.pedidosPagos)), vecCard('Pedidos assistidos', vecVal(fin.pedidosAssistidos), 'só atribuição confirmada'),
+      vecCard('Receita assistida', vecVal(fin.receitaPedidosAssistidosCents,'brl')), vecCard('Receita de itens do chat', vecVal(fin.receitaItensAdicionadosPeloChatCents,'brl')),
+      vecCard('Ticket médio assistido', vecVal(fin.ticketMedioAssistidoCents,'brl')), vecCard('Vendas recuperadas', vecVal(fin.vendasRecuperadas)),
+      vecCard('Receita recuperada', vecVal(fin.receitaRecuperadaCents,'brl'), 'parte da assistida — não somar'), vecCard('Cancelamentos e reembolsos', vecVal(fin.cancelamentosEReembolsos)),
+      vecCard('Checkouts abandonados (Yever)', vecVal(ab.abandonosVerificadosYever))
     ]);
-    h+=vecSec('Vendas (Yever) — só pagamento confirmado',[
-      vecCard('Pedidos pagos', vecVal(fin.pedidosPagos), fin.pedidosPagos&&fin.pedidosPagos.medido!==false?'pendentes de verificação: '+vecEsc(fin.pedidosPagos.pendentesDeVerificacao||0):''),
-      vecCard('Pedidos assistidos', vecVal(fin.pedidosAssistidos), 'só atribuição confirmada'),
-      vecCard('Receita assistida', vecVal(fin.receitaPedidosAssistidosCents,'brl')),
-      vecCard('Receita de itens do chat', vecVal(fin.receitaItensAdicionadosPeloChatCents,'brl')),
-      vecCard('Ticket médio assistido', vecVal(fin.ticketMedioAssistidoCents,'brl')),
-      vecCard('Vendas recuperadas', vecVal(fin.vendasRecuperadas)),
-      vecCard('Receita recuperada', vecVal(fin.receitaRecuperadaCents,'brl'), 'parte da assistida — não somar'),
-      vecCard('Cancelamentos/reembolsos', vecVal(fin.cancelamentosEReembolsos)),
-      vecCard('Receita líquida assistida', vecVal(fin.receitaLiquidaAssistidaCents,'brl')),
-      vecCard('Abandonos verificados (Yever)', vecVal(ab.abandonosVerificadosYever))
-    ]);
-    var cor={ok:'#059669',atencao:'#B45309',desligado:'#6B7280',desconhecido:'#6B7280'};
-    var lbl={shopify:'Shopify (catálogo)',valeria:'ValerIA',yeverApi:'Yever API',yeverWebhooks:'Yever Webhooks',atribuicao:'Atribuição',recuperacao:'Recuperação de vendas'};
-    h+='<h3 style="margin:18px 0 8px;font-size:13px">Integrações (estado verificado nos dados)</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">';
-    Object.keys(lbl).forEach(function(k){ var s=st[k]||{estado:'desconhecido',detalhe:'sem dados'};
-      h+='<div style="border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px;background:#fff"><div style="font-weight:700;font-size:12px"><span style="color:'+(cor[s.estado]||'#6B7280')+'">●</span> '+vecEsc(lbl[k])+'</div><div style="font-size:11px;color:var(--muted);margin-top:3px">'+vecEsc(s.detalhe)+'</div></div>'; });
-    h+='</div><div style="font-size:11px;color:var(--muted);margin:14px 0 4px">Receita assistida não é lucro nem receita incremental. Gerado em '+vecEsc(new Date((d.geradoEm||Date.now())-3*3600e3).toISOString().slice(0,16).replace('T',' '))+' (Brasília).</div>';
+    var cor={ok:'#059669',atencao:'#B45309',aguardando:'#2563EB',desligado:'#6B7280',desconhecido:'#6B7280'};
+    var rot={ok:'Funcionando',atencao:'Atenção',aguardando:'Aguardando configuração',desligado:'Desligado',desconhecido:'Sem dados'};
+    var lbl={shopify:'Shopify (catálogo)',valeria:'ValerIA (chat)',openai:'OpenAI',yeverWebhooks:'Yever — webhooks',yeverApi:'Yever — API',atribuicao:'Atribuição comercial',recuperacao:'Recuperação de vendas'};
+    h+='<section class="vec-sec"><div class="vec-h"><h3>Integrações</h3><span>estado verificado nos dados de produção</span></div><div class="vec-grid2">';
+    Object.keys(lbl).forEach(function(k){ var s2=st[k]||{estado:'desconhecido',detalhe:'sem dados'};
+      h+='<div class="vec-box"><div class="vec-bt"><span style="color:'+(cor[s2.estado]||'#6B7280')+'">●</span> '+vecEsc(lbl[k])+' <span class="vec-tag" style="background:'+(cor[s2.estado]||'#6B7280')+'1A;color:'+(cor[s2.estado]||'#6B7280')+'">'+vecEsc(rot[s2.estado]||s2.estado)+'</span></div><div class="vec-nm">'+vecEsc(s2.detalhe)+'</div></div>'; });
+    h+='</div></section><div class="vec-nm" style="margin:14px 0 4px">Gerado em '+vecEsc(new Date((d.geradoEm||Date.now())-3*3600e3).toISOString().slice(0,16).replace('T',' '))+' (Brasília).</div>';
     body.innerHTML=h;
   }).catch(function(e){
-    var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':'Não foi possível carregar agora. Tente novamente.';
+    var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':(e&&e.code==='functions/unauthenticated')?'Faça login novamente.':'Não foi possível carregar agora. Tente novamente.';
     body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
   });
 }

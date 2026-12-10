@@ -109,3 +109,29 @@ describe("indicadores financeiros (pedidos Yever)", () => {
     expect(m.abandono.abandonosVerificadosYever).toMatchObject({ valor: 2, posteriormentePagos: 1, porEtapa: { payment: 1, card_refused: 1 } });
   });
 });
+
+describe("painel 3.1 — visão geral, produtos e funil independente", () => {
+  test("latência real (com/sem IA), produtos por conversas únicas, complementos/upgrades aceitos, sem testes", () => {
+    const b = base();
+    b.traces = [
+      { atendimentoId: "real1", createdAt: ms("2026-12-05T15:01:00Z"), costUsd: 0.002, durationMs: 4000, stopReason: "DONE" },
+      { atendimentoId: "real1", createdAt: ms("2026-12-05T15:02:00Z"), costUsd: 0, durationMs: 300, stopReason: "FAST_CART_VIEW" },
+      { atendimentoId: "teste1", createdAt: ms("2026-12-06T15:01:00Z"), costUsd: 0.5, durationMs: 99999, stopReason: "DONE" },
+    ] as never;
+    b.events.push(
+      { id: "r1", atendimentoId: "real1", type: "product_recommended", productIds: ["10", "20"], createdAt: ms("2026-12-05T15:01:00Z") } as never,
+      { id: "r2", atendimentoId: "real2", type: "product_recommended", productIds: ["10"], createdAt: ms("2026-12-10T23:31:00Z") } as never,
+      { id: "a9", atendimentoId: "real1", type: "cart_add", productId: "10", quantity: 1, valueCents: 100, origin: "complement", createdAt: ms("2026-12-05T15:05:00Z") } as never,
+      { id: "c1", atendimentoId: "real1", type: "complement_shown", createdAt: ms("2026-12-05T15:04:00Z") } as never,
+    );
+    const m = computeMetrics(b);
+    expect(m.visao.respostaMediaGeral).toMatchObject({ medido: true, valor: 2150, turnos: 2 });
+    expect(m.visao.respostaMediaComIa.valor).toBe(4000);
+    expect(m.visao.respostaMediaSemIa.valor).toBe(300);
+    expect(m.produtos.maisRecomendados[0]).toEqual({ productId: "10", eventos: 2, conversas: 2 });
+    expect(m.produtos.complementos.apresentados).toEqual({ eventos: 1, conversas: 1 });
+    expect(m.produtos.complementos.aceitos).toEqual({ eventos: 1, conversas: 1 });
+    expect(m.produtos.maisProcurados.medido).toBe(false);
+    expect(m.funil.conversasIniciadas).toBe(2);
+  });
+});

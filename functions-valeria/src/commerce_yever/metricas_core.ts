@@ -105,7 +105,44 @@ function computeMetrics(input: any): any {
     ? { possiveisAbandonos: naoMedido('detecção de abandono desligada'), abandonosVerificadosYever: naoMedido('evento cart_abandoned não recebido (flag desligada)') }
     : computeAbandono(input.carts, input.orders || [], p, ev);
 
-  return { periodo: p, atendimento, funil, custo, financeiro, abandono };
+  // ── Visão geral: latência real por turno (rastros), separando caminho rápido (sem IA) e turnos com IA ──
+  const dur = (l: any[]) => l.map((t: any) => Number(t.durationMs)).filter((x: number) => Number.isFinite(x) && x >= 0).sort((a: number, b: number) => a - b);
+  const pct = (a: number[], q: number) => (a.length ? a[Math.min(a.length - 1, Math.floor(q * (a.length - 1) + 0.5))] : null);
+  const lat = (l: any[]) => { const a = dur(l); return a.length ? medido(Math.round(a.reduce((x: number, y: number) => x + y, 0) / a.length), { p50: pct(a, 0.5), p90: pct(a, 0.9), turnos: a.length, unidade: "ms" }) : naoMedido("sem turnos com tempo registrado no período"); };
+  const rapidos = tracesReais.filter((t: any) => /^(FAST_|WHATSAPP_DETERMINISTIC)/.test(String(t.stopReason || "")));
+  const comIa = tracesReais.filter((t: any) => !/^(FAST_|WHATSAPP_DETERMINISTIC)/.test(String(t.stopReason || "")));
+  const visao = {
+    conversasReais: reais.length,
+    conversasTesteExcluidas: testesNoPeriodo,
+    respostaMediaGeral: lat(tracesReais),
+    respostaMediaComIa: lat(comIa),
+    respostaMediaSemIa: lat(rapidos),
+    turnosSemIa: rapidos.length,
+    falhasDoProvedorIa: tracesReais.filter((t: any) => t.stopReason === "PROVIDER_ERROR").length,
+  };
+  // Funil = indicadores INDEPENDENTES (cada um conta conversas únicas; não é jornada sequencial comprovada).
+  (funil as any).conversasIniciadas = reais.length;
+  (funil as any).conversasComIntencao = atendimento.conversasComIntencaoComercial;
+  (funil as any).encaminhamentosWhatsapp = { conversas: reais.filter((a: any) => a.encaminhadoWhatsapp).length, nota: "botão preparado; clique ≠ mensagem enviada" };
+  (funil as any).complementosAceitos = { eventos: cartAdds.filter((e: any) => e.origin === "complement").length, conversas: conv(cartAdds.filter((e: any) => e.origin === "complement")) };
+  (funil as any).upgradesAceitos = { eventos: cartAdds.filter((e: any) => e.origin === "upsell").length, conversas: conv(cartAdds.filter((e: any) => e.origin === "upsell")) };
+  // ── Produtos (ids; o chamador traduz para títulos do catálogo) ──
+  const rank = (pairs: Array<[string, string]>) => {
+    const m = new Map<string, { eventos: number; conversas: Set<string> }>();
+    for (const [pid, atd] of pairs) { if (!pid) continue; const r = m.get(pid) ?? { eventos: 0, conversas: new Set<string>() }; r.eventos++; r.conversas.add(atd); m.set(pid, r); }
+    return [...m.entries()].map(([productId, r]) => ({ productId, eventos: r.eventos, conversas: r.conversas.size })).sort((a, b) => b.conversas - a.conversas || b.eventos - a.eventos).slice(0, 10);
+  };
+  const recPairs: Array<[string, string]> = [];
+  for (const e of by("product_recommended")) for (const pid of (Array.isArray(e.productIds) ? e.productIds : [])) recPairs.push([String(pid), e.atendimentoId]);
+  const produtos = {
+    maisRecomendados: recPairs.length ? rank(recPairs) : (by("product_recommended").length ? naoMedido("eventos anteriores à versão que registra os produtos") : []),
+    maisClicados: rank(by("card_click").map((e: any) => [String(e.productId || ""), e.atendimentoId] as [string, string])),
+    maisAdicionadosPeloChat: rank(cartAdds.map((e: any) => [String(e.productId || ""), e.atendimentoId] as [string, string])),
+    complementos: { apresentados: contar("complement_shown"), aceitos: (funil as any).complementosAceitos },
+    upgrades: { apresentados: contar("upsell_shown"), aceitos: (funil as any).upgradesAceitos },
+    maisProcurados: naoMedido("busca por texto não é registrada como evento (só recomendações, cliques e adições)"),
+  };
+  return { periodo: p, visao, atendimento, funil, produtos, custo, financeiro, abandono };
 }
 
 function computeFinanceiro(orders: any[], p: Periodo, custoIaUsd: number): any {

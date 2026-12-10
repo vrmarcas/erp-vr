@@ -291,7 +291,7 @@ const taggedProducts = () => [
     await setFlags({});
     require(path.join(ROOT, 'functions-valeria', 'lib', 'web_channel', 'web_config.js'))._resetWebConfigCacheForTests(); // cache de 15 s do processo de teste
     const off = await view.buildEcommerceView({ de: '2026-12-01', ate: '2026-12-31' }, Date.parse('2026-12-15T12:00:00Z'));
-    assert(off.integracoes.yeverWebhooks.estado === 'desligado' && off.integracoes.yeverApi.estado === 'desligado', 'flags off');
+    assert(off.integracoes.yeverWebhooks.estado === 'aguardando' && off.integracoes.yeverApi.estado === 'aguardando', 'flags off');
   });
 
   await test('nenhum dado pessoal, URL de pagamento ou token persistido em nenhuma coleção da integração', async () => {

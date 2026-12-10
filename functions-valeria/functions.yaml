@@ -296,7 +296,7 @@
       "minInstances": null,
       "maxInstances": 3,
       "ingressSettings": null,
-      "serviceAccountEmail": null,
+      "serviceAccountEmail": "valeria-yever-webhook@",
       "vpc": null,
       "secretEnvironmentVariables": [
         { "key": "YEVER_WEBHOOK_TOKEN" },
