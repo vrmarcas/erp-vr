@@ -18,6 +18,7 @@ import type { LlmMessage, LlmToolCallingClient } from "../valeria_core/llm_tool_
 import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from "./conversation_context";
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
+import { detectContactIntent, contactReply, CONTACT_BUTTON_LABEL } from "./contact_intent";
 import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers } from "./pre_intents";
 import { usageGroups } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
@@ -408,6 +409,23 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     fast = detectFastIntent(p.text, { cart: cartResolved?.lines ?? [], cartEnabled: !!cartResolved });
   } else if (!sendNow && !measNow) {
     fast = detectFastIntent(p.text, { cart: [], cartEnabled: false });
+  }
+  // Contato (sem IA): canais → botão do WhatsApp oficial, ValerIA segue disponível; pedido de pessoa → WhatsApp + opção
+  // de equipe no chat; só encaminha quando o cliente confirma. Sem número cadastrado, segue o fluxo normal.
+  if (!fast && !sendNow && !measNow && ctx.whatsappNumber) {
+    const ultimaValeria = [...history].reverse().find((m) => m.role === "assistant")?.text ?? "";
+    const ci = detectContactIntent(p.text, ultimaValeria);
+    if (ci === "confirmar_chat") {
+      await executeVitreTool("solicitar_atendimento_humano", { motivo: "pedido_do_cliente", resumo: "Visitante escolheu continuar com a equipe pelo chat do site." }, ctx);
+      if (ctx.handoff) { fastReply = msgHandoff(cfg, now()); stopReason = "CONTACT_HANDOFF_CONFIRMED"; }
+    } else if (ci) {
+      const produto = (lastProducts[0]?.title ?? pageProduct?.title ?? null)?.replace(/\s*\|\s*Vitre Decor\s*$/i, "") ?? null;
+      const base = { motivo: "pedido_do_cliente", produto: produto ? semDadosPessoais(produto)?.slice(0, 120) ?? null : null, medidas: null, quantidade: null, personalizacao: null, observacao: null };
+      const w = { ...base, url: `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: state.nomeCliente }))}`, label: CONTACT_BUTTON_LABEL };
+      if (ctx.performWhatsappForward) await ctx.performWhatsappForward(w);
+      ctx.whatsapp = w;
+      fastReply = contactReply(ci); stopReason = ci === "canais" ? "CONTACT_CHANNELS" : "CONTACT_HUMAN_OFFER";
+    }
   }
   // Pergunta de parcelamento ("parcelar meu carrinho?") não é "ver carrinho": vai ao cálculo oficial de parcelas abaixo.
   if (fast && fast.type === "cart_view" && PARCEL_INTENT_RE.test(p.text)) fast = null;

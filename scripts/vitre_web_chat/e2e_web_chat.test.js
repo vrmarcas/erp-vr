@@ -339,8 +339,13 @@ async function atdIdDe(token) {
     assert(st.costUsdReserved <= 0.1 + 1e-9, 'estourou o teto: ' + st.costUsdReserved);
   });
 
-  await test('18. handoff pedido ao modelo → aguardando humano; IA bloqueada nas mensagens seguintes', async () => {
-    const r = await enviar(A, 'Quero falar com uma pessoa, por favor');
+  await test('18. pedido de pessoa → WhatsApp oficial + opção de equipe no chat (sem IA, ValerIA segue); confirmado → aguardando humano; IA bloqueada', async () => {
+    const n0 = oai.stats.calls;
+    const r0 = await enviar(A, 'Quero falar com uma pessoa, por favor');
+    eq(oai.stats.calls, n0, 'chamou a IA para contato');
+    const v0 = (r0.json.messages || []).filter((m) => m.from === 'valeria').pop(); eq(v0.action && v0.action.type, 'whatsapp'); assert(/wa\.me\//.test(v0.action.url), 'sem link oficial');
+    assert(!/e-?mail/i.test(v0.text), 'priorizou e-mail'); eq(r0.json.state.aguardandoHumano, false);
+    const r = await enviar(A, 'pode ser por aqui');
     eq(r.json.aiReplied, true);
     eq(r.json.state.aguardandoHumano, true);
     const d = (await db.collection('atendimentos').doc(atdA).get()).data();
@@ -513,7 +518,8 @@ async function atdIdDe(token) {
 
   await test('34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento', async () => {
     const J = await novaSessao();
-    const r1 = await enviar(J, 'Quero falar com uma pessoa');
+    await enviar(J, 'Quero falar com uma pessoa');
+    const r1 = await enviar(J, 'pode ser por aqui');
     eq(r1.json.offerContact, true, 'não ofereceu contato');
     const r2 = await enviar(J, 'Pode sim: meu nome é Marina Teste e meu WhatsApp é (62) 99999-0000');
     eq(r2.status, 200);
@@ -526,6 +532,7 @@ async function atdIdDe(token) {
   await test('35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento', async () => {
     const K = await novaSessao();
     await enviar(K, 'Quero falar com uma pessoa');
+    await enviar(K, 'pode ser por aqui');
     const r = await call('/handoff', { method: 'POST', token: K, body: { nome: 'Paula', email: 'paula@exemplo.com', consent: true } });
     eq(r.status, 200);
     const msgs = (await call('/poll?after=0', { token: K })).json.messages.map((m) => m.text);
@@ -987,6 +994,14 @@ async function atdIdDe(token) {
     await setCfg({ features: { ...F_ALL, knowledge: false } });
     const t2 = await novaSessao(); await enviar(t2, 'LOJA troca'); assert(!lastReq().tools.includes('consultar_loja'), 'ferramenta exposta com recurso desligado');
     await setCfg({ features: F_ALL });
+  });
+
+  await test('F3-CONTATO. pergunta de contato (frase real) → botão do WhatsApp oficial, sem IA, sem encaminhar e sem e-mail', async () => {
+    const t = await novaSessao(); const n0 = oai.stats.calls;
+    const r = await enviar(t, 'existe algum contato para tirar duvidas?');
+    const v = valeriaDe(r);
+    eq(oai.stats.calls, n0); eq(v.action && v.action.type, 'whatsapp'); assert(!/e-?mail|gmail/i.test(v.text), 'e-mail'); eq(r.json.state.aguardandoHumano, false);
+    const r2 = await enviar(t, 'procuro porta vinho'); eq(r2.json.aiReplied, true, 'ValerIA deveria continuar');
   });
 
   console.log(`\n  OpenAI fake: ${oai.stats.calls} chamadas · loja fake: ${shop.stats.calls} · axios (ChatVolt) do ERP: ${axiosCalls.length}`);

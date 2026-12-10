@@ -716,7 +716,9 @@ export interface IntentFlags { humano: boolean; whatsapp: boolean; contato: bool
 export function intentToolFlags(text: string, opts: { personalizacao?: boolean } = {}): IntentFlags {
   const t = normalizeText(text);
   return {
-    humano: /pessoa|humano|atendente|vendedor|alguem|equipe|reclam|problema|defeit|quebr|danific|avaria|chegou|atras|devol|troca|reembols|cancel|insatisf|absurdo|pessim|raiva|ligar|telefone|falar com|conversar com|contato|erro|errad|cobrad|cobranca|golpe|pedido/.test(t),
+    // 2026-12-10: "contato", "telefone" e "ligar" saíram daqui — consulta de canais é resolvida sem IA (contact_intent.ts)
+    // e nunca deve, sozinha, tirar a ValerIA da conversa.
+    humano: /pessoa|humano|atendente|vendedor|alguem|equipe|reclam|problema|defeit|quebr|danific|avaria|chegou|atras|devol|troca|reembols|cancel|insatisf|absurdo|pessim|raiva|falar com|conversar com|erro|errad|cobrad|cobranca|golpe|pedido/.test(t),
     whatsapp: !!opts.personalizacao || /whats|zap|personaliz|sob medida|logo|grav|imagem|foto|arte|estampa|projeto|medida diferente|tamanho diferente|orcamento|empresa|atacado|brinde|quantidade|enviar|mandar|anexar|nome d/.test(t),
     contato: /@/.test(text) || /\d{4}[\s-]?\d{4}|contato|telefone|e ?mail|whats|zap|me ligar|me chamar/.test(t),
     comparar: /compar|diferenc|melhor|qual (e|eh|dos|das|o|a)|entre (o|a|os|as)|versus|\bvs\b|\bou\b/.test(t),
