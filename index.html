@@ -1313,6 +1313,23 @@ code { background:#F1F5F9; border-radius:4px; padding:1px 5px; font-size:10px; f
 #pg-valeria-ecommerce .vec-t th{text-align:left;font-size:10.5px;color:var(--muted,#6B7280);font-weight:700;padding:4px 0;border-bottom:1px solid var(--border,#E5E7EB)}
 #pg-valeria-ecommerce .vec-t td{padding:5px 0;border-bottom:1px solid #F3F4F6}
 #pg-valeria-ecommerce .vec-t td:not(:first-child),#pg-valeria-ecommerce .vec-t th:not(:first-child){text-align:right;width:70px}
+
+/* ValerIA — Modelos de IA (mesmo visual do painel E-commerce) */
+#pg-valeria-modelos .vec-sec{margin:18px 0 6px}
+#pg-valeria-modelos .vec-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#pg-valeria-modelos .vec-h h3{margin:0;font-size:14px;font-weight:800;color:var(--vr-text,#1F2937)}
+#pg-valeria-modelos .vec-h span,#pg-valeria-modelos .vec-nm{font-size:11.5px;color:var(--muted,#6B7280)}
+#pg-valeria-modelos .vec-v{font-size:20px}
+#pg-valeria-modelos .vec-grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+#pg-valeria-modelos .vec-box{background:#fff;border:1px solid var(--border,#E5E7EB);border-radius:12px;padding:12px 14px}
+#pg-valeria-modelos .vec-bt{font-weight:700;font-size:12.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#pg-valeria-modelos .vec-tag{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px}
+#pg-valeria-modelos .vec-t{width:100%;border-collapse:collapse;font-size:12px}
+#pg-valeria-modelos .vec-t th{text-align:left;font-size:10.5px;color:var(--muted,#6B7280);font-weight:700;padding:4px 0;border-bottom:1px solid var(--border,#E5E7EB)}
+#pg-valeria-modelos .vec-t td{padding:5px 0;border-bottom:1px solid #F3F4F6}
+#pg-valeria-modelos .vec-t td:not(:first-child),#pg-valeria-modelos .vec-t th:not(:first-child){text-align:right;width:70px}
+#pg-valeria-modelos select,#pg-valeria-modelos input[type=number],#pg-valeria-modelos input[type=text]{padding:5px 8px;border:1.5px solid var(--border,#E5E7EB);border-radius:7px;font-size:12px}
+#pg-valeria-modelos .vec-t td:first-child{font-weight:600}
 </style>
 <!-- Firebase SDK (Compat — carregado antes dos scripts) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -2814,6 +2831,8 @@ function _authFirebaseError(code){
       <div class="sb-item" onclick="nav('comercial',this)"><span class="ico">📈</span> Dashboard Comercial</div>
       <!-- Fase 3.1 ValerIA (2026-12-10) — visão administrativa SOMENTE LEITURA, só Master; dados agregados via callable valeriaEcommerceMetrics. -->
       <div class="sb-item" id="sbValeriaEcom" onclick="nav('valeria-ecommerce',this)"><span class="ico">🛍️</span> ValerIA — E-commerce Vitre</div>
+      <!-- 2026-12-10 — configuração dos modelos de IA da ValerIA (só Master; validado no backend pela callable valeriaModelAdmin). -->
+      <div class="sb-item" id="sbValeriaModelos" onclick="nav('valeria-modelos',this)"><span class="ico">🧠</span> ValerIA — Modelos de IA</div>
       <!-- Inteligência Comercial removida a pedido -->
       <div class="sb-item" onclick="nav('crm',this)"><span class="ico">🤝</span> CRM <span class="sb-badge" style="background:var(--vr-light);color:var(--vr-text)">IA</span></div>
       <div class="sb-item" onclick="nav('tarefas',this)"><span class="ico">📅</span> Tarefas <span class="sb-badge red" id="sbBadgeTarefas" style="display:none">0</span></div>
@@ -4765,6 +4784,15 @@ function _authFirebaseError(code){
         <div class="exec-ts-lbl" id="vecInfo">🛍️ Somente conversas reais · dias de Brasília</div>
       </div>
       <div id="vecBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
+    </div>
+
+    <!-- ═══ ValerIA — Modelos de IA (só Master) ═══ -->
+    <div id="pg-valeria-modelos" style="display:none">
+      <div class="exec-filter-bar" style="gap:8px;flex-wrap:wrap">
+        <button class="exec-fb on" onclick="mdlRender()">Atualizar</button>
+        <div class="exec-ts-lbl">🧠 Toda alteração é validada no servidor e registrada no histórico</div>
+      </div>
+      <div id="mdlBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
     </div>
 
     <div id="pg-comercial" style="display:none">
@@ -9533,9 +9561,9 @@ document.addEventListener('DOMContentLoaded', function(){ setTimeout(sbRestoreSt
 // escondido da sidebar) e não bloqueava 'dashboard' para comercial/producao
 // como as outras duas listas já faziam.
 var PERFIL_HARD_DENY = {
-  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'valeria-ecommerce':1},
-  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'valeria-ecommerce':1},
-  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'valeria-ecommerce':1}
+  comercial:{'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'estoque':1,'valeria-ecommerce':1,'valeria-modelos':1},
+  producao: {'dashboard':1,'financeiro':1,'relatorios':1,'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'orcamento':1,'orcamentos-enviados':1,'crm':1,'clientes':1,'inteligencia':1,'comercial':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1},
+  financeiro:{'config':1,'config-orc':1,'config-plan':1,'config-usr':1,'seguranca':1,'atendimentos':1,'valeria-ecommerce':1,'valeria-modelos':1}
 };
 
 function nav(page, el) {
@@ -9556,7 +9584,7 @@ function nav(page, el) {
   // então só Master alcançava a página pela sidebar, e raramente saía dela
   // sem recarregar). Agora que Produção/Financeiro navegam para Compras
   // rotineiramente, o conteúdo ficava vazando por baixo de outras páginas.
-  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','valeria-ecommerce','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
+  var allPages = ['dashboard','kanban','os-list','orcamento','orcamentos-enviados','preorcamentos-valeria','vitre-catalogo','comercial','valeria-ecommerce','valeria-modelos','inteligencia','crm','atendimentos','tarefas','clientes','estoque','fornecedores','compras','financeiro','relatorios','config-orc','config-plan','config-usr','seguranca','marketing'];
   allPages.forEach(function(p) {
     var pgEl = document.getElementById('pg-' + p);
     if (pgEl) { pgEl.style.display = 'none'; pgEl.classList.remove('on'); }
@@ -9578,7 +9606,7 @@ function nav(page, el) {
     'orcamentos-enviados': 'Orçamentos Enviados',
     'preorcamentos-valeria': '🤖 Pré-orçamentos Valéria (protótipo local)',
     'vitre-catalogo': '🌸 Catálogo Vitre',
-    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre',
+    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre', 'valeria-modelos': 'ValerIA — Modelos de IA',
     inteligencia: '🧠 Inteligência Comercial',
     crm: 'CRM',
     atendimentos: '💬 Atendimentos',
@@ -9622,6 +9650,7 @@ function nav(page, el) {
   if (page === 'vitre-catalogo') { setTimeout(function(){ if(typeof vitreCatalogoInit==='function') vitreCatalogoInit(); if(typeof vitreCatalogoRender==='function') vitreCatalogoRender(); }, 0); }
   if (page === 'comercial') { setTimeout(function(){ comercialRender(); }, 0); }
   if (page === 'valeria-ecommerce') { setTimeout(function(){ if(typeof vecRender==='function') vecRender(); }, 0); }
+  if (page === 'valeria-modelos') { setTimeout(function(){ if(typeof mdlRender==='function') mdlRender(); }, 0); }
   if (page === 'estoque')   { setTimeout(function(){ stockRenderItems(); retalhoRender(); stockRenderHistorico(); if(typeof dashRender==='function') dashRender(); stockPopulateOsChips(); }, 0); }
   if (page === 'compras')   { setTimeout(function(){ comprasRender(); }, 0); }
   if (page === 'seguranca')  { setTimeout(function(){ secRenderAudit(); }, 0); }
@@ -35853,6 +35882,45 @@ function vecRender(){
     var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':(e&&e.code==='functions/unauthenticated')?'Faça login novamente.':'Não foi possível carregar agora. Tente novamente.';
     body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
   });
+}
+
+// ═══ ValerIA — Modelos de IA (2026-12-10) ═══════════════════════════════════════
+// Consulta/salva SÓ pela callable valeriaModelAdmin (Master, validado no backend). Terra: travado até validação comparativa.
+var _MDL = null;
+function mdlUsd(v, d){ return v==null ? '—' : 'US$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:d||4,maximumFractionDigits:d||4}); }
+function mdlMs(v){ return v==null ? '—' : (v>=1000 ? (v/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' s' : v+' ms'); }
+function mdlRender(){
+  var body=document.getElementById('mdlBody'); if(!body) return;
+  body.innerHTML='<div class="vec-nm" style="padding:20px">Carregando…</div>';
+  firebase.functions().httpsCallable('valeriaModelAdmin')({ acao:'consultar' }).then(function(res){
+    var d=_MDL=res.data||{}, a=d.atual||{}, esc=a.escalonamento||{}, hom=a.modelosHomologados||['gpt-6-luna'];
+    var h='<section class="vec-sec"><div class="vec-h"><h3>Configuração atual</h3><span>o Luna é o modelo principal</span></div><div class="vec-box">'
+      +'<table class="vec-t"><tbody>'
+      +'<tr><td>Modelo ativo</td><td style="width:auto"><select id="mdlModel">'+(d.registro||[]).map(function(m){ return '<option value="'+vecEsc(m.id)+'"'+(m.id===a.model?' selected':'')+(m.ativacaoBloqueada?' disabled':'')+'>'+vecEsc(m.id)+(m.ativacaoBloqueada?' (bloqueado até validação comparativa)':'')+'</option>'; }).join('')+'</select></td></tr>'
+      +'<tr><td>Modelos homologados</td><td style="width:auto">'+(d.registro||[]).map(function(m){ return '<label style="margin-left:10px"><input type="checkbox" class="mdlHom" value="'+vecEsc(m.id)+'"'+(hom.indexOf(m.id)>=0?' checked':'')+'> '+vecEsc(m.id)+'</label>'; }).join('')+'</td></tr>'
+      +'<tr><td>Nível de raciocínio</td><td style="width:auto"><select id="mdlEffort">'+['none','low','medium','high'].map(function(e){ return '<option'+(e===(a.effort||'none')?' selected':'')+'>'+e+'</option>'; }).join('')+'</select></td></tr>'
+      +'<tr><td>Orçamento diário (R$)</td><td style="width:auto"><input id="mdlBudget" type="number" min="0" max="'+(d.limiteOrcamentoBrl||5)+'" step="0.5" value="'+vecEsc(a.dailyBudgetBrl!=null?a.dailyBudgetBrl:5)+'" style="width:80px"> <span class="vec-nm">teto atual R$ '+vecEsc(d.limiteOrcamentoBrl||5)+'</span></td></tr>'
+      +'<tr><td>Modelo complementar</td><td style="width:auto"><select id="mdlComp"><option value="">— nenhum —</option>'+(d.registro||[]).map(function(m){ return '<option value="'+vecEsc(m.id)+'"'+(m.id===esc.modeloComplementar?' selected':'')+'>'+vecEsc(m.id)+'</option>'; }).join('')+'</select> <span class="vec-nm">escalonamento ainda não ativo no motor</span></td></tr>'
+      +'<tr><td>Critérios de escalonamento</td><td style="width:auto">'+(d.criteriosDisponiveis||[]).map(function(c){ return '<label style="margin-left:10px"><input type="checkbox" class="mdlCrit" value="'+vecEsc(c)+'"'+((esc.criterios||[]).indexOf(c)>=0?' checked':'')+'> '+vecEsc(c.replace(/_/g,' '))+'</label>'; }).join('')+'</td></tr>'
+      +'<tr><td>Motivo da alteração</td><td style="width:auto"><input id="mdlMotivo" type="text" maxlength="300" placeholder="obrigatório" style="width:100%"></td></tr>'
+      +'</tbody></table><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="exec-fb on" onclick="mdlSalvar()">Salvar configuração</button><span id="mdlMsg" class="vec-nm"></span></div></div></section>';
+    h+='<section class="vec-sec"><div class="vec-h"><h3>Modelos suportados</h3><span>preço oficial por 1 milhão de tokens</span></div><div class="vec-box"><table class="vec-t"><thead><tr><th>Modelo</th><th>API</th><th>Raciocínio c/ ferramentas</th><th>Entrada</th><th>Cache</th><th>Saída</th></tr></thead><tbody>'
+      +(d.registro||[]).map(function(m){ var p=m.preco||{}; return '<tr><td>'+vecEsc(m.id)+'<div class="vec-nm">'+vecEsc(m.descricao)+'</div></td><td>'+vecEsc(m.api)+'</td><td>'+vecEsc((m.niveisRaciocinio||[]).join(', '))+'</td><td>'+mdlUsd(p.inputPerMTokUsd,2)+'</td><td>'+mdlUsd(p.cachedInputPerMTokUsd,2)+'</td><td>'+mdlUsd(p.outputPerMTokUsd,2)+'</td></tr>'; }).join('')+'</tbody></table></div></section>';
+    h+='<section class="vec-sec"><div class="vec-h"><h3>Uso real nos últimos 7 dias</h3><span>conversas reais · respostas com IA</span></div><div class="vec-box">'+((d.uso7d||[]).length?'<table class="vec-t"><thead><tr><th>Modelo</th><th>Respostas</th><th>Custo</th><th>Custo médio</th><th>p50</th><th>p90</th></tr></thead><tbody>'+d.uso7d.map(function(u){ return '<tr><td>'+vecEsc(u.modelo)+'</td><td>'+vecNum(u.respostas)+'</td><td>'+mdlUsd(u.custoUsd)+'</td><td>'+mdlUsd(u.custoMedioUsd,6)+'</td><td>'+mdlMs(u.p50Ms)+'</td><td>'+mdlMs(u.p90Ms)+'</td></tr>'; }).join('')+'</tbody></table>':'<div class="vec-nm">Sem respostas com IA no período.</div>')+'</div></section>';
+    h+='<section class="vec-sec"><div class="vec-h"><h3>Histórico de alterações</h3><span>últimas 20</span></div><div class="vec-box">'+((d.historico||[]).length?'<table class="vec-t"><thead><tr><th>Quando</th><th>Por</th><th>Motivo</th><th>Depois</th></tr></thead><tbody>'+d.historico.map(function(x){ var dp=x.depois||{}; return '<tr><td>'+vecEsc(new Date((x.em||0)-3*3600e3).toISOString().slice(0,16).replace('T',' '))+'</td><td>'+vecEsc(x.por||'')+'</td><td style="text-align:left;width:auto">'+vecEsc(x.motivo||'')+'</td><td style="width:auto">'+vecEsc((dp.model||'')+' · '+(dp.effort||'')+' · R$ '+(dp.dailyBudgetBrl!=null?dp.dailyBudgetBrl:'?'))+'</td></tr>'; }).join('')+'</tbody></table>':'<div class="vec-nm">Nenhuma alteração registrada ainda.</div>')+'</div></section>';
+    body.innerHTML=h;
+  }).catch(function(e){
+    var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':'Não foi possível carregar agora.';
+    body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';
+  });
+}
+function mdlSalvar(){
+  var msg=document.getElementById('mdlMsg'); var g=function(id){ return (document.getElementById(id)||{}).value; };
+  var vals=function(cls){ return Array.prototype.slice.call(document.querySelectorAll('.'+cls+':checked')).map(function(x){ return x.value; }); };
+  var cfg={ model:g('mdlModel'), modelosHomologados:vals('mdlHom'), effort:g('mdlEffort'), dailyBudgetBrl:Number(g('mdlBudget')), escalonamento:{ habilitado:false, modeloComplementar:g('mdlComp')||null, criterios:vals('mdlCrit') }, motivo:g('mdlMotivo')||'' };
+  msg.textContent='Salvando…';
+  firebase.functions().httpsCallable('valeriaModelAdmin')({ acao:'salvar', config:cfg }).then(function(){ msg.textContent='✓ Salvo e registrado no histórico.'; setTimeout(mdlRender, 600); })
+    .catch(function(e){ msg.textContent='⚠️ '+((e&&e.message)||'Não foi possível salvar.'); });
 }
 
 var MODULOS = [

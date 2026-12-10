@@ -19,12 +19,14 @@ export interface RegisteredModel {
   api: ModelApi;
   /** Esforço de raciocínio usado quando há ferramentas (Luna no Chat Completions só aceita "none"). */
   effortWithTools: "none" | "low" | "medium";
+  /** Níveis de raciocínio que o modelo aceita COM ferramentas (doc oficial). */
+  effortsSupported: Array<"none" | "low" | "medium" | "high">;
   descricao: string;
 }
 
 export const MODEL_REGISTRY: readonly RegisteredModel[] = [
-  { id: "gpt-6-luna", api: "chat_completions", effortWithTools: "none", descricao: "GPT-6 Luna — rápido e econômico (padrão)" },
-  { id: "gpt-6.1-terra", api: "responses", effortWithTools: "low", descricao: "GPT-6.1 Terra — raciocínio maior; ferramentas só via Responses API" },
+  { id: "gpt-6-luna", api: "chat_completions", effortWithTools: "none", effortsSupported: ["none"], descricao: "GPT-6 Luna — rápido e econômico (padrão)" },
+  { id: "gpt-6.1-terra", api: "responses", effortWithTools: "low", effortsSupported: ["none", "low", "medium", "high"], descricao: "GPT-6.1 Terra — raciocínio maior; ferramentas só via Responses API" },
 ];
 
 /** Homologados por padrão (quando a config não traz a lista). Terra fica de fora até a validação comparativa. */
@@ -46,3 +48,9 @@ export function homologatedModels(raw: unknown): string[] {
 export function resolveActiveModel(requested: unknown, homologados: string[]): string {
   return typeof requested === "string" && homologados.includes(requested) && registeredModel(requested) ? requested : DEFAULT_MODEL;
 }
+
+/**
+ * Trava de código: o Terra só pode virar modelo ATIVO depois da validação comparativa e da aprovação explícita do
+ * responsável. Mesmo um Master não consegue ativá-lo pela tela enquanto esta lista não o incluir (mudança de código revisada).
+ */
+export const ACTIVATION_LOCKED: readonly string[] = ["gpt-6.1-terra"];

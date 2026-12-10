@@ -67,3 +67,5 @@ export { valeriaGetCatalog, valeriaUpdateCatalogQualification } from "./catalog_
 export { valeriaWebChat, valeriaWebCatalogSync } from "./web_channel/web_chat_http";
 // Painel "ValerIA — E-commerce Vitre" do ERP (callable SOMENTE LEITURA, só master; sem secrets; sem Yever).
 export { valeriaEcommerceMetrics } from "./painel_ecommerce/ecommerce_metrics_callable";
+// Configuração administrativa dos modelos da ValerIA web (callable só Master; Terra travado até validação comparativa).
+export { valeriaModelAdmin } from "./web_channel/model_admin_callable";
