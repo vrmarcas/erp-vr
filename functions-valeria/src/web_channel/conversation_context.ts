@@ -55,8 +55,8 @@ export function parseBudgetCents(text: string): number | null {
   const t = text.toLowerCase();
   const NUM = "([0-9]{1,3}(?:\\.[0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+(?:,[0-9]{1,2})?)";
   const pats = [
-    new RegExp(`(?:até|ate|no m[aá]ximo|máximo|maximo|limite(?: de)?|or[çc]amento(?: [ée]| de)?(?: at[ée])?|gastar(?: at[ée])?|teto(?: de)?)\\s*(?:de\\s*)?(?:uns?\\s*)?r\\$\\s*${NUM}`),
-    new RegExp(`(?:até|ate|no m[aá]ximo|máximo|maximo|limite(?: de)?|or[çc]amento(?: [ée]| de)?|gastar(?: at[ée])?)\\s*(?:uns?\\s*)?${NUM}\\s*(?:reais|conto)`),
+    new RegExp(`(?:até|ate|no m[aá]ximo|máximo|maximo|limite(?: de| [ée](?: de)?)?|or[çc]amento(?: [ée]| de)?(?: at[ée])?|gastar(?: at[ée])?|teto(?: de| [ée](?: de)?)?)\\s*(?:de\\s*)?(?:uns?\\s*)?r\\$\\s*${NUM}`),
+    new RegExp(`(?:até|ate|no m[aá]ximo|máximo|maximo|limite(?: de| [ée](?: de)?)?|or[çc]amento(?: [ée]| de)?|gastar(?: at[ée])?)\\s*(?:uns?\\s*)?${NUM}\\s*(?:reais|conto)`),
     new RegExp(`r\\$\\s*${NUM}\\s*(?:no m[aá]ximo|de or[çc]amento|é o (?:meu )?(?:limite|or[çc]amento))`),
     // "tenho R$ 600", "só tenho 300 reais", "posso gastar uns 400", "tenho R$ 400 no total"
     new RegExp(`(?:tenho|disponho de|posso (?:gastar|pagar)|consigo gastar|(?:s[óo]|apenas) tenho)\\s*(?:at[ée]\\s*)?(?:uns?\\s*)?r\\$\\s*${NUM}`),

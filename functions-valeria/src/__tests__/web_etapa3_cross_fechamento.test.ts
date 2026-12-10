@@ -1,6 +1,7 @@
 import type { CatalogProduct } from "../web_channel/shopify_catalog";
 import { resolveBaseProduct, complementAllowed, isThinkItOver } from "../web_channel/pre_intents";
 import { textUsageGroups, usageGroups } from "../web_channel/commerce";
+import { parseBudgetCents } from "../web_channel/conversation_context";
 
 const prod = (id: string, title: string): CatalogProduct =>
   ({ productId: id, handle: id, title, description: "", environments: [], category: "", dimensions: [], materials: [], variants: [], priceMinCents: 10000, priceMaxCents: 10000, available: true, searchText: title.toLowerCase(), url: "", image: null } as unknown as CatalogProduct);
@@ -32,5 +33,9 @@ describe("Etapa 3 — cross/upsell e condução ao fechamento", () => {
     expect([...textUsageGroups("Quero montar a organização da penteadeira")]).toContain("maquiagem");
     expect([...textUsageGroups("Quero montar o cantinho do café")]).toContain("cafe");
     expect([...usageGroups(prod("9", "Organizador de Bonés em Acrílico Asti"))]).toEqual(["closet"]);
+  });
+  test("orçamento dito como 'limite é' / 'teto é' é reconhecido (E06 mostrava opção acima do limite)", () => {
+    expect(parseBudgetCents("Meu limite é R$ 200. Gostei do Porta Colar Monza, tem um maior?")).toBe(20000);
+    expect(parseBudgetCents("O teto é R$ 300")).toBe(30000);
   });
 });

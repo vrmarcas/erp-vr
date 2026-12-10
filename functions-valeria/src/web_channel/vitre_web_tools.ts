@@ -15,7 +15,7 @@ import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversati
 import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts, singular } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
 import { searchKnowledge, type KnowledgePassage } from "./store_knowledge";
-import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, usageGroups, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
+import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, usageGroups, typeKey, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
 
 export interface VitreToolContext {
   atendimentoId: string;
@@ -562,6 +562,11 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         if (items.some((i) => i.variantId === chk.item.variantId)) return fail("VALIDATION_ERROR", "item repetido");
         items.push(chk.item);
         register(ctx, products.find((p) => p.productId === chk.item.productId)!);
+      }
+      // Etapa 3: combinação = peças que se SOMAM. Dois itens do mesmo tipo (três porta-cápsulas) são opções que se substituem.
+      if (combo) {
+        const tipos = items.map((i) => typeKey(products.find((p) => p.productId === i.productId)!));
+        if (new Set(tipos).size < tipos.length) return fail("ITENS_SUBSTITUTOS", "a combinação tem peças do mesmo tipo, que se substituem (são opções, não conjunto): use uma de cada tipo ou apresente-as como opções, sem combinação");
       }
       // Etapa 3: combinação POR AMBIENTE — peça de outro universo de uso não entra (achado: "penteadeira" recebia o organizador de
       // bonés; "cantinho do café", potes de maquiagem). Peça sem universo definido no título é aceita (ex.: bandeja de bancada).
