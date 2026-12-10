@@ -66,8 +66,15 @@ const words = (s: string) => normalizeText(s).split(" ").filter((w) => w.length 
 export function resolveBaseProduct(text: string, c: { last: CatalogProduct[]; cart: CatalogProduct[]; page: CatalogProduct | null; all: CatalogProduct[] }): CatalogProduct | null {
   const tw = new Set(words(text));
   const pool = [...c.last, ...c.cart, ...(c.page ? [c.page] : [])];
-  const cited = pool.concat(c.all).find((p) => words(p.title).some((w) => tw.has(w) && !["organizador", "porta", "quadro", "decorativo", "maquiagem"].includes(w)));
-  if (cited) return cited;
+  // Etapa 3: entre os citados, o de MAIOR correspondência (palavras do título presentes − ausentes); empate → o já exibido.
+  // Achado: "Organizador de Maquiagem Cesena" resolvia para o Porta Cápsulas Cesena; "Porta Colar Monza" para o Monza Duplo.
+  const candidatos = Array.from(new Map(pool.concat(c.all).map((p) => [p.productId, p])).values())
+    .filter((p) => words(p.title).some((w) => tw.has(w) && !["organizador", "porta", "quadro", "decorativo", "maquiagem"].includes(w)));
+  if (candidatos.length) {
+    const nota = (p: CatalogProduct) => { const ws = words(p.title); const hit = ws.filter((w) => tw.has(w)).length; return hit * 2 - (ws.length - hit); };
+    const naLista = new Set(pool.map((p) => p.productId));
+    return candidatos.sort((a, b) => nota(b) - nota(a) || Number(naLista.has(b.productId)) - Number(naLista.has(a.productId)))[0];
+  }
   if (c.page && /\b(essa|esse|dessa|desse|esta|este|desta|deste|ela|ele)\b/.test(normalizeText(text)) && (c.last.length === 0 || c.last.some((p) => p.productId === c.page!.productId))) return c.page;
   if (c.cart.length === 1) return c.cart[0];
   if (c.last.length) return c.last[0];
@@ -113,4 +120,24 @@ export function detectUseQuestion(text: string): string[] | null {
 export function productsCitingUse(products: CatalogProduct[], objetos: string[], limit = 3): CatalogProduct[] {
   const stems = objetos.map((o) => singular(o)).filter((o) => o.length >= 4);
   return products.filter((p) => p.available && stems.some((s) => new RegExp(`\\b${s}`).test(normalizeText(`${p.title} ${p.description} ${p.environments.join(" ")}`)))).slice(0, limit);
+}
+
+/**
+ * Etapa 3 — quando sugerir complemento/combinação. Não transformar toda conversa em venda: complemento só quando a pessoa PEDE
+ * ("o que combina?", "montar o cantinho") ou acabou de DECIDIR um produto; nunca no fechamento ("adicionei, e agora?", "só ele")
+ * nem em interesse ("gostei"), preço ou política.
+ */
+export function complementAllowed(text: string, cartItems: number): { complementos: boolean; combinacao: boolean; fechamento: boolean } {
+  const t = normalizeText(text);
+  const pedido = /\b(combina|complement|acompanha|vai bem|completar|o que mais|mais alguma (coisa|peca))\b/.test(t);
+  const montar = /\b(montar|monte|combinacao|conjunto|kit|completo|completa|inteir[oa]|cantinho)\b/.test(t);
+  const fechamento = /\b(finaliz|checkout|e agora|como (pago|finalizo|compro)|adicionei|ja coloquei|ja adicionei|pronto|so (ele|ela|isso|esse|essa)( mesmo)?|mais nada|nao quero mais|nada mais|era so isso)\b/.test(t);
+  const decidiu = /\b(vou levar|vou querer|quero (comprar|levar|esse|essa|este|esta)|fechado|pode (colocar|adicionar)|coloca no carrinho|adiciona)\b/.test(t);
+  return { complementos: !fechamento && (pedido || (decidiu && cartItems === 0)), combinacao: !fechamento && montar, fechamento };
+}
+
+/** "Vou pensar" (e variações): a pessoa vai decidir depois — resumo útil, sem pressão. */
+export function isThinkItOver(text: string): boolean {
+  const t = normalizeText(text);
+  return t.length <= 80 && /\b(vou pensar|preciso pensar|deixa eu pensar|vou ver (com calma|depois|melhor)|depois (eu )?(vejo|volto|decido)|vou decidir depois|vou analisar|ainda (estou|to) pensando)\b/.test(t);
 }

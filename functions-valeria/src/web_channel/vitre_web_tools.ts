@@ -15,10 +15,12 @@ import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversati
 import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts, singular } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
 import { searchKnowledge, type KnowledgePassage } from "./store_knowledge";
-import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
+import { buildProposal, checkProposalItem, crossSellCandidates, upgradeCandidates, upgradeFacts, usageGroups, type CartCtxLine, type CartProposal, type ProposalItem, type WebFeatures } from "./commerce";
 
 export interface VitreToolContext {
   atendimentoId: string;
+  /** Universos de uso da necessidade dita (Etapa 3: combinação por ambiente). */
+  needGroups?: Set<string>;
   catalog: CatalogView;
   storeBaseUrl: string;
   /** Textos que o VISITANTE escreveu nesta conversa (mensagem atual + histórico). */
@@ -560,6 +562,12 @@ export async function executeVitreTool(name: string, rawArgs: unknown, ctx: Vitr
         if (items.some((i) => i.variantId === chk.item.variantId)) return fail("VALIDATION_ERROR", "item repetido");
         items.push(chk.item);
         register(ctx, products.find((p) => p.productId === chk.item.productId)!);
+      }
+      // Etapa 3: combinação POR AMBIENTE — peça de outro universo de uso não entra (achado: "penteadeira" recebia o organizador de
+      // bonés; "cantinho do café", potes de maquiagem). Peça sem universo definido no título é aceita (ex.: bandeja de bancada).
+      if (combo && ctx.needGroups && ctx.needGroups.size) {
+        const fora = items.map((i) => products.find((p) => p.productId === i.productId)!).filter((p) => { const g = usageGroups(p); return g.size > 0 && ![...g].some((x) => ctx.needGroups!.has(x)); });
+        if (fora.length) return fail("FORA_DO_AMBIENTE", `${fora.map((p) => p.title.split(" | ")[0]).join(", ")} não é do ambiente/uso pedido (${[...ctx.needGroups].join(", ")}); monte só com peças desse universo — se houver só uma, mostre-a sozinha`);
       }
       // Combinação: o orçamento do visitante vale para o TOTAL (a busca filtra por unidade; aqui a soma também tem que caber).
       if (combo && ctx.budgetCents) {

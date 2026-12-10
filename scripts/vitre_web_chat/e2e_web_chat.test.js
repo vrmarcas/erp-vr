@@ -212,10 +212,13 @@ async function atdIdDe(token) {
     await setCfg({ whatsappNumber: '5562900000000' });
   });
 
-  await test('6. backend chamou o modelo com o perfil Vitre, 8 ferramentas e chave só no servidor', async () => {
+  // Etapa 3 (aprovada): sugerir_complementares só é oferecida quando o cliente pede ("o que combina?") ou acabou de decidir —
+  // numa busca comum o modelo recebe as 7 ferramentas de atendimento, sem a de venda adicional.
+  await test('6. backend chamou o modelo com o perfil Vitre, 7 ferramentas (sem complemento numa busca comum) e chave só no servidor', async () => {
     const req = oai.stats.requests[0];
     assert(/Vitre Decor/.test(req.system) && !/VR Marcas/.test(req.system), 'prompt errado');
-    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'encaminhar_whatsapp', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano', 'sugerir_complementares']);
+    eq(req.tools.sort(), ['buscar_produtos', 'comparar_produtos', 'detalhar_produto', 'encaminhar_whatsapp', 'mostrar_produtos', 'registrar_contato', 'solicitar_atendimento_humano']);
+    assert(!/não sugira complementos/i.test(req.system) || /complement/i.test(req.system), 'instrução de complemento ausente');
     eq(req.auth, 'Bearer e2e-fake-openai-key-not-real');
     eq(req.model, 'gpt-6-luna'); // 2026-12-10: gpt-5-mini desativado pela OpenAI
     eq(req.reasoningEffort, 'none'); // Luna + ferramentas no Chat Completions: só 'none' (doc oficial)

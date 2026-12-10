@@ -182,6 +182,11 @@ const USAGE_GROUPS: Record<string, RegExp> = {
   closet: /bone|bolsa|closet|cabide|sapato|gravata|cinto|roupa/,
   joias: /colar|joia|bijuteria|brinco|anel|pulseira|relogio/,
 };
+/** Universos de uso citados num TEXTO do visitante (Etapa 3). "penteadeira" → maquiagem; "cantinho do café" → cafe. */
+export function textUsageGroups(text: string): Set<string> {
+  const t = normalizeText(text).replace(/\bpenteadeira\b/g, "maquiagem").replace(/\bcafeteira\b/g, "cafe");
+  return new Set(Object.entries(USAGE_GROUPS).filter(([, re]) => re.test(t)).map(([g]) => g));
+}
 export function usageGroups(p: CatalogProduct): Set<string> {
   const t = normalizeText(p.title);
   return new Set(Object.entries(USAGE_GROUPS).filter(([, re]) => re.test(t)).map(([g]) => g));

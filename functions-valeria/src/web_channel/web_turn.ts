@@ -19,8 +19,8 @@ import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from ".
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
 import { detectContactIntent, contactReply, CONTACT_BUTTON_LABEL } from "./contact_intent";
-import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse } from "./pre_intents";
-import { usageGroups } from "./commerce";
+import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver } from "./pre_intents";
+import { usageGroups, textUsageGroups } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
@@ -389,6 +389,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     performWhatsappForward: (w) => registerWhatsappForward(session.atendimentoId, w, now()),
   };
 
+  // Etapa 3: universo de uso da necessidade (combinação por ambiente) e QUANDO sugerir complemento/combinação.
+  { const g = textUsageGroups(p.text); ctx.needGroups = g.size ? g : textUsageGroups(visitorTexts.slice(-3).join(" ")); }
+  const vendaExtra = complementAllowed(p.text, cartResolved?.lines?.length ?? 0);
   marks.ctxMs = now() - startedAt; // catálogo + histórico + conhecimento + contexto
   let finalText: string | null = null;
   let stopReason = "NO_PROVIDER";
@@ -449,6 +452,20 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (!fast && !fastReply && !sendNow && state.orcamentoMaxCents && isBudgetOnly(p.text) && !state.presente && !lastProducts.length && !(cartResolved?.lines?.length) && !/quanto voc[eê] est[aá] pensando|investir|faixa de valor|or[çc]amento/i.test(lastAsstTxt)) {
     fastReply = `Combinado, vou considerar até ${formatBrl(state.orcamentoMaxCents)}. O que você procura — para qual ambiente ou uso?`;
     stopReason = "FAST_BUDGET_ONLY";
+  }
+  let fastCards: ProductCard[] | null = null;
+  // Etapa 3: "vou pensar" com um produto em foco → resumo útil (nome, preço, Pix/parcelas oficiais, medida), sem pressão e sem pergunta.
+  if (!fast && !fastReply && !sendNow && isThinkItOver(p.text) && (lastProducts.length || pageProduct)) {
+    const foco = resolveBaseProduct(visitorTexts.slice(-3).join(" "), { last: lastProducts, cart: [], page: pageProduct, all: prods });
+    if (foco) {
+      const pl = installmentPlan(foco.priceMinCents, cfg.installments);
+      const promo = foco.variants.find((v) => v.compareAtCents);
+      const preco = foco.priceMinCents !== foco.priceMaxCents ? `a partir de ${formatBrl(foco.priceMinCents)}` : `${formatBrl(foco.priceMinCents)}${promo ? ` (de ${formatBrl(promo.compareAtCents as number)})` : ""}`;
+      const cond = `no Pix ${formatBrl(Math.round(foco.priceMinCents * 0.95))}${pl.parcelavel ? ` ou até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros` : ""}`;
+      const medida = foco.dimensions[0] ? ` · ${foco.dimensions[0].replace(/\s+/g, " ")}` : "";
+      fastReply = `Claro, sem pressa. Para você decidir com calma: **${foco.title.split(" | ")[0]}** — ${preco}, ${cond}${medida}. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho.`;
+      fastCards = [toCard(foco)]; stopReason = "FAST_THINK_SUMMARY";
+    }
   }
   if (!state.orcamentoMaxCents && /quanto voc[eê] est[aá] pensando|investir no presente/i.test(lastAsstTxt)) {
     const bb = bareBudgetCents(p.text); if (bb) { state.orcamentoMaxCents = bb; state.orcamentoTexto = p.text.slice(0, 120); }
@@ -546,7 +563,6 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
   // "E o mais barato?" / "qual desses é o mais caro?" sobre os produtos já mostrados: escolha determinística (sem IA).
-  let fastCards: ProductCard[] | null = null;
   const pick = !sendNow && !measNow && !fastReply && lastProducts.length >= 2 ? detectPickAmongShown(p.text) : null;
   if (pick) {
     const win = pickAmongShown(lastProducts, pick);
@@ -666,12 +682,12 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + parcelBlock + giftBlock + usoBlock + preKnow + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + parcelBlock + giftBlock + usoBlock + preKnow + (vendaExtra.fechamento ? "\nFECHAMENTO: a pessoa está concluindo — NÃO sugira outros produtos nem complementos; explique só o próximo passo (Adicionar ao carrinho → Finalizar minha compra → checkout oficial)." : !vendaExtra.complementos && preIntent !== "complement" ? "\nNeste turno não sugira complementos (peças para usar junto) — atenda só ao que foi pedido." : "") + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
       history,
       currentUserMessage: { role: "user", text: p.text },
       // Menos chamadas consecutivas: sem consultar_loja quando as informações oficiais já estão no contexto; sem
       // encaminhamento ao vendedor em pergunta de política já respondida (a ferramenta recusaria e o modelo tentaria de novo).
-      tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags).filter((t) => !(t.name === "consultar_loja" && marks.knowN) && !(t.name === "solicitar_atendimento_humano" && isAnsweredPolicyQuestion(p.text, knowledge))),
+      tools: preIntentDone ? [] : schemasForFeatures(feat, leanFlags).filter((t) => !(t.name === "sugerir_complementares" && !vendaExtra.complementos) && !(t.name === "montar_combinacao" && !vendaExtra.combinacao)).filter((t) => !(t.name === "consultar_loja" && marks.knowN) && !(t.name === "solicitar_atendimento_humano" && isAnsweredPolicyQuestion(p.text, knowledge))),
       toolExecutor: executeVitreTool,
       effectClassOf: (n) => VITRE_TOOL_EFFECTS[n] ?? null,
       context: ctx,
@@ -788,6 +804,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     replyText = ctx.handoff ? msgHandoff(cfg, now()) : commercialFallback({ stopReason, cards: cards.length, text: p.text });
     cards = ctx.handoff ? [] : cards;
   }
+  // Etapa 3: sem pedido/decisão (ou no fechamento), cartão de complemento não aparece — não transformar toda conversa em venda.
+  if (!fastReply && !vendaExtra.complementos && preIntent !== "complement") cards = cards.filter((c) => c.role !== "complement");
   // Cartões coerentes com o texto: produto não citado na resposta não vira cartão "solto" (respostas genéricas "veja abaixo" mantêm).
   // Exceção: complemento/opção superior buscados pelo BACKEND para esta pergunta ("o que combina?") são o assunto da resposta (com selo "Sugestão").
   if (!fastReply && finalText) {
