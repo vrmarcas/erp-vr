@@ -144,6 +144,12 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
       // adaptador já assume a nomenclatura atual.
       max_completion_tokens: request.maxOutputTokens,
     };
+    // 2026-12-10 — gpt-6-luna só aceita ferramentas no Chat Completions
+    // com reasoning_effort "none" (doc oficial OpenAI). gpt-5-mini segue
+    // sem o parâmetro, exatamente como antes.
+    if (/^gpt-6-luna(-|$)/.test(request.model)) {
+      body.reasoning_effort = "none";
+    }
     if (request.tools.length > 0) {
       body.tools = toOpenAiTools(request.tools);
       body.tool_choice = request.toolChoice === "none" ? "none" : "auto";
@@ -175,7 +181,7 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
 
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string | null; tool_calls?: OpenAiToolCall[] }; finish_reason?: string | null }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
+        usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number }; prompt_tokens_details?: { cached_tokens?: number } };
         model?: string;
       };
       const choice = data.choices?.[0];
@@ -198,7 +204,7 @@ export class OpenAiToolCallingClient implements LlmToolCallingClient {
         ok: true,
         text: choice.message?.content ?? null,
         toolCalls: parseToolCalls(choice.message?.tool_calls),
-        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null, reasoningTokens },
+        usage: { inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null, reasoningTokens, cachedInputTokens: data.usage?.prompt_tokens_details?.cached_tokens ?? null },
         model: data.model ?? request.model,
         latencyMs,
         errorCode: null,

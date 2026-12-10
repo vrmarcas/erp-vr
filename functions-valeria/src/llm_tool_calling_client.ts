@@ -98,6 +98,8 @@ export interface LlmUsage {
    * quando o provedor não reporta essa métrica.
    */
   reasoningTokens?: number | null;
+  /** Parte de `inputTokens` servida do cache do provedor (cobrada mais barato). */
+  cachedInputTokens?: number | null;
 }
 
 export interface LlmChatResult {

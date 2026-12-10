@@ -93,7 +93,7 @@ describe("OpenAiToolCallingClient — resposta com tool_calls", () => {
     const result = await client.chat(baseRequest());
     expect(result.ok).toBe(true);
     expect(result.toolCalls).toEqual([{ id: "call_1", toolName: "consultar_catalogo", arguments: { categoria: "caixas" } }]);
-    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20, reasoningTokens: null });
+    expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20, reasoningTokens: null, cachedInputTokens: null });
   });
 
   test("Fase 3.5E: finish_reason e reasoning_tokens são parseados e propagados — normalizados (stop/length/tool_calls/content_filter/unknown)", async () => {

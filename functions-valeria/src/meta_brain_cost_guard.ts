@@ -32,6 +32,8 @@ import type { LlmChatRequest, LlmChatResult, LlmToolCallingClient } from "./llm_
 export interface ModelPricing {
   inputPerMTokUsd: number;
   outputPerMTokUsd: number;
+  /** Preço da entrada servida do cache do provedor; ausente = preço cheio. */
+  cachedInputPerMTokUsd?: number;
 }
 
 /**
@@ -46,14 +48,32 @@ export interface ModelPricing {
 export const KNOWN_MODEL_PRICING: Record<string, ModelPricing> = {
   "gpt-5-mini": { inputPerMTokUsd: 0.25, outputPerMTokUsd: 2.0 },
   "gpt-5-mini-2025-08-07": { inputPerMTokUsd: 0.25, outputPerMTokUsd: 2.0 },
+  // 2026-12-10 — gpt-5-mini é desativado em 2026-12-11 (doc oficial
+  // OpenAI). gpt-6-luna: US$0,10 entrada / US$0,01 entrada em cache /
+  // US$0,50 saída por 1M tokens (developers.openai.com, 2026-12-10).
+  "gpt-6-luna": { inputPerMTokUsd: 0.1, outputPerMTokUsd: 0.5, cachedInputPerMTokUsd: 0.01 },
 };
 
-export function estimateCostUsd(model: string, usage: { inputTokens: number | null; outputTokens: number | null }): number {
-  const pricing = KNOWN_MODEL_PRICING[model];
+/** Preço do modelo exato ou da família (ex.: snapshot datado "gpt-6-luna-2026-11-20"); null se desconhecido. */
+export function pricingFor(model: string): ModelPricing | null {
+  if (KNOWN_MODEL_PRICING[model]) return KNOWN_MODEL_PRICING[model];
+  const family = Object.keys(KNOWN_MODEL_PRICING)
+    .filter((k) => model.startsWith(k + "-"))
+    .sort((a, b) => b.length - a.length)[0];
+  return family ? KNOWN_MODEL_PRICING[family] : null;
+}
+
+export function estimateCostUsd(
+  model: string,
+  usage: { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number | null }
+): number {
+  const pricing = pricingFor(model);
   if (!pricing) return 0;
   const inTok = usage.inputTokens ?? 0;
   const outTok = usage.outputTokens ?? 0;
-  return (inTok / 1_000_000) * pricing.inputPerMTokUsd + (outTok / 1_000_000) * pricing.outputPerMTokUsd;
+  const cached = Math.min(Math.max(usage.cachedInputTokens ?? 0, 0), inTok);
+  const cachedRate = pricing.cachedInputPerMTokUsd ?? pricing.inputPerMTokUsd;
+  return ((inTok - cached) / 1_000_000) * pricing.inputPerMTokUsd + (cached / 1_000_000) * cachedRate + (outTok / 1_000_000) * pricing.outputPerMTokUsd;
 }
 
 export interface CostGuardLimits {
@@ -73,7 +93,7 @@ export interface CostGuardLimits {
  * recebendo `model` como parâmetro livre, como já era).
  */
 export const DEFAULT_COST_GUARD_LIMITS: CostGuardLimits = {
-  allowedModels: ["gpt-5-mini", "gpt-5-mini-2025-08-07"],
+  allowedModels: ["gpt-5-mini", "gpt-5-mini-2025-08-07", "gpt-6-luna"],
   maxCallsPerExecution: 4, // mesmo teto de BrainLimits.maxToolIterations padrão — nunca mais chamadas que o próprio loop já permitiria
   maxTotalTokensPerExecution: 8_000, // mesmo teto de BrainLimits.maxTotalTokens padrão
   maxCostUsdPerExecution: 0.05,
@@ -141,6 +161,7 @@ export function costGuardLimitsFor(scenarioMessageCount: number): CostGuardLimit
 
 export type CostGuardBlockReason =
   | "MODEL_NOT_ALLOWED"
+  | "MODEL_NOT_PRICED"
   | "EXECUTION_CALL_LIMIT_EXCEEDED"
   | "EXECUTION_TOKEN_LIMIT_EXCEEDED"
   | "EXECUTION_COST_LIMIT_EXCEEDED"
@@ -218,6 +239,10 @@ export class CostGuardedLlmClient implements LlmToolCallingClient {
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
     if (!this.limits.allowedModels.includes(request.model)) {
       return this.block(request.model, "MODEL_NOT_ALLOWED", `modelo "${request.model}" não está na allowlist (${this.limits.allowedModels.join(", ") || "vazia"}).`);
+    }
+    if (!pricingFor(request.model)) {
+      // Um modelo sem preço contaria como custo 0 e anularia os tetos de custo.
+      return this.block(request.model, "MODEL_NOT_PRICED", `modelo "${request.model}" sem preço conhecido — custo não pode ser controlado.`);
     }
     if (this.callsThisExecution >= this.limits.maxCallsPerExecution) {
       return this.block(request.model, "EXECUTION_CALL_LIMIT_EXCEEDED", `limite de ${this.limits.maxCallsPerExecution} chamadas por execução atingido.`);
