@@ -2852,7 +2852,7 @@ function _authFirebaseError(code){
       <!-- 2026-12-10 — configuração dos modelos de IA da ValerIA (só Master; validado no backend pela callable valeriaModelAdmin). -->
       <div class="sb-item" id="sbValeriaModelos" onclick="nav('valeria-modelos',this)"><span class="ico">🧠</span> ValerIA — Modelos de IA</div>
       <!-- 2026-12-10 — Central de Inteligência Estratégica (só Master; homologação com dados SINTÉTICOS via callable valeriaInteligencia). -->
-      <div class="sb-item" id="sbValeriaIntel" onclick="nav('valeria-inteligencia',this)"><span class="ico">💡</span> Central de Inteligência</div>
+      <div class="sb-item" id="sbValeriaIntel" onclick="nav('valeria-inteligencia',this)"><span class="ico">💡</span> Central de Inteligência <span class="sb-badge" style="background:#FEF3C7;color:#B45309">DEMO</span></div>
       <!-- Inteligência Comercial removida a pedido -->
       <div class="sb-item" onclick="nav('crm',this)"><span class="ico">🤝</span> CRM <span class="sb-badge" style="background:var(--vr-light);color:var(--vr-text)">IA</span></div>
       <div class="sb-item" onclick="nav('tarefas',this)"><span class="ico">📅</span> Tarefas <span class="sb-badge red" id="sbBadgeTarefas" style="display:none">0</span></div>
@@ -4812,7 +4812,7 @@ function _authFirebaseError(code){
         <select id="intFiltroCat" onchange="intRenderLista()" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:12px"><option value="">Todas as categorias</option></select>
         <select id="intFiltroStatus" onchange="intRenderLista()" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:12px"><option value="">Todos os status</option></select>
         <button class="exec-fb on" onclick="intRender()">Atualizar</button>
-        <div class="exec-ts-lbl" id="intInfo">💡 Homologação — dados sintéticos</div>
+        <div class="exec-ts-lbl" id="intInfo" style="color:#B45309;font-weight:700">🧪 MODO DEMONSTRAÇÃO — dados sintéticos</div>
       </div>
       <div id="intBody" style="padding:4px 0"><div style="color:var(--muted);padding:20px">Carregando…</div></div>
     </div>
@@ -9613,7 +9613,7 @@ function nav(page, el) {
     'orcamentos-enviados': 'Orçamentos Enviados',
     'preorcamentos-valeria': '🤖 Pré-orçamentos Valéria (protótipo local)',
     'vitre-catalogo': '🌸 Catálogo Vitre',
-    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre', 'valeria-modelos': 'ValerIA — Modelos de IA', 'valeria-inteligencia': '💡 Central de Inteligência Estratégica',
+    comercial: 'Dashboard Comercial', 'valeria-ecommerce': 'ValerIA — E-commerce Vitre', 'valeria-modelos': 'ValerIA — Modelos de IA', 'valeria-inteligencia': '💡 Central de Inteligência Estratégica — MODO DEMONSTRAÇÃO',
     inteligencia: '🧠 Inteligência Comercial',
     crm: 'CRM',
     atendimentos: '💬 Atendimentos',
@@ -35918,7 +35918,7 @@ function intRenderLista(){
   var fc=(document.getElementById('intFiltroCat')||{}).value||'', fs=(document.getElementById('intFiltroStatus')||{}).value||'';
   var ops=(d.oportunidades||[]).filter(function(o){ return (!fc||o.categoria===fc)&&(!fs||o.status===fs); });
   var r=d.resumo||{}, h='';
-  h+='<div class="vec-box" style="border-color:#2563EB55;background:#EFF6FF;margin:6px 0 4px"><b>'+vecEsc(d.aviso||'')+'</b></div>';
+  h+='<div class="vec-box" style="border:2px dashed #B45309;background:#FFFBEB;margin:6px 0 4px"><span class="vec-tag" style="background:#B45309;color:#fff;font-size:12px">MODO DEMONSTRAÇÃO</span> <b>'+vecEsc(d.aviso||'')+'</b></div>';
   var porCat={}; (d.oportunidades||[]).forEach(function(o){ porCat[o.categoria]=(porCat[o.categoria]||0)+1; });
   h+=vecSec('Visão geral','conversas sintéticas analisadas · cada item exige ao menos '+vecNum(r.minimoPorItem||3)+' conversas',[
     vecCard('Conversas analisadas', vecNum(r.conversasAnalisadas||0), 'excluídas (teste/apagadas): '+vecNum(r.excluidas||0)),
@@ -35933,7 +35933,7 @@ function intRenderLista(){
         +'<td><select id="intPrio'+idx+'">'+Object.keys(INT_PRIO).map(function(k){ return '<option value="'+k+'"'+(k===o.prioridade?' selected':'')+'>'+INT_PRIO[k][0]+'</option>'; }).join('')+'</select><div style="height:3px;background:'+p[1]+';border-radius:2px;margin-top:4px"></div></td>'
         +'<td><select id="intStatus'+idx+'">'+Object.keys(INT_STATUS).map(function(k){ return '<option value="'+k+'"'+(k===o.status?' selected':'')+'>'+INT_STATUS[k]+'</option>'; }).join('')+'</select></td>'
         +'<td><input id="intResp'+idx+'" type="text" placeholder="responsável" value="'+vecEsc(o.responsavel||'')+'" style="width:110px"> <input id="intPrazo'+idx+'" type="date" value="'+vecEsc(o.prazo||'')+'" style="width:100px"></td>'
-        +'<td><button class="exec-fb on" style="margin-bottom:4px" onclick="intSalvar('+idx+')">Salvar</button><br>'+(o.crmLeadId?'<span class="vec-nm">✓ tarefa no CRM</span>':'<button class="exec-fb" onclick="intCriarTarefa('+idx+')">Criar tarefa</button>')+'<div class="vec-nm" id="intMsg'+idx+'"></div></td></tr>'; }).join('')
+        +'<td><button class="exec-fb on" style="margin-bottom:4px" onclick="intSalvar('+idx+')">Salvar</button><br>'+(o.tarefaDemo?'<span class="vec-nm">✓ tarefa de demonstração</span>':'<button class="exec-fb" onclick="intCriarTarefa('+idx+')">Criar tarefa (demo)</button>')+'<div class="vec-nm" id="intMsg'+idx+'"></div></td></tr>'; }).join('')
       :'<tr><td colspan="6" class="vec-nm">Nenhuma oportunidade com esses filtros.</td></tr>')
     +'</tbody></table></div></section>';
   var hs=(d.historico||{}).situacoes||{};
@@ -35964,14 +35964,10 @@ function intSalvar(idx, extra){
 }
 function intCriarTarefa(idx){
   var o=intItem(idx); if(!o) return;
-  var prazo=(document.getElementById('intPrazo'+idx)||{}).value || new Date(Date.now()+7*86400e3).toISOString().slice(0,10);
-  // Reaproveita o funil comercial: a tarefa aparece em Tarefas pela data de retorno. Marcada como TESTE (isTest) na homologação.
-  var id='int_'+Date.now();
-  CRM_LEADS[id]={ _id:id, nome:'[Central] '+o.titulo, tipo:'Interno', marca:'vitre', sub:'Central de Inteligência', temp:o.prioridade==='alta'?'quente':o.prioridade==='media'?'morno':'frio', score:0,
-    resumo_ia:o.acaoSugerida+' (evidência: '+o.evidencias.conversas+' conversas)', valor:'—', cor:'#93C5FD', origem:'ia', contato:'—', tel:'—', email:'—', cidade:'', segmento:'',
-    etapa:'ia_novo', tempo:'agora', dores:[], intencao:{produto:'—',material:'—',medidas:'—',quantidade:'—'}, data_retorno:prazo, isTest:true, origemCentral:o.id };
-  var salvar = typeof crmSaveLeads==='function' ? crmSaveLeads() : Promise.resolve({ok:false});
-  Promise.resolve(salvar).then(function(){ return intSalvar(idx, { crmLeadId:id, prazo:prazo, status:o.status==='nova'?'em_analise':o.status }); }).then(function(){ intRenderLista(); try{ tarefasAtualizarBadge(); }catch(e){} });
+  var pz=document.getElementById('intPrazo'+idx); if(pz && !pz.value) pz.value=new Date(Date.now()+7*86400e3).toISOString().slice(0,10);
+  // MODO DEMONSTRAÇÃO: a tarefa fica isolada no servidor (na própria oportunidade) — NUNCA no funil comercial/CRM_LEADS.
+  // Aparece em Tarefas num bloco separado "Modo demonstração", fora do contador e dos indicadores.
+  intSalvar(idx, { criarTarefaDemo:true, status:o.status==='nova'?'em_analise':o.status }).then(function(){ intRender(); });
 }
 
 // ═══ ValerIA — Modelos de IA (2026-12-10) ═══════════════════════════════════════
@@ -40775,6 +40771,22 @@ function tarefasRender() {
   }
 
   boardEl.innerHTML = html;
+  intTarefasDemoBloco(boardEl);
+}
+
+// Central de Inteligência — tarefas do MODO DEMONSTRAÇÃO: bloco separado, só Master, fora do contador/indicadores.
+function intTarefasDemoBloco(boardEl){
+  if(!(typeof _currentSession!=='undefined' && _currentSession && _currentSession.funcao==='master')) return;
+  if(typeof firebase==='undefined' || typeof firebase.functions!=='function') return;
+  firebase.functions().httpsCallable('valeriaInteligencia')({ acao:'tarefasDemo' }).then(function(res){
+    var ts=(res.data&&res.data.tarefas)||[]; if(!ts.length || !document.body.contains(boardEl)) return;
+    var old=document.getElementById('intTarefasDemo'); if(old) old.remove();
+    var div=document.createElement('div'); div.id='intTarefasDemo';
+    div.style.cssText='margin-top:18px;border:2px dashed #B45309;border-radius:12px;padding:12px 14px;background:#FFFBEB';
+    div.innerHTML='<div style="font-weight:800;color:#B45309;margin-bottom:8px">🧪 Central de Inteligência — MODO DEMONSTRAÇÃO <span style="font-weight:400;color:#6B7280;font-size:12px">(dados sintéticos · não entram no CRM, no contador nem nos indicadores)</span></div>'
+      +ts.map(function(t){ return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #FDE68A;font-size:12.5px"><b style="flex:1">'+vecEsc(t.titulo)+'</b><span>'+vecEsc(t.responsavel||'sem responsável')+'</span><span>prazo '+vecEsc(t.prazo||'—')+'</span><span>'+vecEsc((INT_STATUS[t.status]||t.status))+'</span><a href="#" onclick="nav(\'valeria-inteligencia\', document.getElementById(\'sbValeriaIntel\'));return false" style="color:#B45309">abrir na Central</a></div>'; }).join('');
+    boardEl.appendChild(div);
+  }).catch(function(){});
 }
 
 // Atualizar badge de tarefas quando leads mudam

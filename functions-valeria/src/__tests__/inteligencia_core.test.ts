@@ -78,6 +78,11 @@ describe("oportunidades da Central (sintético)", () => {
     expect(() => validarAtualizacao({ oportunidadeId: "inexistente", status: "nova" }, ids)).toThrow(/inexistente/);
     expect(() => validarAtualizacao({ oportunidadeId: oportunidades[0].id, status: "apagar_tudo" }, ids)).toThrow(/Status/);
   });
+  test("modo demonstração: tarefa isolada (sem vínculo com o CRM real)", () => {
+    const ids = new Set(oportunidades.map((o) => o.id));
+    expect(validarAtualizacao({ oportunidadeId: oportunidades[0].id, criarTarefaDemo: true }, ids).patch).toEqual({ tarefaDemo: { criada: true } });
+    expect(() => validarAtualizacao({ oportunidadeId: oportunidades[0].id, crmLeadId: "lead_real_123" }, ids)).toThrow(/Nada para atualizar/);
+  });
   test("política integral marca Yever e análises como desativadas e a retenção como não publicável ainda", () => {
     expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/DESATIVADA/); expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/NÃO estão ativas/); expect(POLITICA_PRIVACIDADE_RASCUNHO).toMatch(/Publicar esta seção somente depois/);
   });
