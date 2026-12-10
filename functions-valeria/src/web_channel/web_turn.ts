@@ -262,7 +262,9 @@ export async function handleVisitorMessage(params: {
     await appendMessage(session.atendimentoId, { actorType: "valeria", text: reply, cards: [], actorName: "ValerIA", idempotencyKey: `greet_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "GREETING_DETERMINISTIC", costUsd: 0 }, now: now() });
     return { kind: "DONE", aiReplied: true, reason: "GREETING_DETERMINISTIC" };
   }
+  const tCat = Date.now();
   const nameCat = await getCatalog(deps.catalogSource(cfg), cfg.storeBaseUrl);
+  lap("nameCatMs", tCat);
   const vocab = new Set<string>();
   for (const pr of nameCat.snapshot?.products ?? []) for (const w of normalizeText(`${pr.title} ${pr.category} ${pr.environments.join(" ")}`).split(" ")) if (w.length >= 3) vocab.add(w);
   // Nome: vale na 1ª mensagem OU como resposta direta à pergunta "Como posso te chamar?" (mesmo depois de um "Olá").
@@ -286,24 +288,32 @@ export async function handleVisitorMessage(params: {
   }
 
   const reservationKey = `${session.atendimentoId}__${rec.messageId}`;
+  const tBud = Date.now();
   await sweepStaleBudget(cfg, now());
   const budget = await reserveChannelBudget(budgetCfg(cfg), reservationKey, now());
+  lap("budgetMs", tBud);
   if (!budget.allowed) {
     await appendMessage(session.atendimentoId, { actorType: "system", text: MSG_BUDGET, actorName: "Sistema", idempotencyKey: `budget_${rec.messageId}`, meta: { publicReason: "DAILY_BUDGET_EXHAUSTED" }, publicSystem: true, now: now() });
     return { kind: "DONE", aiReplied: false, reason: "DAILY_BUDGET_EXHAUSTED" };
   }
 
+  const tLock = Date.now();
   const lock = await acquireTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, now());
+  lap("lockMs", tLock);
   if (!lock.acquired) {
     // Nenhuma chamada ao provedor foi feita: devolve a reserva (antes ela ficava presa).
     await reconcileChannelBudget(budgetCfg(cfg), reservationKey, { costUsd: 0, inputTokens: 0, outputTokens: 0 }).catch(() => undefined);
     return { kind: "DONE", aiReplied: false, reason: "TURN_IN_PROGRESS" };
   }
 
+  const tTurn = Date.now();
   try {
     return await runAiTurn({ cfg, session, text, messageId: rec.messageId, reservationKey, deps, pagePath: params.pagePath, cartIn: params.cartIn ?? [], pageVariantId: params.pageVariantId ?? null });
   } finally {
+    lap("turnMs", tTurn);
+    const tRel = Date.now();
     await releaseTurnLock(WEB_TURN_LOCKS_COL, session.atendimentoId, lock.token);
+    lap("releaseMs", tRel);
   }
 }
 
