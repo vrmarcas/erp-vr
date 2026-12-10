@@ -550,7 +550,7 @@ async function atdIdDe(token) {
   // FASE 2 — carrinho, cross/upsell, combinações, métricas (recursos ligados por flag)
   // ════════════════════════════════════════════════════════════════════════════════════
   const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true };
-  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false };
+  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, journeyResume: false };
   const lastReq = () => oai.stats.requests[oai.stats.requests.length - 1];
   const SINGLE = shop.products.find((p) => p.variants.length === 1 && p.variants[0].available);
   const MULTI = shop.products.find((p) => p.variants.length > 1);
@@ -986,6 +986,18 @@ async function atdIdDe(token) {
     // recurso desligado: ferramenta some
     await setCfg({ features: { ...F_ALL, knowledge: false } });
     const t2 = await novaSessao(); await enviar(t2, 'LOJA troca'); assert(!lastReq().tools.includes('consultar_loja'), 'ferramenta exposta com recurso desligado');
+    await setCfg({ features: F_ALL });
+  });
+
+  await test('F3-RETOMADA. retomada da jornada: desligada por padrão (404); ligada devolve só produtos já mostrados, sem texto da conversa', async () => {
+    const t = await novaSessao();
+    await enviar(t, 'procuro porta vinho');
+    const off = await call('/resume', { token: t }); eq(off.status, 404);
+    await setCfg({ features: { ...F_ALL, journeyResume: true } });
+    const on = await call('/resume', { token: t }); eq(on.status, 200);
+    assert(Array.isArray(on.json.produtos) && on.json.produtos.length >= 1 && on.json.produtos.length <= 2, 'produtos: ' + JSON.stringify(on.json));
+    assert(!/porta vinho/i.test(JSON.stringify(on.json).replace(/"titulo":"[^"]*"|"url":"[^"]*"/g, '')), 'texto da conversa vazou');
+    const semSessao = await call('/resume', {}); eq(semSessao.status, 401);
     await setCfg({ features: F_ALL });
   });
 

@@ -29,11 +29,13 @@ export interface WebFeatures {
   metrics: boolean;
   /** Conhecimento institucional da loja (coleções, políticas, páginas) por recuperação seletiva. */
   knowledge: boolean;
+  /** Retomada da jornada DENTRO do site (lembrete discreto ao voltar). Desligada por padrão; sem mensagem externa. */
+  journeyResume?: boolean;
   /** Atribuição de compras (marca oculta `_valeria` nos itens + Web Pixel). DESLIGADA até a atribuição ser comprovada. */
   attribution: boolean;
 }
 
-export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false };
+export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, journeyResume: false };
 
 export function parseFeatures(raw: unknown): WebFeatures {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

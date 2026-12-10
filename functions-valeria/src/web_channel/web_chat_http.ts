@@ -31,10 +31,11 @@ import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoS
 import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiResponsesClient, RoutingOpenAiClient } from "../valeria_core/llm_provider_openai_responses";
+import { buildResumePayload } from "./journey_resume";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
 import { VITRE_DISCLOSURE_MESSAGE, contextualDisclosure } from "./vitre_brand_profile";
 import { productFromPagePath } from "./commerce";
-import { getAtendimentoNome } from "./web_atendimento_store";
+import { getAtendimentoNome, getWebContext } from "./web_atendimento_store";
 
 type Req = functions.https.Request;
 type Res = functions.Response;
@@ -199,6 +200,14 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       return;
     }
 
+    // Retomada da jornada dentro do site (desligada por padrão): só produtos já mostrados nesta conversa, sem texto da conversa.
+    if (route === "/resume" && req.method === "GET") {
+      if (!cfg.features.journeyResume) { res.status(404).json({ ok: false, code: "FEATURE_OFF" }); return; }
+      const [ctxW, nome, cat] = await Promise.all([getWebContext(session.atendimentoId), getAtendimentoNome(session.atendimentoId), getCatalog((depsOverride ?? defaultDeps)(ipHash).catalogSource(cfg), cfg.storeBaseUrl)]);
+      const ids = Array.isArray((ctxW.state as { ultimosProdutosIds?: unknown } | null)?.ultimosProdutosIds) ? ((ctxW.state as { ultimosProdutosIds: unknown[] }).ultimosProdutosIds.map(String)) : [];
+      res.status(200).json(buildResumePayload(ids, cat.snapshot?.products ?? [], nome));
+      return;
+    }
     if (route === "/poll" && req.method === "GET") {
       if (!(await hitRateLimit(`poll_${session.sessionHash}`, 60_000, 40))) { res.status(429).json({ ok: false, code: "POLL_RATE_LIMIT" }); return; }
       const after = Number(req.query.after || 0) || 0;

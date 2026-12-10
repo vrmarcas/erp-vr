@@ -20,7 +20,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.9-fase2";
+  var VERSION = "1.6.0-retomada";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -32,6 +32,8 @@
   var LS_LAST = "vitre_valeria_last_v1";   // última atividade (continuidade entre visitas)
   var SS_VISIT = "vitre_valeria_visit_v1"; // visita atual (aba) já decidiu continuar
   var VISIT_GAP_MS = 30 * 60 * 1000;
+  var LS_RESUME_SNOOZE = "vitre_valeria_resume_snooze_v1"; // "Agora não" no lembrete de retomada (24 h)
+  var SS_RESUME = "vitre_valeria_resume_shown_v1";        // lembrete já exibido nesta visita (aba)
 
   var state = {
     token: null, open: false, sending: false, lastTs: 0, ids: {}, pollTimer: null,
@@ -78,6 +80,9 @@
     ".root{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0D3A40;font-size:14px;line-height:1.45}",
     ".launcher{position:fixed;bottom:calc(" + OFFSET + "px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:11px 16px 11px 12px;border:none;border-radius:999px;background:#134F57;color:#fff;font-size:13.5px;font-weight:600;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 22px rgba(13,58,64,.28);transition:transform .15s ease,box-shadow .15s ease}",
     ".launcher{transition:opacity .18s ease,transform .18s ease}.launcher.away{opacity:0;pointer-events:none;transform:translateY(24px)}",
+    ".resume{position:fixed;bottom:calc(" + OFFSET + "px + 64px + var(--lift,0px) + env(safe-area-inset-bottom,0px));" + POSITION + ":20px;z-index:2147483000;max-width:min(320px,calc(100vw - 28px));background:#fff;color:#0D3A40;border:1px solid #D7E6E6;border-radius:14px;padding:12px 14px;box-shadow:0 8px 26px rgba(13,58,64,.18);font-size:13px}",
+    ".resume b{display:block;margin-bottom:4px}.resume .acts{display:flex;gap:8px;margin-top:10px}.resume button{border:none;border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer}.resume .go{background:#134F57;color:#fff}.resume .later{background:#EEF4F4;color:#134F57}",
+    ".root.is-open .resume{display:none}",
     ".launcher:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(13,58,64,.34)}",
     ".launcher:focus-visible{outline:3px solid #9FD3D8;outline-offset:2px}",
     ".launcher .dot{width:26px;height:26px;border-radius:50%;background:#EAF3F3;color:#134F57;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}",
@@ -920,13 +925,41 @@
   }
 
   // ── inicialização preguiçosa ────────────────────────────────────────────
+  // ── retomada da jornada DENTRO do site (recurso desligado por padrão: features.journeyResume) ──────────────────
+  // Lembrete discreto, só ao voltar (10 min a 72 h depois da última atividade), uma vez por visita; "Agora não" = 24 h.
+  // Nada sai do site: sem e-mail, WhatsApp ou mensagem externa. Usa só produtos já mostrados nesta conversa.
+  function maybeResume(features) {
+    try {
+      if (!features || !features.journeyResume || state.open || !rootEl) return;
+      var token = localStorage.getItem(LS_KEY); if (!token) return;
+      var last = Number(localStorage.getItem(LS_LAST) || 0), gap = Date.now() - last;
+      if (!last || gap < 10 * 60 * 1000 || gap > 72 * 3600 * 1000) return;
+      if (Number(localStorage.getItem(LS_RESUME_SNOOZE) || 0) > Date.now() || sessionStorage.getItem(SS_RESUME)) return;
+      state.token = state.token || token;
+      api("/resume", {}).then(function (r) {
+        if (!r || !r.ok || !r.produtos || !r.produtos.length || state.open) return;
+        try { sessionStorage.setItem(SS_RESUME, "1"); } catch (e) {}
+        var p = r.produtos[0];
+        var box = el("div", { class: "resume", role: "status", "aria-live": "polite" }, [
+          el("b", { text: (r.nome ? r.nome + ", ainda" : "Ainda") + " pensando no " + p.titulo + "?" }),
+          el("div", { text: "Posso te ajudar a continuar de onde paramos." }),
+          el("div", { class: "acts" }, [
+            el("button", { type: "button", class: "go", text: "Continuar", onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); if (!state.open) toggle(); } }),
+            el("button", { type: "button", class: "later", text: "Agora não", onclick: function () { try { localStorage.setItem(LS_RESUME_SNOOZE, String(Date.now() + 24 * 3600 * 1000)); } catch (e) {} if (box.parentNode) box.parentNode.removeChild(box); } }),
+          ]),
+        ]);
+        rootEl.appendChild(box);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   function init() {
     var cached = null;
     try { cached = JSON.parse(sessionStorage.getItem(SS_STATUS) || "null"); } catch (e) {}
-    var useStatus = function (st) { if (st && st.enabled) build(); };
+    var useStatus = function (st) { if (st && st.enabled) { build(); maybeResume(st.features); } };
     if (cached && Date.now() - cached.at < 5 * 60 * 1000) { useStatus(cached); return; }
     api("/status", {}).then(function (r) {
-      var st = { enabled: !!(r && r.ok && r.enabled), at: Date.now() };
+      var st = { enabled: !!(r && r.ok && r.enabled), features: (r && r.features) || {}, at: Date.now() };
       try { sessionStorage.setItem(SS_STATUS, JSON.stringify(st)); } catch (e) {}
       useStatus(st);
     }).catch(function () {});
