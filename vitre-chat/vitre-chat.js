@@ -1,5 +1,5 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.6.0-hotfix (2026-12-11)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.6.1-fase5 (2026-12-11)
  * 1.6.0: "Iniciar nova conversa" sempre funciona (o pedido de atendimento humano não trava mais o chat); "Falar com a equipe"
  *        leva às duas opções (continuar com a ValerIA ou WhatsApp oficial), sem espera dentro do site.
  *
@@ -22,7 +22,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.6.0-hotfix";
+  var VERSION = "1.6.1-fase5";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -772,7 +772,9 @@
   function addSystemOnce(key, text) { if (shownOnce[key]) return; shownOnce[key] = true; addSystem(text); }
 
   function poll() {
-    if (!state.token) return;
+    // Fase 5 (latência): não consulta enquanto uma mensagem está em envio — a resposta já traz as mensagens, e a
+    // consulta paralela ocupava a instância do servidor (1 requisição por instância), empurrando o envio para uma fria.
+    if (!state.token || state.sending) return;
     api("/poll?after=" + encodeURIComponent(String(state.lastTs)), {}).then(function (r) {
       if (r.ok) { (r.messages || []).forEach(function (m) { renderMessage(m); }) /* nunca passar o índice como "replay" */; applyState(r.state); }
       else if (r.__status === 401) { stopPolling(); }

@@ -824,7 +824,7 @@ export function schemasForFeatures(f: WebFeatures, lean?: IntentFlags | null): L
 export function preSearchBlock(products: CatalogProduct[], query: string, ctx: VitreToolContext, limite = 4): { block: string; n: number } {
   const found = searchProducts(products, query, { precoMaxCents: ctx.budgetCents ?? null, limite, somenteDisponiveis: true });
   if (!found.length) return { block: "", n: 0 };
-  const lines = found.map((p, i) => { const x = summary(p, ctx); const fc = fichaCurta(p); return `${i + 1}. ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}${fc ? ` | ficha: ${fc}` : ""}`; });
+  const lines = found.map((p, i) => { const x = summary(p, ctx); const fc = fichaCurta(p); return `${i + 1}. ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? ` | ${variantesComPreco(p, ctx.budgetCents ?? null)}` : ""}${fc ? ` | ficha: ${fc}` : ""}`; });
   return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento; EM ORDEM DE ADERÊNCIA — apresente no máximo 3, a partir do 1º, e omita os que não forem do ambiente/uso pedido; os dados da ficha já estão aqui: NÃO chame \`detalhar_produto\` para estes; use estes produtoId nas ferramentas de comparar/carrinho/combinação; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
 }
 
@@ -867,10 +867,37 @@ export function tidyProductList(text: string): { text: string; changed: boolean 
   if (dup > 0) { out = text.slice(0, starts[dup]).trim(); changed = true; }
   const st: number[] = []; const re2 = /(^|\s)- \*\*/g; while ((m = re2.exec(out))) st.push(m.index + m[1].length);
   if (st.length > 3) {
-    const tail = out.slice(st[st.length - 1]); const pergunta = (tail.match(/([^.!?]*\?)\s*$/) ?? [])[1];
+    const tail = out.slice(st[st.length - 1]); const pergunta = (tail.match(/([^.!?\n]*\?)\s*$/) ?? [])[1]; // só a pergunta final (sem \n: antes reanexava o 4º item quando ele não tinha ponto)
     out = (out.slice(0, st[3]).trim() + (pergunta ? " " + pergunta.trim() : "")).trim(); changed = true;
   }
+  const enc = encurtarItensLongos(out);
+  if (enc.changed) { out = enc.text; changed = true; }
   return { text: out, changed };
+}
+
+/**
+ * Backlog Fase 5 — respostas longas: em listas (linhas "- **Nome** …") com o texto total acima de ~450 caracteres,
+ * cada item longo é cortado no último limite de oração (", " ou "; " ou " — ") DEPOIS do preço/medida e antes de
+ * ~120 caracteres. Nunca corta antes do último "R$" nem da medida, nunca mexe em linhas que não são item de lista.
+ */
+export function encurtarItensLongos(text: string, maxTotal = 450, maxItem = 120): { text: string; changed: boolean } {
+  if (text.length <= maxTotal) return { text, changed: false };
+  let changed = false;
+  const linhas = text.split("\n").map((l) => {
+    if (!/^\s*- \*\*/.test(l) || l.length <= maxItem) return l;
+    const precoFim = (() => { const re = /R\$\s?[\d.]+(?:,\d{2})?|\d+(?:[.,]\d+)?\s?(?:cm|mm|ml|un)\b/gi; let m: RegExpExecArray | null; let fim = 0; while ((m = re.exec(l))) fim = m.index + m[0].length; return fim; })();
+    const nomeFim = l.indexOf("**", l.indexOf("**") + 2) + 2;
+    const minimo = Math.max(precoFim, nomeFim);
+    let corte = -1;
+    for (const sep of [", ", "; ", " — ", " - "]) {
+      const i = l.lastIndexOf(sep, maxItem);
+      if (i > minimo && i > corte) corte = i;
+    }
+    if (corte <= minimo || corte < 40) return l;
+    changed = true;
+    return l.slice(0, corte).replace(/[\s,;:—-]+$/, "") + ".";
+  });
+  return { text: linhas.join("\n"), changed };
 }
 
 /** Ordena cartões pela PRIMEIRA citação no texto (o 1º citado é o 1º cartão — "o primeiro/segundo" passa a bater com o que se lê). */
@@ -879,9 +906,32 @@ export function orderCardsByText<C extends { title: string }>(cards: C[], text: 
   const pos = (c: C) => {
     const ws = normalizeText(c.title.split(" | ")[0]).split(" ").filter((w) => w.length >= 4 && !TITLE_STOP.has(w) && !GENERIC_TITLE.has(w) && !SUBSTANTIVO_COMUM.has(singular(w)));
     const idx = ws.map((w) => t.indexOf(w)).filter((i) => i >= 0);
-    return idx.length ? Math.min(...idx) : Number.MAX_SAFE_INTEGER;
+    if (idx.length) return Math.min(...idx);
+    // Peça sem nome próprio (ex.: "Porta Toalha de Lavabo em Acrílico"): procura o título inteiro ou o seu início
+    // (3 e depois 2 primeiras palavras) como expressão no texto, para o cartão seguir a ordem da citação.
+    const base = normalizeText(c.title.split(" | ")[0]).split(" ").filter(Boolean);
+    for (const n of [base.length, 3, 2]) {
+      if (n < 2 || n > base.length) continue;
+      const frase = base.slice(0, n).join(" ");
+      if (frase.length < 8) continue;
+      const i = t.indexOf(frase);
+      if (i >= 0) return i;
+    }
+    return Number.MAX_SAFE_INTEGER;
   };
   return [...cards].map((c, i) => ({ c, i, p: pos(c) })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.c);
+}
+
+/**
+ * Backlog Fase 5 — "variante citada sem preço": a pré-busca só dizia "tem variantes", e o modelo citava cores/tamanhos
+ * sem o preço de cada um. Agora cada variante vai com o próprio preço (até 4; acima disso, só a contagem).
+ */
+export function variantesComPreco(p: CatalogProduct, budgetCents: number | null = null): string {
+  // Com orçamento ativo, só as variantes que cabem nele (mesma regra de precoNoOrcamento).
+  const vs = p.variants.filter((v) => v.title && !/^default title$/i.test(v.title) && (!budgetCents || v.priceCents <= budgetCents));
+  if (vs.length < 2) return "tem variantes";
+  if (vs.length > 4) return `${vs.length} variantes (consulte detalhar_produto para o preço de cada)`;
+  return "variantes: " + vs.map((v) => `${v.title} ${formatBrl(v.priceCents)}${v.available === false ? " (indisponível)" : ""}`).join("; ");
 }
 
 /** Destaque curto e verificado da ficha (1ª frase da descrição da loja, sem prazos) — evita uma volta extra de detalhar_produto. */

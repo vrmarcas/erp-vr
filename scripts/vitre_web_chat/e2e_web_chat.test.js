@@ -467,7 +467,15 @@ async function atdIdDe(token) {
 
   await test('26. limite de sessões por IP', async () => {
     await setCfg({ maxSessionsPerIpPerHour: 1 });
-    const r = await call('/session', { method: 'POST', body: {} });
+    // A janela é a hora cheia: logo após a virada o contador do IP está zerado e a 1ª sessão é permitida
+    // (era a causa da intermitência). Ocupa a vaga da janela atual e exige 429 na seguinte; se a hora virar
+    // exatamente entre as duas chamadas, repete uma vez.
+    let r;
+    for (let i = 0; i < 2; i++) {
+      await call('/session', { method: 'POST', body: {} });
+      r = await call('/session', { method: 'POST', body: {} });
+      if (r.status === 429) break;
+    }
     eq(r.status, 429); eq(r.json.code, 'IP_SESSION_LIMIT');
     await setCfg({ maxSessionsPerIpPerHour: 200 });
   });
