@@ -1,4 +1,4 @@
-import { calcularVariante, custosParaIncentivos, faltantes, CENARIOS, PARAMETROS_DEMO, PARAMETROS_VAZIOS, VARIANTES_DEMO, type ParametrosFinanceirosVitre } from "../inteligencia/vitre_financeiro_core";
+import { calcularPedido, calcularPedidoRealizado, calcularVariante, custosParaIncentivos, faltantes, CENARIOS, PARAMETROS_DEMO, PARAMETROS_VAZIOS, VARIANTES_DEMO, type ParametrosFinanceirosVitre } from "../inteligencia/vitre_financeiro_core";
 
 const P = PARAMETROS_DEMO; // fictícios
 const pg = VARIANTES_DEMO[0]; // R$ 165, custo R$ 23, caixa 27X18X9 (R$ 6), frete cobrado = 12% do preço
@@ -64,5 +64,45 @@ describe("Fase 5 — inteligência financeira da Vitre: taxas sobre o TOTAL (pro
     expect(k).toMatchObject({ taxaGatewayPct: 2.5, taxaParcelamentoPct: 4.5, impostosPct: 8.5, embalagemCents: 4500 });
     const semFrete: ParametrosFinanceirosVitre = { ...P, fretePctDoPreco: null };
     expect(custosParaIncentivos(semFrete)).toBeNull();
+  });
+});
+
+describe("Fase 5 — pedido com vários itens: fixa, frete e embalagem UMA vez por pedido", () => {
+  const cen = CENARIOS.find((x) => x.id === "cartao_1x")!, pix = CENARIOS.find((x) => x.id === "pix")!;
+  const A = { precoCents: 16500, qtd: 1, custoCents: 2300 }, B = { precoCents: 8000, qtd: 2, custoCents: 1000 };
+  const base = { params: P, cenario: cen, freteCobradoCents: 3000, etiquetaCents: 2500, embalagemPedidoCents: 600 };
+
+  test("dois produtos num pedido = soma das vendas, mas UMA tarifa fixa, UM frete, UMA etiqueta e UMA embalagem", () => {
+    const junto = calcularPedido({ ...base, itens: [A, B] });
+    // subtotal 16500+16000 = 32500; total = 32500 + 3000 = 35500; taxas = 35500 × 6% (2,5 checkout + 3,5 cartão 1x, valores demo) + R$ 1,00 = 2230; impostos 8,5% = 3018
+    expect(junto.totalPagoCents).toBe(35500); expect(junto.taxasCents).toBe(2230); expect(junto.impostosCents).toBe(3018);
+    expect(junto.etiquetaCents).toBe(2500); expect(junto.custoProducaoCents).toBe(2300 + 2000);
+    expect(Math.abs((junto.margemFinalCents as number) - (35500 - 2230 - 3018 - 2500 - 4300 - 600))).toBeLessThanOrEqual(1); // imposto = 3017,5 (arredonda no centavo)
+  });
+
+  test("separar o mesmo carrinho em dois pedidos custa exatamente uma tarifa fixa + uma embalagem + as taxas do 2º frete (e rende o 2º frete − 2ª etiqueta)", () => {
+    const junto = calcularPedido({ ...base, itens: [A, B] });
+    const a = calcularPedido({ ...base, itens: [A] }), b = calcularPedido({ ...base, itens: [B] });
+    const soma = (a.margemFinalCents as number) + (b.margemFinalCents as number);
+    // separado repete: tarifa fixa (100), embalagem (600) e as taxas/impostos % sobre o 2º frete (3000 × 14,5%); e ainda recebe 2º frete (3000) pagando 2ª etiqueta (2500)
+    const extra = (junto.margemFinalCents as number) - soma;
+    expect(Math.abs(extra - (100 + 600 + 3000 * 0.145 - (3000 - 2500)))).toBeLessThanOrEqual(1);
+  });
+
+  test("embalagem desconhecida: devolve a margem ANTES da embalagem e não inventa o final", () => {
+    const r = calcularPedido({ ...base, itens: [A], embalagemPedidoCents: null });
+    expect(r.margemFinalCents).toBeNull(); expect(typeof r.margemAntesEmbalagemCents).toBe("number");
+  });
+
+  test("cupom incide só no produto; no Pix o desconto incide em (produto com cupom + frete)", () => {
+    const r = calcularPedido({ ...base, cenario: pix, itens: [A], cupomPct: 10 });
+    // produto 16500 → 14850; + frete 3000 = 17850; × 0,95 = 16957,5
+    expect(r.produtoLiquidoCents).toBe(14850); expect(r.totalPagoCents).toBe(16958);
+  });
+
+  test("realizada: exige etiqueta real e custo dos itens; faltando, não calcula", () => {
+    expect(calcularPedidoRealizado({ totalPagoCents: 10000, taxasYeverCents: 900, freteCobradoCents: 1000, etiquetaCents: null, custoProducaoCents: 3000, embalagemPedidoCents: null, impostosPct: 8.5 }).completo).toBe(false);
+    const r = calcularPedidoRealizado({ totalPagoCents: 10000, taxasYeverCents: 900, freteCobradoCents: 1000, etiquetaCents: 800, custoProducaoCents: 3000, embalagemPedidoCents: null, impostosPct: 8.5 });
+    expect(r.completo).toBe(true); expect(r.margemAntesEmbalagemCents).toBe(10000 - 900 - 850 - 800 - 3000); expect(r.margemFinalCents).toBeNull();
   });
 });

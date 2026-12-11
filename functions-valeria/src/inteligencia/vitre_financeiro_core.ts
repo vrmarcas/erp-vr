@@ -136,6 +136,63 @@ export function calcularVariante(v: VarianteFinanceira, p: ParametrosFinanceiros
   };
 }
 
+/* ───────── Pedido com VÁRIOS itens (Fase 5) ─────────
+ * Regra: tarifa fixa, frete (cobrado e etiqueta) e embalagem são do PEDIDO, nunca do item: entram UMA vez, qualquer que seja
+ * o número de produtos/unidades. Só a venda, o custo de produção e as taxas/impostos percentuais escalam com os itens.
+ * Três leituras, nunca misturadas: (1) potencial = preço de lista, sem cupom; (2) simulada = com cupom/Pix; (3) realizada = valores
+ * efetivamente pagos/cobrados (calcularPedidoRealizado). Embalagem desconhecida ⇒ margem "antes da embalagem" + flag. */
+export interface ItemPedido { precoCents: number; qtd: number; custoCents: number }
+export interface EntradaPedido {
+  itens: ItemPedido[]; cenario: Cenario; params: ParametrosFinanceirosVitre;
+  cupomPct?: number;                 // cupom sobre o PRODUTO (não sobre o frete)
+  freteCobradoCents?: number | null; // se ausente, usa fretePctDoPreco × subtotal de lista (provisório)
+  etiquetaCents?: number | null;     // custo real da etiqueta; se ausente = frete cobrado + subsídio provisório
+  embalagemPedidoCents?: number | null; // UMA vez por pedido; null = desconhecida
+}
+export interface ResultadoPedido {
+  calculado: boolean; faltam: string[]; subtotalListaCents?: number; produtoLiquidoCents?: number; freteCents?: number; totalPagoCents?: number;
+  taxasCents?: number; impostosCents?: number; etiquetaCents?: number; custoProducaoCents?: number; embalagemCents?: number | null;
+  margemAntesEmbalagemCents?: number; margemAntesEmbalagemPct?: number; margemFinalCents?: number | null; margemFinalPct?: number | null;
+}
+export function calcularPedido(e: EntradaPedido): ResultadoPedido {
+  const falt = faltantes(e.params, e.cenario).filter((k) => !(e.freteCobradoCents != null && k === "fretePctDoPreco") && !(e.etiquetaCents != null && k === "freteSubsidiadoCents"));
+  if (falt.length) return { calculado: false, faltam: falt.map((k) => ROTULO_PARAMETRO[k]) };
+  const { redutor: k, pctVar, fixoCents } = componentes(e.params, e.cenario);
+  const sub = e.itens.reduce((a, i) => a + i.precoCents * i.qtd, 0);
+  const custoProd = e.itens.reduce((a, i) => a + i.custoCents * i.qtd, 0);
+  const prodLiq = sub * (1 - (e.cupomPct || 0) / 100);
+  const frete = e.freteCobradoCents != null ? e.freteCobradoCents : sub * ((e.params.fretePctDoPreco as number) / 100);
+  const total = (prodLiq + frete) * k;
+  const taxas = total * pctVar + fixoCents;                       // tarifa fixa UMA vez
+  const impostos = total * ((e.params.impostosPct as number) / 100);
+  const etiqueta = e.etiquetaCents != null ? e.etiquetaCents : frete + (e.params.freteSubsidiadoCents as number); // UMA etiqueta
+  const antes = total - taxas - impostos - etiqueta - custoProd;
+  const receitaProduto = prodLiq * k;
+  const emb = e.embalagemPedidoCents != null ? e.embalagemPedidoCents : null;
+  const pct = (m: number) => (receitaProduto > 0 ? Math.round((m / receitaProduto) * 1000) / 10 : 0);
+  return {
+    calculado: true, faltam: [], subtotalListaCents: Math.round(sub), produtoLiquidoCents: Math.round(prodLiq), freteCents: Math.round(frete), totalPagoCents: Math.round(total),
+    taxasCents: Math.round(taxas), impostosCents: Math.round(impostos), etiquetaCents: Math.round(etiqueta), custoProducaoCents: Math.round(custoProd), embalagemCents: emb,
+    margemAntesEmbalagemCents: Math.round(antes), margemAntesEmbalagemPct: pct(antes),
+    margemFinalCents: emb == null ? null : Math.round(antes - emb), margemFinalPct: emb == null ? null : pct(antes - emb),
+  };
+}
+
+/** Margem REALIZADA: usa o que foi de fato pago/cobrado (Yever) e o custo real da etiqueta. Qualquer dado ausente ⇒ não calcula. */
+export interface EntradaRealizada {
+  totalPagoCents: number; taxasYeverCents: number; freteCobradoCents: number; descontoPixSobreFreteCents?: number;
+  etiquetaCents: number | null; custoProducaoCents: number | null; embalagemPedidoCents: number | null; impostosPct: number | null;
+}
+export function calcularPedidoRealizado(r: EntradaRealizada): { completo: boolean; faltam: string[]; margemAntesEmbalagemCents?: number; margemFinalCents?: number | null } {
+  const falt: string[] = [];
+  if (r.etiquetaCents == null) falt.push("custo real da etiqueta");
+  if (r.custoProducaoCents == null) falt.push("itens/variantes e custo de produção");
+  if (r.impostosPct == null) falt.push("impostos");
+  if (falt.length) return { completo: false, faltam: falt };
+  const antes = r.totalPagoCents - r.taxasYeverCents - r.totalPagoCents * ((r.impostosPct as number) / 100) - (r.etiquetaCents as number) - (r.custoProducaoCents as number);
+  return { completo: true, faltam: r.embalagemPedidoCents == null ? ["embalagem"] : [], margemAntesEmbalagemCents: Math.round(antes), margemFinalCents: r.embalagemPedidoCents == null ? null : Math.round(antes - r.embalagemPedidoCents) };
+}
+
 /**
  * Ponte para o cadastro de incentivos: custos comerciais do PIOR cenário (o mais caro), no formato do motor de
  * incentivos. null enquanto faltar parâmetro — incentivos continuam bloqueados.
