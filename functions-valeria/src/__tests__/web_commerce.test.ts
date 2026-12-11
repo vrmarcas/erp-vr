@@ -18,7 +18,7 @@ const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "vitre_p
 const products: CatalogProduct[] = raw.map((p) => normalizeShopifyProduct(p as never, STORE)).filter((p): p is CatalogProduct => !!p);
 const single = products.find((p) => p.variants.length === 1 && p.available)!;
 const multi = products.find((p) => p.variants.length > 1 && p.variants.every((v) => v.available))!;
-const ALL: WebFeatures = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true };
+const ALL: WebFeatures = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true, transferCode: false };
 
 function ctx(over: Partial<VitreToolContext> = {}): VitreToolContext {
   return {

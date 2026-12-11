@@ -27,6 +27,7 @@ describe("P2 — transferência site → WhatsApp (puro)", () => {
 
 const temEmulador = !!process.env.FIRESTORE_EMULATOR_HOST;
 (temEmulador ? describe : describe.skip)("P2 — transferência no Firestore Emulator", () => {
+  jest.setTimeout(30000); // emulador sob carga (suíte inteira) passa de 5 s
   let db: admin.firestore.Firestore;
   beforeAll(() => { if (!admin.apps.length) admin.initializeApp({ projectId: "demo-erp-homolog" }); db = admin.firestore(); });
   test("emitir → clique (intenção) → mensagem recebida associa uma vez; expirado/desconhecido/sem código não associam", async () => {

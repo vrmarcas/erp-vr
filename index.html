@@ -35936,6 +35936,8 @@ function intRenderLista(){
         +'<td><button class="exec-fb on" style="margin-bottom:4px" onclick="intSalvar('+idx+')">Salvar</button><br>'+(o.tarefaDemo?'<span class="vec-nm">✓ tarefa de demonstração</span>':'<button class="exec-fb" onclick="intCriarTarefa('+idx+')">Criar tarefa (demo)</button>')+'<div class="vec-nm" id="intMsg'+idx+'"></div></td></tr>'; }).join('')
       :'<tr><td colspan="6" class="vec-nm">Nenhuma oportunidade com esses filtros.</td></tr>')
     +'</tbody></table></div></section>';
+  // Etapa 6/7 (2026-12-11): oportunidades perdidas e propostas de conhecimento — só avaliações FICTÍCIAS.
+  h+='<div id="intPerdidas"><div class="vec-nm" style="padding:10px">Carregando oportunidades perdidas…</div></div><div id="intPropostas"></div>';
   var hs=(d.historico||{}).situacoes||{};
   h+=vecSec('Histórico administrativo dos atendimentos','quatro situações distintas · arquivamento após '+vecNum((d.historico||{}).regraArquivamentoDias||30)+' dias do encerramento',[
     vecCard('Em andamento', vecNum(hs.em_andamento||0)), vecCard('Encerradas', vecNum(hs.encerrada||0), 'continuam no histórico'),
@@ -35952,6 +35954,40 @@ function intRenderLista(){
   var pl=d.politica||{};
   h+='<section class="vec-sec"><div class="vec-h"><h3>Política de privacidade consolidada — texto integral</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">RASCUNHO · NÃO PUBLICADA</span><span>versão '+vecEsc(pl.versao||'')+'</span></div><div class="int-pol">'+vecEsc(pl.texto||'')+'</div></section>';
   body.innerHTML=h;
+  intCarregarEtapa6();
+}
+var INT_PERD = { necessidade_nao_atendida:'Necessidade não atendida', produto_inexistente:'Produto procurado inexistente', recomendacao_inadequada:'Recomendação inadequada', objecao_mal_tratada:'Objeção mal tratada', venda_nao_explorada:'Venda não explorada', duvida_sem_resposta:'Dúvida sem resposta', novo_produto:'Possível novo produto', informacao_ausente_ficha:'Informação ausente na ficha' };
+var _INT_PROP = [];
+function intCarregarEtapa6(){
+  var call=firebase.functions().httpsCallable('valeriaInteligencia');
+  call({ acao:'oportunidadesPerdidas' }).then(function(res){
+    var d=res.data||{}, el=document.getElementById('intPerdidas'); if(!el) return;
+    var linha=function(o){ var ex=(o.exemplos||[])[0];
+      return '<tr><td style="text-align:left;width:auto"><div class="vec-nm">'+vecEsc(INT_PERD[o.categoria]||o.categoria)+'</div><b>'+vecEsc(o.titulo)+'</b><div class="vec-nm">Critério: '+vecEsc(o.criterio)+'</div>'
+        +(ex?'<div class="vec-nm">Exemplo fictício ('+vecEsc(ex.conversaId)+'): “'+vecEsc(ex.cliente)+'” → “'+vecEsc(ex.valeria)+'”</div>':'')+'<div class="vec-nm">Sugestão: '+vecEsc(o.acaoSugerida)+'</div></td>'
+        +'<td><span class="vec-tag" style="background:'+(o.tipoEvidencia==='comprovada'?'#0F766E1A;color:#0F766E':'#B453091A;color:#B45309')+'">'+(o.tipoEvidencia==='comprovada'?'Comprovada':'Hipótese')+'</span></td><td>'+vecNum(o.conversas)+' conv.</td></tr>'; };
+    var todas=(d.comprovadas||[]).concat(d.hipoteses||[]);
+    el.innerHTML='<section class="vec-sec"><div class="vec-h"><h3>Oportunidades perdidas (Etapa 6)</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">CONVERSAS FICTÍCIAS</span><span>'+vecEsc(d.aviso||'')+' · '+vecNum(d.conversasAnalisadas||0)+' conversas</span></div><div class="vec-box"><table class="vec-t"><thead><tr><th>Oportunidade</th><th style="width:110px">Evidência</th><th style="width:80px">Conversas</th></tr></thead><tbody>'
+      +(todas.length? todas.map(linha).join('') : '<tr><td colspan="3" class="vec-nm">Nenhuma oportunidade encontrada.</td></tr>')+'</tbody></table></div></section>';
+  }).catch(function(){ var el=document.getElementById('intPerdidas'); if(el) el.innerHTML='<div class="vec-nm" style="padding:10px">Oportunidades perdidas indisponíveis agora.</div>'; });
+  call({ acao:'propostasConhecimento' }).then(function(res){
+    var d=res.data||{}; _INT_PROP=d.propostas||[]; var el=document.getElementById('intPropostas'); if(!el) return;
+    el.innerHTML='<section class="vec-sec"><div class="vec-h"><h3>Propostas de melhoria do conhecimento (Etapa 7)</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">APROVAÇÃO DO MASTER</span><span>'+vecEsc(d.aviso||'')+'</span></div><div class="vec-box"><table class="vec-t"><thead><tr><th>Proposta</th><th style="width:340px">Decisão (texto oficial + fonte)</th></tr></thead><tbody>'
+      +(_INT_PROP.length? _INT_PROP.map(function(p,i){
+        var dec=p.status!=='pendente_master';
+        return '<tr><td style="text-align:left;width:auto"><div class="vec-nm">'+(p.tipo==='completar_ficha'?'Completar ficha técnica':'Nova entrada na base')+'</div><b>'+vecEsc(p.alvo)+'</b><div class="vec-nm">Pergunta (fictícia): “'+vecEsc(p.pergunta)+'”</div><div class="vec-nm">Hoje a ValerIA responde: “'+vecEsc(p.situacaoAtual)+'”</div><div class="vec-nm">Fonte necessária: '+vecEsc(p.fonteOficialNecessaria)+'</div></td>'
+          +'<td>'+(dec?'<span class="vec-tag">'+(p.status==='aprovada_rascunho'?'✓ rascunho inativo criado':'rejeitada')+'</span>'+(p.rascunho?'<div class="vec-nm">“'+vecEsc(p.rascunho.texto)+'” · fonte: '+vecEsc(p.rascunho.fonte)+' · precisa validar com a régua antes de publicar</div>':'')+(p.motivo?'<div class="vec-nm">Motivo: '+vecEsc(p.motivo)+'</div>':'')
+            :'<textarea id="intPropTxt'+i+'" rows="2" placeholder="Texto oficial (escrito pelo Master)" style="width:100%"></textarea><input id="intPropFonte'+i+'" placeholder="Fonte oficial (ex.: medição da produção)" style="width:100%;margin:3px 0"><button class="exec-fb on" onclick="intDecidir('+i+',\'aprovar\')">Aprovar (rascunho)</button> <button class="exec-fb" onclick="intDecidir('+i+',\'rejeitar\')">Rejeitar</button><div class="vec-nm" id="intPropMsg'+i+'"></div>')+'</td></tr>'; }).join('')
+        : '<tr><td colspan="2" class="vec-nm">Nenhuma proposta.</td></tr>')+'</tbody></table></div></section>';
+  }).catch(function(){});
+}
+function intDecidir(i, acao){
+  var p=_INT_PROP[i]; if(!p) return; var msg=document.getElementById('intPropMsg'+i);
+  var item={ propostaId:p.id, acao:acao, texto:(document.getElementById('intPropTxt'+i)||{}).value||'', fonte:(document.getElementById('intPropFonte'+i)||{}).value||'' };
+  if(acao==='rejeitar'){ item.motivo=window.prompt('Motivo da rejeição:')||''; if(!item.motivo) return; }
+  if(msg) msg.textContent='Salvando…';
+  firebase.functions().httpsCallable('valeriaInteligencia')({ acao:'decidirProposta', item:item }).then(function(){ intCarregarEtapa6(); })
+    .catch(function(e){ var m=(e&&e.message)||'erro'; var t={FONTE_OFICIAL_OBRIGATORIA:'Informe a fonte oficial.',TEXTO_OBRIGATORIO:'Escreva o texto oficial.',CONDICAO_COMERCIAL_NAO_PERMITIDA:'Condições comerciais (desconto, prazo, preço) não entram pela base.',PROPOSTA_JA_DECIDIDA:'Proposta já decidida.'}; if(msg) msg.textContent='⚠️ '+(t[m]||m); });
 }
 function intItem(idx){ return (_INT&&_INT.oportunidades||[])[idx]; }
 function intSalvar(idx, extra){

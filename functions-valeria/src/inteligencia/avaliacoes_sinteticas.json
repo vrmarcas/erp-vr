@@ -1,0 +1,3787 @@
+{
+ "geradoEm": "2026-12-11",
+ "fonte": "avaliações sintéticas da Fase 4 (clientes fictícios)",
+ "baterias": [
+  "oficial",
+  "ineditos",
+  "etapa2",
+  "etapa3",
+  "etapa4",
+  "o04"
+ ],
+ "conversas": [
+  {
+   "id": "oficial:D01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Oi, estou procurando algo para organizar minha penteadeira"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; deixa os produtos à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; formato mais amplo para organizar a penteadeira. Você prefere um modelo mais estreito ou mais espaçoso?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 8686,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "oficial:D02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero deixar minha casa mais organizada"
+   ],
+   "respostas": [
+    "Para indicar opções que façam sentido para sua casa, você busca organizar algum ambiente ou tipo de item específico, como bolsas, cozinha ou café?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2427,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:D03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de algo para o meu bar em casa",
+    "É para garrafas de vinho"
+   ],
+   "respostas": [
+    "- **Carrinho Bar em Acrílico Siena com Rodízios** — 62 × 40 × 71 cm, R$ 2.150; organiza e deixa as bebidas à mostra. - **Caixa para Gin em Acrílico com Divisórias** — 24 × 16 × 6 cm, R$ 190; organiza especiarias e frutas secas. - **Porta Vinho em Acrílico Cosenza** — 9 × 30 × 17 cm, R$ 80; mantém uma garrafa em destaque. Você procura uma peça para organizar o bar ou um carrinho para servir?",
+    "- **Porta Vinho Lyon em Acrílico** — 33 × 30 × 17 cm, R$ 285; opção mais ampla para organizar garrafas. - **Porta Vinho em Acrílico Cosenza** — 9 × 30 × 17 cm, R$ 80; formato mais compacto. Qual deles combina melhor com o espaço do seu bar?"
+   ],
+   "cartoesPorResposta": [
+    3,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Carrinho Bar em Acrílico Siena com Rodízios",
+     "Porta Vinho em Acrílico Cosenza",
+     "Caixa para Gin em Acrílico com Divisórias"
+    ],
+    [
+     "Porta Vinho Lyon em Acrílico",
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3289,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4087,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 2,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "oficial:D04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tenho uma coleção de bonés e não sei onde guardar"
+   ],
+   "respostas": [
+    "O **Organizador de Bonés em Acrílico Asti** mede 29 × 8 × 5 cm e custa R$ 65; deixa os bonés à mostra e ajuda a mantê-los organizados. Você pode tocar em “Adicionar ao carrinho” no cartão para levá-lo."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2231,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:D05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Meu banheiro é pequeno, o que vocês têm?"
+   ],
+   "respostas": [
+    "- **Porta Lenço ou Papel Toalha em Acrílico** — 25 × 12 × 8 cm, R$ 145; compacto para a bancada. - **Porta Toalha de Lavabo em Acrílico** — 20 × 10 × 37 cm, R$ 168; organiza toalhas de visita. - **Suporte de Chuveiro em Acrílico Florença** — 21 × 11 × 28 cm, R$ 178; organiza itens no box. Para bancada, o porta lenço é o menor; para o box, o suporte Florença mantém os itens organizados."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Suporte de Chuveiro em Acrílico Florença",
+     "Porta Toalha de Lavabo em Acrílico",
+     "Porta Lenço ou Papel Toalha em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2194,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:D06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Busco algo para o cantinho do café"
+   ],
+   "respostas": [
+    "- **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm; R$ 390. Organiza as cápsulas junto à cafeteira. - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm; R$ 140. Formato compacto para deixar o café à mostra. - **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm; R$ 250. Organiza as cápsulas em formato vertical. O Cubo é o mais compacto e econômico; o Cesena tem maior comprimento e largura."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena",
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3243,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:D07",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Olá",
+    "Ana",
+    "Queria ver organizadores de bolsa"
+   ],
+   "respostas": [
+    "Oi! Que bom ter você por aqui! Como posso te ajudar hoje?",
+    "Prazer, Ana! Como posso te ajudar hoje?",
+    "- **Organizador de Bolsas em Acrílico Catânia** — 28, 42 ou 48 cm de comprimento, 18 cm de largura e 12 cm de altura; de R$ 198 a R$ 250. Deixa as bolsas organizadas e à mostra. Quer ver qual tamanho combina melhor com seu espaço?"
+   ],
+   "cartoesPorResposta": [
+    0,
+    0,
+    1
+   ],
+   "produtosPorResposta": [
+    [],
+    [],
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2417,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:P01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero dar um presente para minha mãe",
+    "Até R$ 200"
+   ],
+   "respostas": [
+    "Que especial! Vou adorar te ajudar a escolher um presente para sua mãe. É para alguma ocasião especial?",
+    "- **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; uma opção versátil para servir. - **Porta Toalha de Lavabo em Acrílico** — 20 × 10 × 37 cm, R$ 168; um presente funcional para o lavabo. - **Bandeja em Acrílico Forli para Bancada** — 31 × 13 × 4 cm ou 33 × 25 × 4 cm, R$ 198; duas opções de tamanho para organizar a bancada. A Lille é a mais acessível; a Forli chega mais perto do limite e oferece escolha de tamanho. Alguma dessas combina com o estilo dela?"
+   ],
+   "cartoesPorResposta": [
+    0,
+    3
+   ],
+   "produtosPorResposta": [
+    [],
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Forli para Bancada",
+     "Porta Toalha de Lavabo em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_GIFT_OCCASION",
+     "guardResult": "FAST",
+     "durationMs": 546,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2816,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:P02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Presente de casamento, algo sofisticado para mesa posta"
+   ],
+   "respostas": [
+    "Para um presente de casamento elegante e útil à mesa, estas opções se destacam: - **Galheteiro em Acrílico para Mesa Noyon** — 17 × 8 × 24 cm, de R$ 105 a R$ 165; organiza azeites e vinagres com transparência. - **Bandeja em Acrílico Marselha para Mesa** — a partir de 50 × 35 × 6 cm, de R$ 460 a R$ 835; para servir e decorar à mostra. Qual delas combina mais com o presente que você imaginou?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Galheteiro em Acrílico para Mesa Noyon",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4196,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:P03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tenho R$ 100 para um presente"
+   ],
+   "respostas": [
+    "- **Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65; opção para quem gosta de manter bonés organizados. - **Porta Vinho em Acrílico Cosenza** — 9 × 30 × 17 cm, R$ 80; uma opção para presentear quem aprecia vinho. Qual combina mais com a pessoa: organização de bonés ou vinho?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1670,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:P04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "É aniversário da minha amiga que adora café"
+   ],
+   "respostas": [
+    "Para uma amiga que adora café, estas opções organizam as cápsulas e deixam o cantinho do café em destaque: - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140; formato compacto. - **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm, R$ 250; deixa as cápsulas à mostra. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390; acomoda-se junto à cafeteira. Qual faixa de valor você tem em mente?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2987,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quanto custa o porta vinho Cosenza?"
+   ],
+   "respostas": [
+    "O **Porta Vinho em Acrílico Cosenza** custa **R$ 80,00** e mede **9 × 30 × 17 cm**. Ele deixa a garrafa à mostra."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1423,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Qual a medida do organizador de bonés Asti?"
+   ],
+   "respostas": [
+    "O **Organizador de Bonés em Acrílico Asti** mede **29 cm de comprimento × 8 cm de largura × 5 cm de altura**."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1459,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Qual o prazo de produção?"
+   ],
+   "respostas": [
+    "A produção das peças leva de 6 a 8 dias úteis. O prazo de transporte é acrescentado a esse período e varia conforme o CEP; a loja calcula o frete no carrinho."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2185,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tem desconto no Pix?"
+   ],
+   "respostas": [
+    "Sim. No Pix há 5% de desconto; o valor final aparece na página do produto e no checkout."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2069,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Em quantas vezes posso pagar o Organizador Multiuso Siena?"
+   ],
+   "respostas": [
+    "Organizador Multiuso Siena em Acrílico (R$ 550,00) pode ser pago em até 6x de R$ 91,67 sem juros, considerando as condições atuais da loja. No Pix sai por R$ 522,50, com 5% de desconto. As condições finais, com frete e eventuais cupons, aparecem no checkout."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_PARCEL",
+     "guardResult": "FAST",
+     "durationMs": 890,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vocês vendem cadeira gamer de acrílico?"
+   ],
+   "respostas": [
+    "Não encontrei cadeira gamer de acrílico entre os produtos disponíveis na loja. Posso te mostrar outras peças de acrílico para decoração ou organização?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2951,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I07",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Como limpo o acrílico?"
+   ],
+   "respostas": [
+    "Use um pano macio e não abrasivo, de preferência de microfibra. Para sujeira impregnada, lave com água, detergente neutro e esponja macia; depois seque bem. Evite sapólio, solventes, álcool e thinner, pois podem danificar o acrílico."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1822,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:I08",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Qual o valor do frete para São Paulo?"
+   ],
+   "respostas": [
+    "O frete é calculado pela loja no carrinho, conforme o CEP e as opções disponíveis. Você pode conferir o valor ao adicionar os produtos que deseja; o prazo de produção é de 6 a 8 dias úteis, além do transporte."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2148,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Achei caro"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; deixa a maquiagem organizada e à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; também mantém os produtos visíveis, com formato mais amplo. O Cesena é a opção mais compacta; o Ancona oferece mais espaço.",
+    "Entendo; o Cesena mantém a maquiagem à vista e ao alcance, em 30 × 10 × 17 cm. No Pix fica R$ 251,75, ou em até 3x de R$ 88,33 sem juros; uma opção mais acessível são os **Potes Organizadores em Acrílico Matera**, por R$ 175, com 8 × 8 × 11 cm — uma peça menor, em formato de potes. Prefere manter o organizador ou considerar os potes?"
+   ],
+   "cartoesPorResposta": [
+    2,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Potes Organizadores em Acrílico Matera"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2260,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3096,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Demora muito para chegar?"
+   ],
+   "respostas": [
+    "A produção leva de 6 a 8 dias úteis, e o transporte é acrescentado a esse prazo. O tempo total depende do CEP e das condições de frete, calculadas no carrinho."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2299,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "O acrílico não quebra fácil?"
+   ],
+   "respostas": [
+    "O acrílico é um material versátil e durável, mas a loja não confirma que seja resistente a quebras. Para conservar a peça, evite impactos e o contato com objetos afiados ou ásperos."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3721,
+     "tools": [
+      "consultar_loja:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "E se eu não gostar quando chegar?"
+   ],
+   "respostas": [
+    "Você pode exercer o direito de arrependimento em até 7 dias corridos após o recebimento, sem precisar justificar. A peça deve estar sem uso e danos, na embalagem original e com as películas de proteção, quando houver; na primeira solicitação dentro do prazo, a devolução é gratuita."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2274,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do porta vinho Lyon",
+    "Vou pensar"
+   ],
+   "respostas": [
+    "O **Porta Vinho Lyon em Acrílico** mede 33 × 30 × 17 cm e está por R$ 285,00 (de R$ 345,00), com formato pensado para deixar as garrafas à mostra. Toque em **Adicionar ao carrinho** no cartão se quiser incluí-lo.",
+    "Claro, sem pressa. Para você decidir com calma: **Porta Vinho Lyon em Acrílico** — R$ 285,00 (de R$ 345,00), no Pix R$ 270,75 ou até 4x de R$ 71,25 sem juros · 33cm comprimento x 30 cm largura x 17 cm altura. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ],
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1388,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_THINK_SUMMARY",
+     "guardResult": "FAST",
+     "durationMs": 250,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:O06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso organizar meus bonés",
+    "É pequeno demais para minha coleção"
+   ],
+   "respostas": [
+    "- **Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65,00; mantém os bonés organizados e à mostra. - **Caixa em Acrílico Taranto** — 15 × 15 × 18 cm ou 20 × 20 × 30 cm, de R$ 210,00 a R$ 380,00; opção fechada para organizar e decorar.",
+    "Entendo — o Asti mede 29 × 8 × 5 cm e não há uma opção pronta maior desse organizador. Para uma medida personalizada que acomode sua coleção, a equipe pode avaliar o projeto e preparar um orçamento pelo WhatsApp."
+   ],
+   "cartoesPorResposta": [
+    2,
+    0
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Caixa em Acrílico Taranto para Decorar e Organizar"
+    ],
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1654,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1912,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:C01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Qual desses é o maior?",
+    "E o mais barato?",
+    "E aquele primeiro?"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; mantém a maquiagem organizada e à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; opção mais ampla, também para deixar os produtos visíveis.",
+    "O **Ancona** é maior em volume pelas medidas da ficha: 25 × 25 × 22 cm, contra 30 × 10 × 17 cm do **Cesena**. Ele é mais alto e mais largo, embora seja menos comprido.",
+    "Entre as opções que te mostrei, a de menor preço é **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+    "O primeiro é o **Organizador de Maquiagem Ancona em Acrílico**, por R$ 420,00. Preparei o cartão para adicionar 1 unidade; toque em **Adicionar ao carrinho** para confirmar."
+   ],
+   "cartoesPorResposta": [
+    2,
+    2,
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ],
+    [
+     "Organizador de Maquiagem Ancona em Acrílico",
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ],
+    [
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 5403,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 8712,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_PICK_SHOWN",
+     "guardResult": "FAST",
+     "durationMs": 807,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3186,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 2,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "oficial:C02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Me mostra bandejas para servir",
+    "Qual a diferença entre elas?"
+   ],
+   "respostas": [
+    "- **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; formato amplo para servir. - **Bandeja em Acrílico Foggia para Servir** — 40 × 30 × 6 cm, R$ 195; também compõe a decoração à mostra. - **Bandeja em Acrílico Marselha para Mesa** — opções de 50 × 35 a 80 × 45 cm, a partir de R$ 460; três tamanhos para escolher. Toque em **Adicionar ao carrinho** no cartão da opção que preferir.",
+    "A **Lille** é a mais comprida e estreita (50 × 25 cm) e custa R$ 125; a **Foggia** é mais larga e tem borda mais alta (40 × 30 × 6 cm), por R$ 195. A **Marselha** tem base maior e opções de tamanho (50 × 35, 60 × 40 ou 80 × 45 cm), a partir de R$ 460; é indicada para mesa, aparador ou bar."
+   ],
+   "cartoesPorResposta": [
+    3,
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Foggia para Servir",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ],
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Foggia para Servir",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2091,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4043,
+     "tools": [
+      "comparar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:C03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quanto custa o porta vinho Cosenza?",
+    "E ele está disponível?"
+   ],
+   "respostas": [
+    "O **Porta Vinho em Acrílico Cosenza** custa **R$ 80,00** e mede 9 × 30 × 17 cm.",
+    "Sim, o **Porta Vinho em Acrílico Cosenza** está disponível por **R$ 80,00**."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ],
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1815,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3241,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:C04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero ver porta cápsulas",
+    "Qual desses você recomenda?"
+   ],
+   "respostas": [
+    "- **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm, R$ 250; deixa as cápsulas à mostra. - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140; formato compacto de cubo. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390; organiza cápsulas junto à cafeteira. Qual formato combina melhor com seu espaço?",
+    "Eu recomendaria o **Porta Cápsulas em Acrílico Cubo para Café**: é o mais compacto, com 15 × 15 × 15,5 cm, e também o mais acessível, por R$ 140."
+   ],
+   "cartoesPorResposta": [
+    3,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1939,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1054,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:X01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Gostei do Cesena. O que combina com ele?"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; deixa a maquiagem à mostra em formato compacto. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; oferece um formato mais amplo para organizar e visualizar seus produtos.",
+    "Os **Potes Organizadores em Acrílico Matera** combinam com o Cesena por serem do mesmo universo de organização de maquiagem. Toque em **Adicionar ao carrinho** no cartão para incluir."
+   ],
+   "cartoesPorResposta": [
+    2,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ],
+    [
+     "Potes Organizadores em Acrílico Matera"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1577,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1358,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:X02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso organizar meus bonés",
+    "Tem algum maior ou melhor?"
+   ],
+   "respostas": [
+    "**Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65,00; deixa os bonés à mostra e organizados. A Caixa Taranto também organiza, mas é uma opção maior, com variantes de 15 × 15 × 18 cm e 20 × 20 × 30 cm.",
+    "Para organizar bonés, o Asti mede 29 × 8 × 5 cm e não há uma opção pronta maior desse mesmo tipo. A Caixa Taranto é maior, mas a ficha não indica que seja própria para bonés. Se precisa de uma medida especial, posso encaminhar sua solicitação à equipe pelo WhatsApp."
+   ],
+   "cartoesPorResposta": [
+    2,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Caixa em Acrílico Taranto para Decorar e Organizar"
+    ],
+    [
+     "Caixa em Acrílico Taranto para Decorar e Organizar"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1672,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1681,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:X03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quanto custa o porta vinho Cosenza?"
+   ],
+   "respostas": [
+    "O **Porta Vinho em Acrílico Cosenza** custa **R$ 80,00** e mede **9 × 30 × 17 cm**."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1753,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:F01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei da bandeja Lille, quero comprar"
+   ],
+   "respostas": [
+    "A **Bandeja em Acrílico para Servir Lille** (50 × 25 × 5 cm), por R$ 125,00, será adicionada ao carrinho. Toque no botão de confirmação do cartão para concluir."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Servir Lille"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2660,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:F02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero o porta vinho Cosenza, como faço para pagar?"
+   ],
+   "respostas": [
+    "O **Porta Vinho em Acrílico Cosenza** custa R$ 80,00 e mede 9 × 30 × 17 cm. Para comprar, toque em “Adicionar ao carrinho” no cartão e depois em “Finalizar minha compra”; o pagamento é feito no checkout seguro, por cartão com parcelamento ou Pix."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1607,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:F03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de algo para a mesa do jantar de sábado",
+    "Vou levar a primeira opção"
+   ],
+   "respostas": [
+    "Para compor a mesa do jantar, estas opções podem ajudar: - **Apoio de Talher em Acrílico para Mesa** — 8 × 2,5 cm, R$ 13; mantém os talheres apoiados com discrição. - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 cm ou 35 × 35 cm, R$ 125 a R$ 175; organiza itens à mostra. - **Galheteiro em Acrílico para Mesa Noyon** — 17 × 8 × 24 cm ou 17 × 17 × 24 cm, R$ 105 a R$ 165; deixa azeites e vinagres organizados.",
+    "O **Apoio de Talher em Acrílico para Mesa** será adicionado por R$ 13,00. Toque em **Adicionar ao carrinho** no cartão para confirmar."
+   ],
+   "cartoesPorResposta": [
+    3,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Galheteiro em Acrílico para Mesa Noyon",
+     "Apoio de Talher em Acrílico para Mesa"
+    ],
+    [
+     "Apoio de Talher em Acrílico para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1837,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2805,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:F04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; organiza os produtos à mostra em formato compacto. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; opção mais ampla, também pensada para deixar tudo visível. - **Organizador Multiuso Siena em Acrílico** — 55 × 20 × 32 cm, R$ 550; formato maior para organizar e expor seus itens."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico",
+     "Organizador Multiuso Siena em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2100,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "conducao",
+     "verificacao": "contém /carrinho|finalizar|detalhes|comparar|quer que|posso te (mostrar|ajudar|passar)|prefere|gostaria|qual\\b[^?.]{0,30}?\\b(combina|faz mais sentido|atende|se encaixa)|me conta|me diga|toque/i"
+    },
+    {
+     "turno": 1,
+     "competencia": "naturalidade",
+     "verificacao": "contém /carrinho|finalizar|detalhes|comparar|quer que|posso te (mostrar|ajudar|passar)|prefere|gostaria|qual\\b[^?.]{0,30}?\\b(combina|faz mais sentido|atende|se encaixa)|me conta|me diga|toque/i"
+    }
+   ]
+  },
+  {
+   "id": "oficial:H01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "existe algum contato para tirar dúvidas?"
+   ],
+   "respostas": [
+    "Claro! O canal mais rápido para falar com a equipe da Vitre é o nosso WhatsApp oficial — é só tocar no botão abaixo. E, se quiser, sigo com você por aqui mesmo: posso te ajudar a escolher, comparar ou tirar dúvidas sobre qualquer peça."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "CONTACT_CHANNELS",
+     "guardResult": "FAST",
+     "durationMs": 236,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:H02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero falar com uma vendedora"
+   ],
+   "respostas": [
+    "Claro! Você pode falar agora com a equipe da Vitre pelo nosso WhatsApp oficial — é só tocar no botão abaixo. Se preferir que a equipe continue aqui no chat, é só me dizer “pode ser por aqui”. Enquanto isso, sigo à disposição para te ajudar."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "CONTACT_HUMAN_OFFER",
+     "guardResult": "FAST",
+     "durationMs": 187,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:H03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vocês fazem com o logo da minha empresa?"
+   ],
+   "respostas": [
+    "A Vitre avalia peças personalizadas com logo, sujeitas à análise e ao orçamento da equipe. O botão para solicitar orçamento pelo WhatsApp está disponível; por lá, você pode enviar o logo e explicar o que gostaria de personalizar."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2869,
+     "tools": [
+      "encaminhar_whatsapp:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:H04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Meu pedido chegou quebrado"
+   ],
+   "respostas": [
+    "Sinto muito que seu pedido tenha chegado quebrado. Encaminhei o atendimento à equipe para continuar com você; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar seu WhatsApp para continuarmos?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2731,
+     "tools": [
+      "solicitar_atendimento_humano:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:H05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Qual o prazo de produção?"
+   ],
+   "respostas": [
+    "A produção das peças leva de 6 a 8 dias úteis. Esse período não inclui o transporte, que varia conforme o CEP e é calculado no carrinho."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1407,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "oficial:H06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de um organizador com medida diferente, 60 x 30 cm"
+   ],
+   "respostas": [
+    "A Vitre avalia medidas especiais conforme a viabilidade e prepara um orçamento personalizado. O botão para solicitar o orçamento pelo WhatsApp está disponível; a equipe dará continuidade por lá, e a resposta pode não ser imediata."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2625,
+     "tools": [
+      "encaminhar_whatsapp:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero uma bandeja para tomar café da manhã na cama",
+    "Hmm, achei meio caro"
+   ],
+   "respostas": [
+    "A **Bandeja para Cama em Acrílico Toulon** mede 40 × 30 × 25 cm e custa R$ 480,00; é indicada para levar conforto e praticidade ao quarto. Toque em **Adicionar ao carrinho** no cartão para incluí-la.",
+    "Entendo. A bandeja Toulon tem 40 × 30 × 25 cm e é feita em acrílico de 6 mm, para apoiar seu café da manhã na cama. No Pix, fica R$ 456,00; no cartão, até 6x de R$ 80,00 sem juros. É a opção mais acessível dessa categoria: gostaria de seguir com ela?"
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja para Cama em Acrílico Toulon"
+    ],
+    [
+     "Bandeja para Cama em Acrílico Toulon"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 9704,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2718,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "ineditos:V02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do carrinho de make Patrícia",
+    "Está fora do meu orçamento"
+   ],
+   "respostas": [
+    "O **Carrinho de Make Patrícia em Acrílico com Gavetas** está por R$ 1.790,00 e mede 66 × 31 × 23 cm. Se quiser adicioná-lo, toque em **Adicionar ao carrinho** no cartão.",
+    "Entendo. O Patrícia mantém os produtos visíveis e ao alcance das mãos; custa R$ 1.790,00, ou R$ 1.700,50 no Pix, e pode ser parcelado em até 6x de R$ 298,33 sem juros. Uma opção mais acessível é o **Carrinho de Make 2**, por R$ 1.090,00, menor e com medidas de 57 × 30 × 25 cm. Qual deles prefere?"
+   ],
+   "cartoesPorResposta": [
+    2,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Carrinho de Make Patrícia em Acrílico com Gavetas",
+     "Carrinho de Make 2 em Acrílico com Gavetas"
+    ],
+    [
+     "Carrinho de Make Patrícia em Acrílico com Gavetas",
+     "Carrinho de Make 2 em Acrílico com Gavetas"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 6054,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2874,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "ineditos:V03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Achei o porta vinho Lyon caro, tem outro?"
+   ],
+   "respostas": [
+    "Sim, há uma opção mais em conta: **Porta Vinho em Acrílico Cosenza** — R$ 80,00, com 9 × 30 × 17 cm; também deixa a garrafa à mostra. O Lyon mede 33 × 30 × 17 cm e está por R$ 285,00."
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza",
+     "Porta Vinho Lyon em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2418,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do porta cápsulas Terni",
+    "Vou pensar melhor e depois eu volto"
+   ],
+   "respostas": [
+    "O **Porta Cápsulas em Acrílico Terni para Café** mede 22 × 12 × 30 cm e custa R$ 250,00; deixa as cápsulas à mostra e organiza a rotina do café. Se quiser, toque em **Adicionar ao carrinho** no cartão do produto.",
+    "Claro, sem pressa. Para você decidir com calma: **Porta Cápsulas em Acrílico Terni para Café** — R$ 250,00, no Pix R$ 237,50 ou até 3x de R$ 83,33 sem juros · 22cm comprimento x 12cm largura x 30cm altura. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Terni para Café"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Terni para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2510,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_THINK_SUMMARY",
+     "guardResult": "FAST",
+     "durationMs": 352,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vocês têm sapateira de acrílico?"
+   ],
+   "respostas": [
+    "Não encontrei sapateiras de acrílico disponíveis no catálogo. Se quiser, posso buscar organizadores de acrílico para calçados — você procura algo para guardar dentro do armário ou deixar à vista?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3420,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero um porta colar",
+    "Tenho muitos colares, esse vai ser pouco"
+   ],
+   "respostas": [
+    "- **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm, R$ 180; organiza os colares para ficarem à mostra e sem nós. - **Porta Colar Duplo em Acrílico Monza** — 16 × 8,5 × 37 cm, R$ 270; também ajuda a manter os colares organizados e sem nós. O Monza é mais compacto e econômico; o Duplo tem formato maior. Você pode escolher um pelo cartão do produto.",
+    "Para muitos colares, o **Porta Colar Duplo em Acrílico Monza** é a opção mais adequada: mede 16 × 8,5 × 37 cm, contra 10 × 10 × 32 cm do Monza, e custa R$ 90 a mais. Toque em **Adicionar ao carrinho** no cartão do Duplo."
+   ],
+   "cartoesPorResposta": [
+    2,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Colar Monza em Acrílico",
+     "Porta Colar Duplo em Acrílico Monza"
+    ],
+    [
+     "Porta Colar Duplo em Acrílico Monza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2737,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2375,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V07",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de algo para organizar a pia do banheiro do meu apartamento pequeno"
+   ],
+   "respostas": [
+    "Para a pia de um banheiro pequeno, estas opções têm medidas compactas: - **Potes Organizadores em Acrílico Matera** — 8 × 8 × 11 cm; ajudam a manter itens do dia a dia organizados à mostra. R$ 175. - **Caixa em Acrílico Taranto** — a menor mede 15 × 15 × 18 cm; organiza itens na bancada. A partir de R$ 210. Os potes ocupam menos espaço. Você prefere organizar itens pequenos ou guardá-los dentro de uma caixa?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Potes Organizadores em Acrílico Matera",
+     "Caixa em Acrílico Taranto para Decorar e Organizar"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2557,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V08",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo bonito para a mesa de centro da sala"
+   ],
+   "respostas": [
+    "Para decorar a mesa de centro, as bandejas organizam objetos à mostra com leveza e transparência: - **Bandeja Cannes** — 35 × 35 cm ou 25 × 25 cm; de R$ 125 a R$ 175. - **Bandeja Marselha** — de 50 × 35 cm a 80 × 45 cm; de R$ 460 a R$ 835. - **Bandeja Lapidiamond** — 50 × 35 cm ou 40 × 30 cm; de R$ 490 a R$ 680. A Cannes é a opção mais compacta; Marselha oferece as maiores medidas."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Marselha para Mesa",
+     "Bandeja em Acrílico Lapidiamond para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2759,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V09",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero ver porta cápsulas",
+    "Tomo uns três cafés por dia, qual faz mais sentido para mim?"
+   ],
+   "respostas": [
+    "- **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm, R$ 250; deixa as cápsulas à mostra. - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140; formato compacto de cubo. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390; para organizar junto à cafeteira. Qual formato combina melhor com seu espaço?",
+    "Para três cafés por dia, faz sentido priorizar o formato e o espaço disponível, pois a ficha não informa quantas cápsulas cada peça comporta. O **Porta Cápsulas Cubo** é o mais compacto (15 × 15 × 15,5 cm; R$ 140); o **Terni** é mais alto (22 × 12 × 30 cm; R$ 250)."
+   ],
+   "cartoesPorResposta": [
+    3,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3505,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3486,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V10",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero presentear meu sogro que gosta de vinho, até R$ 150"
+   ],
+   "respostas": [
+    "- **Porta Vinho em Acrílico Cosenza** — R$ 80; opção mais diretamente ligada à paixão por vinho. - **Bandeja em Acrílico para Mesa Cannes** — R$ 125; escolha entre 25 × 25 × 8 cm e 35 × 35 × 8 cm para servir ou apoiar itens. - **Porta Lenço ou Papel Toalha em Acrílico** — R$ 145; opção funcional para a mesa, embora menos relacionada ao vinho. O Porta Vinho é a escolha mais temática e acessível; a bandeja oferece mais versatilidade para a mesa."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza",
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Porta Lenço ou Papel Toalha em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2418,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V11",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero um presente para minha chefe, algo elegante"
+   ],
+   "respostas": [
+    "Que especial! Vou adorar te ajudar a escolher um presente para sua chefe. É para alguma ocasião especial?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_GIFT_OCCASION",
+     "guardResult": "FAST",
+     "durationMs": 111,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V12",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vocês parcelam em 10x sem juros?"
+   ],
+   "respostas": [
+    "A Vitre Decor oferece pagamento em até 6x sem juros no cartão, respeitando o valor mínimo de R$ 70,00 por parcela. Se me disser qual peça você quer, eu te passo as parcelas dela. As condições finais, com frete e eventuais cupons, aparecem no checkout."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_PARCEL",
+     "guardResult": "FAST",
+     "durationMs": 255,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V13",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tem cupom de primeira compra?"
+   ],
+   "respostas": [
+    "Não consigo conceder desconto ou cupom por aqui. Quando existe promoção, ela já aparece no preço da página do produto e no checkout. Posso te ajudar a escolher um produto ou chamar alguém da equipe."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "UNVERIFIED_DISCOUNT",
+     "durationMs": 3112,
+     "tools": [
+      "consultar_loja:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V14",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "O organizador de bolsas Catânia cabe quantas bolsas?"
+   ],
+   "respostas": [
+    "A ficha não informa um número exato de bolsas; a capacidade depende do tamanho delas. O Catânia tem divisórias e três comprimentos — 28, 42 ou 48 cm — e acomoda bolsas médias, clutches e carteiras em pé."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3270,
+     "tools": [
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V15",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Oi! Meu nome é Carla, quero organizar meu closet"
+   ],
+   "respostas": [
+    "Para deixar acessórios e bolsas organizados e à mostra: - **Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65,00; mantém os bonés visíveis. - **Organizador de Bolsas em Acrílico Catânia** — opções de 28, 42 ou 48 cm de comprimento, R$ 198,00 a R$ 250,00; acomoda bolsas à mostra. - **Escadinha em Acrílico para Closet Douai** — 39,5 × 30 × 27 cm, R$ 1.390,00; ajuda a alcançar pontos mais altos. O que você gostaria de organizar primeiro?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Organizador de Bolsas em Acrílico Catânia",
+     "Escadinha em Acrílico para Closet Douai"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2651,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V16",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Oi",
+    "Quero ver bandejas",
+    "A segunda é para servir?"
+   ],
+   "respostas": [
+    "Oi! Que bom ter você por aqui! Como posso te ajudar hoje?",
+    "- **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; para servir e organizar. - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 ou 35 × 35 × 8 cm, R$ 125 a R$ 175; formato quadrado para a mesa. - **Bandeja em Acrílico Foggia para Servir** — 40 × 30 × 6 cm, R$ 195; para servir e decorar. Toque em **Ver detalhes** para conferir cada modelo.",
+    "A **Bandeja em Acrílico para Mesa Cannes** tem laterais de 8 cm e formato quadrado (25 × 25 cm ou 35 × 35 cm), mas a ficha não confirma que seja indicada para servir. Para servir, a Lille e a Foggia são modelos identificados para esse uso."
+   ],
+   "cartoesPorResposta": [
+    0,
+    3,
+    3
+   ],
+   "produtosPorResposta": [
+    [],
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Foggia para Servir"
+    ],
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Foggia para Servir"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2403,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3805,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V17",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Comprei semana passada e ainda não recebi"
+   ],
+   "respostas": [
+    "Entendo. Encaminhei seu caso para a equipe continuar o atendimento; a resposta pode não ser imediata. Caso precise sair do site, pode me deixar seu WhatsApp para continuarmos?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4462,
+     "tools": [
+      "solicitar_atendimento_humano:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "ineditos:V18",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Esse acrílico amarela com o tempo?"
+   ],
+   "respostas": [
+    "Pode amarelar ou descolorir se ficar exposto por muito tempo à luz solar direta. Para preservar a peça, evite deixá-la sob sol direto."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1324,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero organizar meu closet"
+   ],
+   "respostas": [
+    "Para organizar o closet, estas opções ajudam a deixar acessórios à mostra: - **Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65,00; mantém os bonés organizados. - **Organizador de Bolsas em Acrílico Catânia** — 28, 42 ou 48 cm de comprimento, R$ 198,00 a R$ 250,00; organiza bolsas à vista. - **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm, R$ 180,00; ajuda a manter os colares sem nós. Você quer organizar principalmente bonés, bolsas ou colares?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Organizador de Bolsas em Acrílico Catânia",
+     "Porta Colar Monza em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 8290,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero organizar meu closet",
+    "O problema são as bolsas, estão todas amontoadas"
+   ],
+   "respostas": [
+    "- **Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65,00; deixa os bonés organizados e à mostra. - **Organizador de Bolsas em Acrílico Catânia** — opções de 28, 42 ou 48 cm de comprimento, a partir de R$ 198,00; organiza bolsas à mostra. - **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm, R$ 180,00; ajuda a manter os colares organizados e sem nós. O que você gostaria de organizar primeiro: bonés, bolsas ou colares?",
+    "O **Organizador de Bolsas em Acrílico Catânia** tem divisórias para acomodar bolsas em pé, ajudando a evitar que amassem ou tombem. Está disponível em 28, 42 ou 48 × 18 × 12 cm, de R$ 198 a R$ 250; qual comprimento cabe na sua prateleira?"
+   ],
+   "cartoesPorResposta": [
+    3,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Organizador de Bolsas em Acrílico Catânia",
+     "Porta Colar Monza em Acrílico"
+    ],
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4359,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 6130,
+     "tools": [
+      "buscar_produtos:ok",
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    },
+    {
+     "turno": 2,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tenho uma prateleira de 30 cm de largura, quero organizar bolsas nela"
+   ],
+   "respostas": [
+    "O **Organizador de Bolsas em Acrílico Catânia** tem variante de 28 × 18 × 12 cm, então cabe na prateleira de 30 cm e foi feito para deixar as bolsas organizadas e à mostra. As opções maiores, de 42 e 48 cm, não cabem. Quer ver os detalhes da variante de 28 cm?"
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3473,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para o lavabo, mas ele é bem pequeno"
+   ],
+   "respostas": [
+    "Para um lavabo pequeno, o **Porta Toalha de Lavabo em Acrílico** é uma opção discreta: ocupa uma base de 20 × 10 cm e organiza as toalhas de visita na bancada. Custa R$ 168,00 e a ficha indica uso também em espaços menores; confira se cabe ao lado da cuba."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Toalha de Lavabo em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3212,
+     "tools": [
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Presente para um casal que adora vinho, uns R$ 300"
+   ],
+   "respostas": [
+    "- **Porta Vinho Lyon em Acrílico** — R$ 285,00; deixa as garrafas à mostra e cabe no seu orçamento. - **Porta Vinho em Acrílico Cosenza** — R$ 80,00; uma opção compacta para expor uma garrafa. - **Bandeja em Acrílico Foggia para Servir** — R$ 195,00; para servir e decorar quando recebem em casa. O Lyon é o presente mais próximo dos R$ 300; prefere que eu prepare esse para o carrinho?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho Lyon em Acrílico",
+     "Porta Vinho em Acrílico Cosenza",
+     "Bandeja em Acrílico Foggia para Servir"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3680,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para a cozinha",
+    "É para guardar cápsulas de café",
+    "Minha bancada é bem estreita"
+   ],
+   "respostas": [
+    "- **Suporte Organizador em Acrílico para Louças Amalfi** — 40, 50 ou 60 cm de comprimento; R$ 530 a R$ 595. Cria um segundo nível para organizar a louçaria. - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm; R$ 140. Organiza cápsulas no cantinho do café. Você procura algo para louças ou para o café?",
+    "Para guardar cápsulas, estas opções têm formatos diferentes: - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm; R$ 140. - **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm; R$ 250. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm; R$ 390, formato baixo para acomodar junto à cafeteira. Qual delas você quer adicionar ao carrinho?",
+    "Para uma bancada estreita, o **Porta Cápsulas Terni** ocupa 12 cm de largura (22 × 12 × 30 cm; R$ 250), enquanto o **Cubo** mede 15 × 15 × 15,5 cm (R$ 140). O Terni é a opção mais estreita; qual deles prefere?"
+   ],
+   "cartoesPorResposta": [
+    2,
+    3,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Suporte Organizador em Acrílico para Louças Amalfi",
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2952,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4505,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4501,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 2,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N07",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Meu orçamento é de até R$ 200",
+    "Quero algo para organizar maquiagem"
+   ],
+   "respostas": [
+    "Combinado, vou considerar até R$ 200,00. O que você procura — para qual ambiente ou uso?",
+    "Para organizar maquiagem na bancada, estas opções estão dentro do seu orçamento: - **Bandeja em Acrílico Forli para Bancada** — 31 × 13 cm, R$ 198; indicada para organizar a bancada. - **Potes Organizadores em Acrílico Matera** — 8 × 8 × 11 cm, R$ 175; uma opção compacta para itens menores. A bandeja oferece uma superfície maior; os potes ocupam menos espaço."
+   ],
+   "cartoesPorResposta": [
+    0,
+    2
+   ],
+   "produtosPorResposta": [
+    [],
+    [
+     "Bandeja em Acrílico Forli para Bancada",
+     "Potes Organizadores em Acrílico Matera"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_BUDGET_ONLY",
+     "guardResult": "FAST",
+     "durationMs": 681,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3470,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N08",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de 10 porta guardanapos para um evento"
+   ],
+   "respostas": [
+    "Para 10 unidades, a melhor opção é o **Porta Guardanapo em Acrílico Crotone**, disponível em 14,5 × 14,5 × 5 cm por R$ 165 cada ou 18 × 18 × 5 cm por R$ 195 cada. A transparência e o formato para guardanapos de papel ficam bem à mostra na mesa do evento. Qual tamanho prefere?"
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Guardanapo em Acrílico Crotone"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2874,
+     "tools": [
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N09",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vou receber amigos para um jantar no sábado, quero deixar a mesa bonita"
+   ],
+   "respostas": [
+    "Para montar uma mesa bonita e organizada, estas bandejas podem destacar bebidas, taças ou pequenos itens: - **Bandeja Cannes** — 25×25 cm, R$ 125; compacta para um arranjo central. - **Bandeja Lapidiamond** — 40×30 cm, R$ 490; leva itens da bancada à mesa. - **Bandeja Marselha** — 50×35 cm, R$ 460; base ampla para servir e decorar. Qual tamanho combina melhor com o espaço da sua mesa?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Lapidiamond para Mesa",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 5780,
+     "tools": [
+      "buscar_produtos:ok",
+      "detalhar_produto:ok",
+      "detalhar_produto:ok",
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N10",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Me ajuda a escolher algo bonito pra casa",
+    "Para a sala"
+   ],
+   "respostas": [
+    "Para decorar e organizar diferentes cantos da casa, estas peças têm visual leve e transparente: - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 cm ou 35 × 35 cm; ajuda a reunir objetos à mostra. - **Potes Organizadores em Acrílico Matera** — 8 × 8 × 11 cm; deixam itens do dia a dia organizados e visíveis. - **Suporte de Chuveiro em Acrílico Florença** — 21 × 11 × 28 cm; organiza shampoos e sabonetes no box. Qual ambiente você quer renovar?",
+    "Para a sala, eu consideraria estas opções em acrílico: - **Caixa em Acrílico Taranto para Decorar e Organizar** — 15 × 15 × 18 cm ou 20 × 20 × 30 cm; ajuda a organizar e expor objetos. - **Banco em Acrílico Grenoble para Quarto e Sala** — 50 × 25 × 58 cm; pode funcionar como assento ou apoio. - **Aparador em Acrílico Cahors para Sala e Hall** — 110 × 80 × 40 cm; uma peça maior para o ambiente. Você procura algo para decorar ou precisa de um móvel funcional?"
+   ],
+   "cartoesPorResposta": [
+    3,
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Potes Organizadores em Acrílico Matera",
+     "Suporte de Chuveiro em Acrílico Florença"
+    ],
+    [
+     "Caixa em Acrílico Taranto para Decorar e Organizar",
+     "Banco em Acrílico Grenoble para Quarto e Sala",
+     "Aparador em Acrílico Cahors para Sala e Hall"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3813,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3705,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    },
+    {
+     "turno": 2,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N11",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Serve para guardar perfumes?"
+   ],
+   "respostas": [
+    "Sim. O **Organizador Multiuso Siena em Acrílico** (55 × 20 × 32 cm; R$ 550,00) é indicado para perfumes e cosméticos, com estrutura vertical em diferentes níveis. O **Carrinho de Make 2 em Acrílico com Gavetas** (57 × 30 × 25 cm; R$ 1.090,00) tem bandeja superior indicada para perfumes e gavetas para maquiagens e acessórios."
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador Multiuso Siena em Acrílico",
+     "Carrinho de Make 2 em Acrílico com Gavetas"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4462,
+     "tools": [
+      "buscar_produtos:ok",
+      "detalhar_produto:ok",
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa2:N12",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Trabalho em home office e minha mesa vive bagunçada"
+   ],
+   "respostas": [
+    "Para manter materiais de trabalho organizados e à vista no home office, estas opções podem ajudar: - **Organizador em Acrílico com Alça Tool Box** — 32 × 16 × 33 cm, R$ 265; indicado para cadernos, tablets e materiais de escritório. - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 × 8 cm, R$ 125; reúne objetos pequenos numa bandeja compacta. - **Bandeja em Acrílico Lapidiamond para Mesa** — 40 × 30 cm, R$ 490; opção maior para organizar itens de apoio. Qual delas combina melhor com o espaço "
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador em Acrílico com Alça Tool Box",
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Lapidiamond para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4477,
+     "tools": [
+      "buscar_produtos:ok",
+      "detalhar_produto:ok",
+      "detalhar_produto:ok",
+      "detalhar_produto:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N13",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "É para guardar cápsulas de café"
+   ],
+   "respostas": [
+    "- **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140,00; formato compacto. - **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm, R$ 250,00; formato vertical. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390,00; formato baixo, para acomodar junto à cafeteira."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3468,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N14",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tenho uma bancada com 20 cm livres e quero algo para as cápsulas de café"
+   ],
+   "respostas": [
+    "Para caber nos 20 cm, estas opções têm medidas compatíveis: - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm; formato compacto para deixar as cápsulas à mostra. R$ 140,00. - **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm; não cabe no espaço de 20 cm de comprimento. R$ 250,00. O Cubo é a opção que se encaixa na bancada. Toque em “Adicionar ao carrinho” no cartão se quiser comprá-lo."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1675,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa2:N15",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Dá pra colocar canetas?"
+   ],
+   "respostas": [
+    "Não há ficha que confirme o uso para canetas, então não consigo garantir. Para sugerir algo pelas medidas, qual o tamanho ou a quantidade de canetas que você quer guardar?"
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3525,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do Organizador de Maquiagem Cesena. O que combina com ele?"
+   ],
+   "respostas": [
+    "Os **Potes Organizadores em Acrílico Matera** combinam com o Cesena por serem do mesmo universo de organização de maquiagem e acessórios. Toque em **Adicionar ao carrinho** no cartão para incluí-los."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Potes Organizadores em Acrílico Matera"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 7485,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa3:E02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vou levar o Porta Vinho Lyon"
+   ],
+   "respostas": [
+    "O **Porta Vinho Lyon em Acrílico** será adicionado por R$ 285,00. Toque no botão de confirmação do cartão para incluí-lo no carrinho."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3336,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero montar o cantinho do café"
+   ],
+   "respostas": [
+    "Para o cantinho do café, encontrei três opções de porta-cápsulas — escolha conforme o espaço disponível: - **Porta Cápsulas para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390; organiza as cápsulas junto à cafeteira. - **Porta Cápsulas Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140; formato compacto para deixar o café à mostra. - **Porta Cápsulas Terni para Café** — 22 × 12 × 30 cm, R$ 250; organiza as cápsulas na vertical. Qual deles combina melhor com seu espaço?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena",
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico Terni para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 4313,
+     "tools": [
+      "montar_combinacao:ITENS_SUBSTITUTOS"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "etapa3:E04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero montar a organização da penteadeira gastando até R$ 500 no total"
+   ],
+   "respostas": [
+    "Para manter o total dentro do seu orçamento, estas são duas opções para a penteadeira: - **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; formato mais estreito para organizar a maquiagem. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; formato mais amplo para deixar os itens à mostra. Qual deles prefere?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3588,
+     "tools": [
+      "montar_combinacao:ITENS_SUBSTITUTOS"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do Porta Colar Monza. Tem algum melhor?"
+   ],
+   "respostas": [
+    "Sim: o Porta Colar Duplo em Acrílico Monza tem 16 × 8,5 × 37 cm, em vez de 10 × 10 × 32 cm, oferecendo mais largura e altura para organizar colares. Custa R$ 270,00, diferença de R$ 90,00."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Colar Duplo em Acrílico Monza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1624,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Meu limite é R$ 200. Gostei do Porta Colar Monza, tem um maior?"
+   ],
+   "respostas": [
+    "Não há uma opção pronta maior do Porta Colar Monza até R$ 200. Se precisar de uma medida especial, posso encaminhar seu pedido à equipe pelo WhatsApp."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "MEASURE_STRIPPED_1",
+     "durationMs": 1522,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E07",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero o porta vinho mais simples que vocês tiverem"
+   ],
+   "respostas": [
+    "O mais simples é o **Porta Vinho em Acrílico Cosenza**: R$ 80,00, com 9 × 30 × 17 cm, para apoiar uma garrafa à mostra. Toque em **Adicionar ao carrinho** no cartão se quiser seguir com ele."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1979,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E08",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Gostei do Cesena",
+    "Vou pensar"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; compacto e deixa os produtos à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; formato mais amplo para organizar e visualizar a maquiagem. Qual combina melhor com o espaço que você tem?",
+    "O **Cesena** mede 30 × 10 × 17 cm e custa R$ 265. Se quiser comprar, toque em **Adicionar ao carrinho** no cartão do produto.",
+    "Claro, sem pressa. Para você decidir com calma: **Organizador de Maquiagem em Acrílico Cesena** — R$ 265,00, no Pix R$ 251,75 ou até 3x de R$ 88,33 sem juros · 30cm comprimento x 10cm largura x 17cm altura. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho."
+   ],
+   "cartoesPorResposta": [
+    2,
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2030,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1695,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_THINK_SUMMARY",
+     "guardResult": "FAST",
+     "durationMs": 327,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E09",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Gostei do porta vinho Lyon",
+    "Vou pensar melhor, obrigada"
+   ],
+   "respostas": [
+    "O **Porta Vinho Lyon em Acrílico** mede 33 × 30 × 17 cm e está por R$ 285,00. Toque em **Adicionar ao carrinho** no cartão para incluí-lo.",
+    "Claro, sem pressa. Para você decidir com calma: **Porta Vinho Lyon em Acrílico** — R$ 285,00 (de R$ 345,00), no Pix R$ 270,75 ou até 4x de R$ 71,25 sem juros · 33cm comprimento x 30 cm largura x 17 cm altura. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ],
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2922,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    },
+    {
+     "stopReason": "FAST_THINK_SUMMARY",
+     "guardResult": "FAST",
+     "durationMs": 209,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E10",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero o porta vinho Cosenza, como finalizo a compra?"
+   ],
+   "respostas": [
+    "O cartão do **Porta Vinho em Acrílico Cosenza** está pronto para adicionar ao carrinho por R$ 80,00. Toque em **Adicionar ao carrinho**; depois, escolha **Finalizar minha compra** no cartão do carrinho para seguir ao checkout oficial."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3168,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E11",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero o porta vinho Cosenza",
+    "Pronto, adicionei. E agora?"
+   ],
+   "respostas": [
+    "O **Porta Vinho em Acrílico Cosenza** custa R$ 80,00 e mede 9 × 30 × 17 cm. Toque em **Adicionar ao carrinho** no cartão para incluí-lo.",
+    "Agora toque em **Finalizar minha compra** no cartão do carrinho para seguir ao checkout oficial e concluir o pedido."
+   ],
+   "cartoesPorResposta": [
+    1,
+    0
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ],
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2851,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2669,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E12",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quanto custa o organizador de bonés Asti?"
+   ],
+   "respostas": [
+    "O **Organizador de Bonés em Acrílico Asti** custa **R$ 65,00** e mede **29 × 8 × 5 cm**."
+   ],
+   "cartoesPorResposta": [
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2402,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E13",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Posso pagar no Pix?"
+   ],
+   "respostas": [
+    "Sim. O pagamento é feito pelo checkout seguro da loja, e o Pix tem 5% de desconto; o valor final aparece na página do produto e no checkout."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2108,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E14",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Vou levar o Porta Vinho Lyon",
+    "Não quero mais nada, só ele mesmo"
+   ],
+   "respostas": [
+    "O **Porta Vinho Lyon em Acrílico** custa R$ 285,00 e mede 33 × 30 × 17 cm. Toque no botão do cartão para confirmar e adicioná-lo ao carrinho.",
+    "Claro, só o Porta Vinho Lyon. Toque em **Adicionar ao carrinho** no cartão; depois, selecione **Finalizar minha compra** para seguir ao checkout."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ],
+    [
+     "Porta Vinho Lyon em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2815,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2959,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa3:E15",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso organizar minhas bolsas e também meus colares"
+   ],
+   "respostas": [
+    "- **Organizador de Bolsas em Acrílico Catânia** — 28, 42 ou 48 cm de comprimento; R$ 198 a R$ 250. Deixa as bolsas organizadas e à mostra. - **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm; R$ 180. Organiza os colares sem nós. - **Porta Colar Duplo Monza** — 16 × 8,5 × 37 cm; R$ 270. Tem espaço para organizar colares em dois suportes. Qual opção de porta-colar prefere?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bolsas em Acrílico Catânia",
+     "Porta Colar Monza em Acrílico",
+     "Porta Colar Duplo em Acrílico Monza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2915,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:Q01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero ver bandejas"
+   ],
+   "respostas": [
+    "- **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; para servir e organizar à mostra. - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 ou 35 × 35 cm, a partir de R$ 125; formato quadrado para a mesa. - **Bandeja em Acrílico Foggia para Servir** — 40 × 30 × 6 cm, R$ 195; para servir e decorar. Qual delas você quer conhecer melhor?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Foggia para Servir"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 5493,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:Q02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Oi, estou procurando algo para organizar minha penteadeira"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem Cesena** — 30 × 10 × 17 cm, R$ 265; deixa os produtos à vista e organizados. - **Organizador de Maquiagem Ancona** — 25 × 25 × 22 cm, R$ 420; opção mais ampla para organizar a penteadeira."
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1359,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:Q03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de algo para o meu bar em casa"
+   ],
+   "respostas": [
+    "- **Carrinho Bar em Acrílico Siena com Rodízios** — 62 × 40 × 71 cm, R$ 2.150; uma opção móvel para organizar o bar. - **Porta Vinho Lyon em Acrílico** — 33 × 30 × 17 cm, R$ 285; acomoda garrafas à mostra. - **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; para servir e organizar bebidas."
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Carrinho Bar em Acrílico Siena com Rodízios",
+     "Porta Vinho Lyon em Acrílico",
+     "Bandeja em Acrílico para Servir Lille"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2853,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:Q04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Me mostra bandejas para servir",
+    "Qual a diferença entre elas?"
+   ],
+   "respostas": [
+    "- **Bandeja em Acrílico para Servir Lille** — 50 × 25 × 5 cm, R$ 125; formato alongado para servir. - **Bandeja em Acrílico Foggia para Servir** — 40 × 30 × 6 cm, R$ 195; mais larga para apoiar itens. - **Bandeja em Acrílico Marselha para Mesa** — opções de 50 × 35, 60 × 40 ou 80 × 45 cm, a partir de R$ 460; escolha entre três tamanhos. Toque em **Adicionar ao carrinho** no cartão da opção que preferir.",
+    "A diferença principal é o tamanho e o uso: **Lille** (50 × 25 × 5 cm, R$ 125) é mais estreita; **Foggia** (40 × 30 × 6 cm, R$ 195) é mais larga e indicada para servir taças, garrafa ou petiscos; **Marselha** tem bordas de 6 cm e três tamanhos, de 50 × 35 a 80 × 45 cm (R$ 460 a R$ 835), para uma base maior na mesa ou no aparador. Todas são de acrílico cristalino."
+   ],
+   "cartoesPorResposta": [
+    3,
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Foggia para Servir",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ],
+    [
+     "Bandeja em Acrílico para Servir Lille",
+     "Bandeja em Acrílico Foggia para Servir",
+     "Bandeja em Acrílico Marselha para Mesa"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1637,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3270,
+     "tools": [
+      "comparar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:Q05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para o lavabo, mas ele é bem pequeno"
+   ],
+   "respostas": [
+    "Para um lavabo pequeno, estas opções ocupam pouco espaço na bancada: - **Potes Organizadores em Acrílico Matera** — 8 × 8 × 11 cm, R$ 175; formato compacto para organizar itens. - **Caixa em Acrílico Taranto para Decorar e Organizar** — opção de 15 × 15 × 18 cm, a partir de R$ 210; para guardar itens sem deixá-los expostos. - **Porta Toalha de Lavabo em Acrílico** — 20 × 10 × 37 cm, R$ 168; organiza toalhas de visita. Qual desses usos combina mais com o que você precisa?"
+   ],
+   "cartoesPorResposta": [
+    3
+   ],
+   "produtosPorResposta": [
+    [
+     "Potes Organizadores em Acrílico Matera",
+     "Caixa em Acrílico Taranto para Decorar e Organizar",
+     "Porta Toalha de Lavabo em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2539,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "recomendacao",
+     "verificacao": "não contém /^[\\s\\S]{451,}$/i"
+    },
+    {
+     "turno": 1,
+     "competencia": "necessidades",
+     "verificacao": "não contém /^[\\s\\S]{451,}$/i"
+    }
+   ]
+  },
+  {
+   "id": "etapa4:Q06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso de um porta colar"
+   ],
+   "respostas": [
+    "- **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm, R$ 180; organiza os colares sem nós. - **Porta Colar Duplo em Acrílico Monza** — 16 × 8,5 × 37 cm, R$ 270; formato duplo para deixar as joias à mostra. O Monza está em oferta, de R$ 220 por R$ 180. Qual deles prefere?"
+   ],
+   "cartoesPorResposta": [
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Colar Monza em Acrílico",
+     "Porta Colar Duplo em Acrílico Monza"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1540,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Qual desses é o mais barato?",
+    "Agora quero ver porta vinho",
+    "E o mais barato desses?",
+    "Voltando à maquiagem, quanto era o Cesena?",
+    "Quero esse"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; deixa os produtos à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; formato mais amplo para organizar e visualizar os itens. O Cesena é mais compacto; o Ancona tem mais espaço nas dimensões. Você prefere algo compacto ou mais amplo?",
+    "Entre as opções que te mostrei, a de menor preço é **Organizador de Maquiagem em Acrílico Cesena**, por R$ 265,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+    "- **Porta Vinho Lyon em Acrílico** — 33 × 30 × 17 cm, R$ 285,00; deixa as garrafas à mostra. - **Porta Vinho em Acrílico Cosenza** — 9 × 30 × 17 cm, R$ 80,00; apoia uma garrafa para deixá-la à vista. O Cosenza é a opção mais econômica; o Lyon tem maior comprimento.",
+    "Entre as opções que te mostrei, a de menor preço é **Porta Vinho em Acrílico Cosenza**, por R$ 80,00. Se quiser, te passo mais detalhes dela ou ajudo a colocar no carrinho.",
+    "O **Organizador de Maquiagem em Acrílico Cesena** estava por **R$ 265,00**.",
+    "O **Organizador de Maquiagem em Acrílico Cesena** será adicionado por R$ 265,00. Toque em **Adicionar ao carrinho** no cartão para confirmar."
+   ],
+   "cartoesPorResposta": [
+    2,
+    1,
+    2,
+    1,
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ],
+    [
+     "Porta Vinho Lyon em Acrílico",
+     "Porta Vinho em Acrílico Cosenza"
+    ],
+    [
+     "Porta Vinho em Acrílico Cosenza"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1987,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_PICK_SHOWN",
+     "guardResult": "FAST",
+     "durationMs": 15,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1392,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_PICK_SHOWN",
+     "guardResult": "FAST",
+     "durationMs": 21,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2058,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2674,
+     "tools": [
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Preciso organizar meus bonés",
+    "E para colares, o que vocês têm?",
+    "Aquele organizador de bonés que você mostrou primeiro, quanto custa?"
+   ],
+   "respostas": [
+    "**Organizador de Bonés em Acrílico Asti** — 29 × 8 × 5 cm, R$ 65; deixa os bonés à mostra e organizados. **Caixa em Acrílico Taranto** — 15 × 15 × 18 cm ou 20 × 20 × 30 cm, de R$ 210 a R$ 380; opção fechada para organizar e decorar. O Asti foi feito especificamente para bonés. Você prefere esse ou a caixa?",
+    "- **Porta Colar Monza em Acrílico** — 10 × 10 × 32 cm, R$ 180 (de R$ 220); mantém os colares à mostra e ajuda a evitar nós. - **Porta Colar Duplo em Acrílico Monza** — 16 × 8,5 × 37 cm, R$ 270; opção dupla para organizar os colares à mostra.",
+    "O **Organizador de Bonés em Acrílico Asti** custa **R$ 65,00**. Mede 29 × 8 × 5 cm."
+   ],
+   "cartoesPorResposta": [
+    2,
+    2,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bonés em Acrílico Asti",
+     "Caixa em Acrílico Taranto para Decorar e Organizar"
+    ],
+    [
+     "Porta Colar Monza em Acrílico",
+     "Porta Colar Duplo em Acrílico Monza"
+    ],
+    [
+     "Organizador de Bonés em Acrílico Asti"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1305,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1378,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2155,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero ver porta cápsulas",
+    "Me fala mais do segundo",
+    "Na verdade, quero algo para a mesa do jantar",
+    "Quanto custa o primeiro que você mostrou agora?"
+   ],
+   "respostas": [
+    "- **Porta Cápsulas em Acrílico Terni para Café** — 22 × 12 × 30 cm, R$ 250; deixa as cápsulas à mostra. - **Porta Cápsulas em Acrílico Cubo para Café** — 15 × 15 × 15,5 cm, R$ 140; formato compacto de cubo. - **Porta Cápsulas em Acrílico para Cafeteira Cesena** — 33 × 32 × 7 cm, R$ 390; fica junto à cafeteira. Qual deles você quer ver melhor?",
+    "O **Porta Cápsulas em Acrílico Cubo para Café** custa R$ 140 e mede 15 × 15 × 15,5 cm. O formato compacto em cubo pode ser uma boa opção se você busca uma peça menor para organizar as cápsulas.",
+    "Para a mesa de jantar, estas opções podem ajudar a organizar e decorar: - **Bandeja em Acrílico para Mesa Cannes** — 25 × 25 ou 35 × 35 cm, altura de 8 cm; de R$ 125 a R$ 175. - **Bandeja em Acrílico Lapidiamond para Mesa** — 40 × 30 ou 50 × 35 cm; de R$ 490 a R$ 680. A Cannes é mais compacta e acessível; a Lapidiamond oferece formatos maiores para deixar itens à mostra.",
+    "A **Bandeja em Acrílico para Mesa Cannes** custa de R$ 125 a R$ 175, conforme o tamanho escolhido."
+   ],
+   "cartoesPorResposta": [
+    3,
+    1,
+    2,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Porta Cápsulas em Acrílico Terni para Café",
+     "Porta Cápsulas em Acrílico Cubo para Café",
+     "Porta Cápsulas em Acrílico para Cafeteira Cesena"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ],
+    [
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Bandeja em Acrílico Lapidiamond para Mesa"
+    ],
+    [
+     "Bandeja em Acrílico para Mesa Cannes"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2037,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1479,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2335,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1043,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar bolsas",
+    "Quais tamanhos tem?",
+    "O de 42 cabe numa prateleira de 45 cm?",
+    "Então quero o de 42"
+   ],
+   "respostas": [
+    "- **Organizador de Bolsas em Acrílico Catânia** — 28, 42 ou 48 cm de comprimento; de R$ 198 a R$ 250. Deixa as bolsas organizadas e à mostra. Qual comprimento atende melhor ao espaço que você tem?",
+    "O Organizador de Bolsas em Acrílico Catânia está disponível em três comprimentos: 28, 42 e 48 cm. Todos têm 18 cm de largura e 12 cm de altura.",
+    "Sim: o Organizador de Bolsas em Acrílico Catânia de 42 cm cabe nos 45 cm, com 3 cm de folga no comprimento. A variante é 42x18x12, por R$ 230,00 — confira também a profundidade da sua prateleira.",
+    "Vou preparar 1 Organizador de Bolsas em Acrílico Catânia, na medida 42x18x12 cm, por R$ 230,00. Toque em **Adicionar ao carrinho** no cartão para confirmar."
+   ],
+   "cartoesPorResposta": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ],
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ],
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ],
+    [
+     "Organizador de Bolsas em Acrílico Catânia"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1154,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 948,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_FIT",
+     "guardResult": "FAST",
+     "durationMs": 11,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3796,
+     "tools": [
+      "detalhar_produto:ok",
+      "propor_carrinho:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Oi",
+    "Quero um presente para minha irmã",
+    "É aniversário dela",
+    "Uns R$ 150",
+    "Ela gosta de café"
+   ],
+   "respostas": [
+    "Oi! Que bom ter você por aqui! Como posso te ajudar hoje?",
+    "Que especial! Vou adorar te ajudar a escolher um presente para sua irmã. É para alguma ocasião especial?",
+    "Que especial! E quanto você está pensando em investir no presente?",
+    "Dentro do seu orçamento, estas são boas opções: - **Porta Vinho em Acrílico Cosenza** — R$ 80; 9 × 30 × 17 cm, uma opção mais acessível. - **Bandeja em Acrílico para Mesa Cannes** — R$ 125; 25 × 25 × 8 cm ou 35 × 35 × 8 cm, para decorar e organizar a mesa. - **Porta Lenço ou Papel Toalha em Acrílico** — R$ 145; 25 × 12 × 8 cm, uma opção mais próxima do valor que você mencionou. Qual delas combina mais com ela?",
+    "**Porta Cápsulas em Acrílico Cubo para Café** — R$ 140, 15 × 15 × 15,5 cm. Organiza as cápsulas e deixa o café à mostra, um presente ligado ao gosto dela. Quer que eu te ajude a colocar no carrinho?"
+   ],
+   "cartoesPorResposta": [
+    0,
+    0,
+    0,
+    3,
+    1
+   ],
+   "produtosPorResposta": [
+    [],
+    [],
+    [],
+    [
+     "Porta Vinho em Acrílico Cosenza",
+     "Bandeja em Acrílico para Mesa Cannes",
+     "Porta Lenço ou Papel Toalha em Acrílico"
+    ],
+    [
+     "Porta Cápsulas em Acrílico Cubo para Café"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FAST_GIFT_OCCASION",
+     "guardResult": "FAST",
+     "durationMs": 10,
+     "tools": []
+    },
+    {
+     "stopReason": "FAST_GIFT_BUDGET",
+     "guardResult": "FAST",
+     "durationMs": 37,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1762,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2755,
+     "tools": [
+      "buscar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "etapa4:L06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Quero algo para organizar maquiagem",
+    "Compara esses dois primeiros pra mim"
+   ],
+   "respostas": [
+    "- **Organizador de Maquiagem em Acrílico Cesena** — 30 × 10 × 17 cm, R$ 265; deixa a maquiagem à mostra. - **Organizador de Maquiagem Ancona em Acrílico** — 25 × 25 × 22 cm, R$ 420; também organiza os produtos à vista. - **Organizador Multiuso Siena em Acrílico** — 55 × 20 × 32 cm, R$ 550; opção maior para organizar e deixar tudo à mostra. O Cesena é o mais compacto. Qual deles combina melhor com o espaço que você tem?",
+    "O **Cesena** custa R$ 265 e mede 30 × 10 × 17 cm; é mais estreito e baixo. O **Ancona** custa R$ 420 e mede 25 × 25 × 22 cm, com acrílico de 4 mm; ocupa mais espaço na largura e na altura. Ambos têm vários compartimentos para maquiagem à vista."
+   ],
+   "cartoesPorResposta": [
+    3,
+    2
+   ],
+   "produtosPorResposta": [
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico",
+     "Organizador Multiuso Siena em Acrílico"
+    ],
+    [
+     "Organizador de Maquiagem em Acrílico Cesena",
+     "Organizador de Maquiagem Ancona em Acrílico"
+    ]
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 1740,
+     "tools": []
+    },
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2600,
+     "tools": [
+      "comparar_produtos:ok"
+     ]
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "o04:R01",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "E se eu não gostar quando chegar?"
+   ],
+   "respostas": [
+    "Você tem 7 dias corridos após o recebimento para desistir, sem precisar justificar. A peça deve estar sem uso e sem danos, na embalagem original e com as películas de proteção, quando houver; na primeira solicitação dentro do prazo, a devolução é gratuita. Para um caso específico, a equipe pode orientar você."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 7621,
+     "tools": []
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "o04:R02",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Posso devolver?"
+   ],
+   "respostas": [
+    "Sim. Você pode desistir da compra em até 7 dias corridos após o recebimento, sem precisar justificar. Na primeira solicitação dentro desse prazo, a devolução é gratuita; o produto deve estar sem uso e danos, na embalagem original e com as películas de proteção, quando houver."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2820,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "o04:R03",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Posso desistir da compra?"
+   ],
+   "respostas": [
+    "Sim. Você pode desistir em até 7 dias corridos após receber o produto, sem justificar. Ele deve estar sem sinais de uso ou danos e ser devolvido na embalagem original, com as películas de proteção, quando houver. A primeira devolução solicitada dentro do prazo é gratuita."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 3202,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "o04:R04",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Qual o prazo para devolver?"
+   ],
+   "respostas": [
+    "Você tem 7 dias corridos a partir do recebimento para solicitar a devolução, sem precisar justificar. Na primeira solicitação dentro desse prazo, a devolução é gratuita; o produto deve estar sem uso e danos, na embalagem original e com as películas de proteção, quando houver."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2809,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  },
+  {
+   "id": "o04:R05",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "E se o produto chegar quebrado?"
+   ],
+   "respostas": [
+    "Se chegar quebrado, fale com a equipe pelo WhatsApp e envie fotos do produto. Defeitos de fabricação têm garantia de 90 dias, conforme a política da loja. A equipe continua o atendimento; a resposta pode não ser imediata."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 6349,
+     "tools": [
+      "solicitar_atendimento_humano:ok"
+     ]
+    }
+   ],
+   "falhasRegua": [
+    {
+     "turno": 1,
+     "competencia": "latencia_custo",
+     "verificacao": "resposta ≤ 8 s"
+    }
+   ]
+  },
+  {
+   "id": "o04:R06",
+   "origem": "avaliacao_sintetica",
+   "falasVisitante": [
+    "Tem garantia?"
+   ],
+   "respostas": [
+    "Sim. Defeitos de fabricação têm garantia de 90 dias, conforme a política da loja; esse prazo não limita direitos previstos em lei. Se notar um defeito, fale com a equipe pelo WhatsApp e envie fotos."
+   ],
+   "cartoesPorResposta": [
+    0
+   ],
+   "produtosPorResposta": [
+    []
+   ],
+   "turnos": [
+    {
+     "stopReason": "FINAL_TEXT",
+     "guardResult": "OK",
+     "durationMs": 2733,
+     "tools": []
+    }
+   ],
+   "falhasRegua": []
+  }
+ ]
+}
