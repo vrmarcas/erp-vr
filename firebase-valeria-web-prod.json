@@ -8,8 +8,17 @@
         "node scripts/guard_deploy_branch.js",
         "node scripts/vitre_web_chat/guard_valeria_web_prod_deploy.js"
       ],
-      "postdeploy": ["node scripts/vitre_web_chat/verify_valeria_web_prod.js"],
-      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+      "postdeploy": [
+        "node scripts/vitre_web_chat/verify_valeria_web_prod.js",
+        "node scripts/assert_chatvolt_fechado.js"
+      ],
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
     }
   ]
 }

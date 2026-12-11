@@ -1,0 +1,12 @@
+{
+  "bindings": [
+    {
+      "members": [
+        "allUsers"
+      ],
+      "role": "roles/cloudfunctions.invoker"
+    }
+  ],
+  "etag": "BwZZrm7h_Fc=",
+  "version": 1
+}
