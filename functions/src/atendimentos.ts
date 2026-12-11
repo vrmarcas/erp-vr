@@ -19,13 +19,13 @@
  * usada por compras/estoque/produção/vitre.
  */
 
+import { checkHandoffAuth, HANDOFF_SECRET_NAME } from "./handoff_auth";
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import axios from "axios";
 import { getCallerVerificado, requireRole, requireAtendimentoAuthorized, acquireIdem, writeAudit, parseDoc } from "./auth_helper";
 import { ChatVoltProvider, VALERIA_AGENT_ID, VALERIA_ORGANIZATION_ID } from "./chatvolt_provider";
 import { AIProvider } from "./ai_provider";
-import { checkAuth } from "./valeria";
 import { detectCommercialIntent } from "./commercial_intent";
 import { extrairIdentidade } from "./identity_detector";
 import { detectHumanHandoff } from "./handoff_detector";
@@ -1443,10 +1443,11 @@ export const atdSolicitarHumano = functions.https.onCall(async (data, context) =
 // acquireIdem cobre retry de rede da própria ValerIA (mesma chamada
 // reenviada); a transação em solicitarHumanoCore cobre concorrência real
 // entre chamadas diferentes (Teste D).
-export const atdSolicitarHumanoValeria = functions.https.onRequest(async (req, res) => {
+export const atdSolicitarHumanoValeria = functions.runWith({ secrets: [HANDOFF_SECRET_NAME] }).https.onRequest(async (req, res) => {
   res.set("Access-Control-Allow-Origin", "*");
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
-  if (!(await checkAuth(req, res))) return;
+  // Fase 5: credencial própria do handoff (aceita também a legada durante a migração; o log diz qual foi usada).
+  if (!(await checkHandoffAuth(req, res))) return;
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "Método não permitido" }); return; }
 
   const body = req.body as { conversationId?: string; organizationId?: string; motivo?: string; requestId?: string };

@@ -68,6 +68,8 @@ export async function checkAuth(req: functions.https.Request, res: functions.Res
     res.status(401).json({ ok: false, error: "Token inválido" });
     return false;
   }
+  // Fase 5: telemetria da descontinuação do ChatVolt — quem ainda usa a credencial legada (nunca o valor).
+  console.warn(`[auth-legado] ${process.env.K_SERVICE || process.env.FUNCTION_TARGET || "valeria"} autenticou com erp_vr/valeria_config`);
   return true;
 }
 

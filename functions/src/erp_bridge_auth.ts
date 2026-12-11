@@ -111,5 +111,7 @@ export async function checkAuthBridgeOrLegacy(req: functions.https.Request, res:
     res.status(401).json({ ok: false, error: "Token inválido" });
     return false;
   }
+  // Fase 5: telemetria da migração — registra quando a credencial LEGADA foi usada (nunca o valor).
+  if (token !== bridgeSecret) console.warn(`[auth-legado] ${process.env.K_SERVICE || process.env.FUNCTION_TARGET || "ponte"} autenticou com erp_vr/valeria_config`);
   return true;
 }

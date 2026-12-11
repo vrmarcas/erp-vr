@@ -25,11 +25,16 @@ function describe(fn) {
   const j = await r.json().catch(() => ({}));
   ok(r.status === 200 && j.ok === true, `GET /status → HTTP ${r.status}; enabled=${j.enabled} aiEnabled=${j.aiEnabled}`);
   if (j.enabled) console.log('  ⚠ canal LIGADO — esperado apenas após a ativação supervisionada.');
-  const cv = describe('valeriaWebhookChatvolt');
-  const cvKeys = (cv.secretEnvironmentVariables || []).map((s) => s.key);
-  ok(['CHATVOLT_API_KEY', 'VALERIA_BEARER_SECRET', 'VALERIA_BEARER_SECRET_PREV'].every((k) => cvKeys.includes(k)), 'ChatVolt webhook: 3 secrets continuam vinculados');
-  const upd = Date.parse(cv.updateTime || 0);
-  ok(Date.now() - upd > 10 * 60_000, `ChatVolt webhook não republicado agora (última atualização ${cv.updateTime})`);
+  // Fase 5 (descontinuação do ChatVolt): o webhook legado pode já ter sido excluído com autorização. Se ainda
+  // existir, a publicação do chat não pode tê-lo alterado; se não existir, isso não é falha do chat do site.
+  let cv = null;
+  try { cv = describe('valeriaWebhookChatvolt'); } catch (e) { console.log('  ℹ ChatVolt webhook não existe (descontinuado) — nada a verificar.'); }
+  if (cv) {
+    const cvKeys = (cv.secretEnvironmentVariables || []).map((s) => s.key);
+    ok(['CHATVOLT_API_KEY', 'VALERIA_BEARER_SECRET', 'VALERIA_BEARER_SECRET_PREV'].every((k) => cvKeys.includes(k)), 'ChatVolt webhook: 3 secrets continuam vinculados');
+    const upd = Date.parse(cv.updateTime || 0);
+    ok(Date.now() - upd > 10 * 60_000, `ChatVolt webhook não republicado agora (última atualização ${cv.updateTime})`);
+  }
   console.log(bad ? `\n✖ ${bad} verificação(ões) falharam.` : '\n✔ Pós-deploy OK.');
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error('✖ verificação falhou:', e.message); process.exit(1); });
