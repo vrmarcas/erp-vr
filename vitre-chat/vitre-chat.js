@@ -850,13 +850,13 @@
     var OPC = [["retorno_equipe", "Receber ajuda da equipe (retorno deste atendimento)"], ["link_continuar_compra", "Receber o link para continuar a compra depois"], ["selecao_whatsapp", "Receber esta seleção de produtos pelo WhatsApp"]];
     var escolhido = "retorno_equipe";
     var radios = OPC.map(function (o, i) {
-      var r = el("input", { type: "radio", name: "vlr_contato_opcao", value: o[0] }); if (i === 0) r.checked = true;
+      var r = el("input", { type: "radio", name: "vlr_contato_opcao", value: o[0], style: "width:auto;flex:0 0 auto;margin:2px 0 0" }); if (i === 0) r.checked = true;
       r.addEventListener("change", function () { if (r.checked) { escolhido = o[0]; err.textContent = ""; } });
-      return el("label", {}, [r, document.createTextNode(o[1])]);
+      return el("label", { style: "display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;text-align:left;font-size:12px" }, [r, document.createTextNode(o[1])]);
     });
     var zap = el("input", { type: "tel", inputmode: "tel", maxlength: "20", placeholder: "Seu WhatsApp (com DDD)", autocomplete: "tel", "aria-label": "Seu WhatsApp com DDD" });
     var mail = el("input", { type: "email", maxlength: "120", placeholder: "ou seu e-mail", autocomplete: "email", "aria-label": "Seu e-mail (alternativa ao WhatsApp)" });
-    var camp = el("input", { type: "checkbox" }); // desmarcada por padrão
+    var camp = el("input", { type: "checkbox", style: "width:auto;flex:0 0 auto;margin:2px 0 0" }); // desmarcada por padrão
     var err = el("div", { class: "err", role: "alert" });
     var form = el("div", { class: "form" });
     var ok = el("button", { class: "ok", type: "button", text: "Enviar contato" });
@@ -876,7 +876,7 @@
     [el("div", { class: "t", style: "font-weight:700;color:#134F57", text: "Quer que a equipe da Vitre fale com você?" }),
      el("div", { style: "font-size:12px", text: "É opcional: você pode continuar comprando e conversando aqui sem informar contato. Escolha para que vamos usar:" })]
       .concat(radios).concat([zap, mail,
-     el("label", { style: "font-size:12px" }, [camp, document.createTextNode("Também quero receber novidades e ofertas da Vitre (opcional; dá para cancelar quando quiser).")]),
+     el("label", { style: "display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;text-align:left;font-size:12px" }, [camp, document.createTextNode("Também quero receber novidades e ofertas da Vitre (opcional; dá para cancelar quando quiser).")]),
      el("div", { class: "sub", style: "font-size:11px;color:#7A8E90", text: "Usamos o contato só para o que você escolheu acima. Nada é enviado agora; a equipe responde no horário de atendimento." }),
      err, el("div", { class: "row" }, [cancel, ok])]).forEach(function (n) { form.appendChild(n); });
     msgsEl.insertBefore(form, typingEl); scroll();
