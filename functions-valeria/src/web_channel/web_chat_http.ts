@@ -292,7 +292,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     if (route === "/contato" && req.method === "POST") {
       // Fase 5 (P3): contato VOLUNTÁRIO. Fail-closed: recurso desligado OU sem versão de política publicada → recusa.
       if (!cfg.features.contactCapture || !cfg.contactPolicyVersion) { res.status(404).json({ ok: false, code: "NOT_FOUND" }); return; }
-      if (!(await hitRateLimit(`contato_${session.sessionHash}`, 3600_000, 3))) { res.status(429).json({ ok: false, code: "RATE_LIMIT" }); return; }
+      if (!(await hitRateLimit(`contato_${session.sessionHash}`, 3600_000, 5))) { res.status(429).json({ ok: false, code: "RATE_LIMIT" }); return; }
       const OPC: OpcaoContato[] = ["selecao_whatsapp", "retorno_equipe", "link_continuar_compra"]; // condição comercial: só com incentivo autorizado (não existe hoje)
       const opcao = OPC.find((o) => o === body.opcao);
       if (!opcao) { res.status(400).json({ ok: false, code: "OPCAO_INVALIDA" }); return; }

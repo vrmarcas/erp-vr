@@ -12,6 +12,7 @@
  *  - gravação do dicionário em TRANSAÇÃO (evita perder leads gravados ao mesmo tempo pelo ERP).
  */
 import * as admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import type { CrmLead, CrmLeadDict } from "../types";
 import { encontrarPorTelefone } from "../telefone";
 import type { RegistroContato } from "./captura_contato";
@@ -106,7 +107,7 @@ export async function registrarContatoVoluntario(e: ContatoSiteEntrada): Promise
   const now = Date.parse(e.nowIso);
   await db.collection(CONTATOS_COL).doc(e.atendimentoId).set({
     atendimentoId: e.atendimentoId, leadId: res.leadId, ultimoAtendimentoEm: now, isTeste: e.isTest,
-    registros: admin.firestore.FieldValue.arrayUnion({ ...e.registro, em: now }),
+    registros: FieldValue.arrayUnion({ ...e.registro, em: now }),
   }, { merge: true });
   return { acao: res.acao, leadId: res.leadId };
 }
