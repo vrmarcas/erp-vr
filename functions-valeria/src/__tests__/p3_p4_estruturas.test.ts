@@ -64,3 +64,16 @@ describe("P4 — recuperação comercial (planejador, sem envio)", () => {
     expect(m).toMatchObject({ jornadas: 2, ignoradasPagas: 1, recuperadas: 1, receitaRecuperadaCents: 5000 });
   });
 });
+
+import { planejarRetencao, POLITICA_PROPOSTA } from "../inteligencia/retencao_historico_core";
+describe("Retenção (dry-run) cobre as novas estruturas", () => {
+  test("transferências, tentativas e contatos voluntários vencem pelos prazos propostos; nada é apagado", () => {
+    const D = 86400e3, now = 400 * D;
+    const p = planejarRetencao([
+      { colecao: "valeria_transferencias", id: "VT-1", createdAt: now - 31 * D }, { colecao: "valeria_transferencias", id: "VT-2", createdAt: now - 5 * D },
+      { colecao: "valeria_transferencias_tentativas", id: "w1", createdAt: now - 3 * D },
+      { colecao: "valeria_contatos_voluntarios", id: "c1", createdAt: now - 366 * D },
+    ], POLITICA_PROPOSTA, now);
+    expect(p).toMatchObject({ total: 3, dryRun: true, porColecao: { valeria_transferencias: 1, valeria_transferencias_tentativas: 1, valeria_contatos_voluntarios: 1 } });
+  });
+});

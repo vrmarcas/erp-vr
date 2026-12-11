@@ -34,6 +34,12 @@ export interface PoliticaRetencao {
   eventosDias: number;
   /** Conversas de teste. */
   testesDias: number;
+  /** Códigos de transferência entre canais (P2): dias APÓS expirar/usar. Padrão 30. */
+  transferenciasDias?: number;
+  /** Registro de tentativas inválidas de código (anti-adivinhação): padrão 2 dias. */
+  tentativasDias?: number;
+  /** Contatos voluntários (P3) sem atendimento ativo: padrão 365 dias, ou antes, a pedido/opt-out. */
+  contatosDias?: number;
 }
 /** Valores PROPOSTOS (rascunho para a política); não são promessa publicada. */
 export const POLITICA_PROPOSTA: PoliticaRetencao = { conversasDias: 180, rastrosDias: 90, eventosDias: 365, testesDias: 7 };
@@ -54,6 +60,9 @@ export function planejarRetencao(itens: ItemRetencao[], politica: PoliticaRetenc
       continue;
     } else if (it.colecao === "valeria_web_turn_traces") { limite = politica.rastrosDias; motivo = `rastro técnico com mais de ${limite} dias`; }
     else if (it.colecao === "valeria_web_events") { limite = politica.eventosDias; motivo = `evento com mais de ${limite} dias (agregar antes)`; }
+    else if (it.colecao === "valeria_transferencias") { limite = politica.transferenciasDias ?? 30; motivo = `código de transferência com mais de ${limite} dias`; }
+    else if (it.colecao === "valeria_transferencias_tentativas") { limite = politica.tentativasDias ?? 2; motivo = `registro de tentativas com mais de ${limite} dias`; }
+    else if (it.colecao === "valeria_contatos_voluntarios") { limite = politica.contatosDias ?? 365; motivo = `contato voluntário sem atendimento há mais de ${limite} dias`; }
     if (limite != null && now - it.createdAt > limite * dia) vencidos.push({ colecao: it.colecao, id: it.id, motivo });
   }
   const porColecao: Record<string, number> = {};
