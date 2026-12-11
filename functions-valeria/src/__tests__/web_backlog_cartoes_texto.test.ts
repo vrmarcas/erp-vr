@@ -17,4 +17,11 @@ describe("Backlog — cartões = peças citadas no texto", () => {
     expect(alinharCartoesAoTexto(comSug, "O Porta Toalha Siena é a melhor opção.").map((x) => x.productId)).toEqual(["1", "9"]);
     expect(alinharCartoesAoTexto(lavabo, "O Porta Toalha Siena é a melhor opção.", new Set(["2"])).map((x) => x.productId)).toEqual(["1", "2"]);
   });
+  test("regressão de produção: peça sem nome próprio citada no texto NÃO perde o cartão", () => {
+    const cards = [c("a", "Porta Lenço ou Papel Toalha em Acrílico | Vitre Decor"), c("b", "Porta Toalha de Lavabo em Acrílico | Vitre Decor"), c("t", "Caixa em Acrílico Taranto para Decorar e Organizar | Vitre Decor")];
+    const txt = "Para um lavabo pequeno: Porta Lenço ou Papel Toalha em Acrílico; Porta Toalha de Lavabo em Acrílico; Caixa Taranto.";
+    expect(alinharCartoesAoTexto(cards, txt).map((x) => x.productId)).toEqual(["a", "b", "t"]);
+    const sem = [c("a", "Porta Lenço ou Papel Toalha em Acrílico | Vitre Decor"), c("b", "Porta Toalha de Lavabo em Acrílico | Vitre Decor")];
+    expect(alinharCartoesAoTexto(sem, "Qualquer texto.")).toHaveLength(2);
+  });
 });

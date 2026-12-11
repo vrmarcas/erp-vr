@@ -768,7 +768,9 @@ export function alinharCartoesAoTexto<C extends { productId: string; title: stri
   const t = ` ${normalizeText(replyText)} `;
   // Citação = nome próprio da peça (palavra com inicial maiúscula no título, fora o tipo inicial e palavras de ambiente/uso).
   const nomes = (c: C) => c.title.split(" | ")[0].split(/\s+/).slice(1).filter((w) => /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(w)).map((w) => normalizeText(w)).filter((w) => w.length >= 3 && !AMBIENTE_USO.has(w));
-  const citados = new Set(principais.filter((c) => nomes(c).some((w) => t.includes(` ${w} `))).map((c) => c.productId));
+  // Peça SEM nome próprio no título (ex.: "Porta Toalha de Lavabo em Acrílico") não dá para afirmar que não foi citada: fica.
+  const citados = new Set(principais.filter((c) => { const n = nomes(c); return !n.length || n.some((w) => t.includes(` ${w} `)); }).map((c) => c.productId));
+  if (!principais.some((c) => nomes(c).length && citados.has(c.productId))) return cards; // nenhuma citação por NOME: mantém tudo
   if (!citados.size || citados.size === principais.length) return cards;
   return cards.filter((c) => c.role === "complement" || c.role === "upsell" || citados.has(c.productId) || manter.has(c.productId));
 }
