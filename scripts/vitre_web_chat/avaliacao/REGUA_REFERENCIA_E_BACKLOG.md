@@ -27,6 +27,8 @@
 | Linha de base (produção até 9c5372d) | 94,7% | 91,0% |
 | Fase 4.1 (d7f9371, publicada) | 98,9% | 99,4% |
 | Etapa 2 (ee478cd, publicada 2026-12-10) | 99,1% | 99,2% |
+| Etapa 3 (0b6b216, publicada 2026-12-10) | 98,2% | 99,2% |
+| Etapa 4 (090b8ab, publicada 2026-12-11) | 98,9–99,3% | 99,0–100% |
 
 ## Backlog — ajustes menores (para as próximas etapas)
 
@@ -53,3 +55,11 @@
 2. **Testes pré-existentes fora do canal web:**
    - paridade `vitre_draft_writer` (VR Marcas);
    - `web_model_admin` estoura 5 s com a suíte inteira.
+
+### Etapa 4 publicada (2026-12-11) — itens remanescentes
+- Ver a seção "Backlog de ajustes menores" em `FASE4_PROXIMAS_ETAPAS_EFETIVIDADE_OPORTUNIDADES_CONHECIMENTO_2026-12-11.md`:
+  - tempo fora do turno em produção;
+  - priorização no lavabo;
+  - picos raros da OpenAI;
+  - início a frio;
+  - tamanho maior da Cannes em listas de presente.
