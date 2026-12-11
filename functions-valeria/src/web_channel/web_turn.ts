@@ -483,7 +483,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     }
   }
   if (!state.orcamentoMaxCents && /quanto voc[eê] est[aá] pensando|investir no presente/i.test(lastAsstTxt)) {
-    const bb = bareBudgetCents(p.text); if (bb) { state.orcamentoMaxCents = bb; state.orcamentoTexto = p.text.slice(0, 120); }
+    // Etapa 4: o contexto das ferramentas também passa a ver esse orçamento (antes o filtro de variantes por orçamento não o via).
+    const bb = bareBudgetCents(p.text); if (bb) { state.orcamentoMaxCents = bb; state.orcamentoTexto = p.text.slice(0, 120); ctx.budgetCents = bb; }
   }
   {
     const gp = giftProgress(visitorTexts, history.filter((m) => m.role === "assistant").map((m) => m.text ?? ""));
