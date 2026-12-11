@@ -48,7 +48,7 @@ async function lerEstadoDemo(now: number): Promise<{ regras: RegraIncentivo[]; c
   const snap = await db().collection(INCENTIVOS_DEMO_COL).get();
   const regras = snap.docs.filter((d) => d.id.startsWith("regra_")).map((d) => d.data() as RegraIncentivo);
   const c = snap.docs.find((d) => d.id === "custos_comerciais");
-  return { regras: regras.length ? regras.sort((a, b) => a.id.localeCompare(b.id)) : regrasIniciaisDemo(now), custos: c ? { ...CUSTOS_NAO_INFORMADOS, ...(c.data() as Partial<CustosComerciais>) } : CUSTOS_NAO_INFORMADOS };
+  return { regras: (regras.length ? regras : regrasIniciaisDemo(now)).sort((a, b) => a.id.localeCompare(b.id)), custos: c ? { ...CUSTOS_NAO_INFORMADOS, ...(c.data() as Partial<CustosComerciais>) } : CUSTOS_NAO_INFORMADOS };
 }
 
 function visao(regras: RegraIncentivo[], custos: CustosComerciais) {
