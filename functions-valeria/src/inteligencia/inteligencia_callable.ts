@@ -72,7 +72,8 @@ export async function atualizarOportunidade(uid: string, raw: unknown, db = admi
 
 // ── Etapa 6/7 (2026-12-11): oportunidades perdidas e propostas de conhecimento — SÓ sobre avaliações SINTÉTICAS ──────────
 import { detectarOportunidadesPerdidas, type ConversaAvaliacao } from "./oportunidades_perdidas";
-import { gerarPropostas, decidirProposta } from "./propostas_conhecimento";
+import { gerarPropostas, decidirProposta, aplicarAcaoFila, estadoInicial, type EstadoProposta, type AcaoFila } from "./propostas_conhecimento";
+import { visaoCentral, FRENTE_ROTULO } from "./oportunidades_perdidas";
 import avaliacoesSinteticas from "./avaliacoes_sinteticas.json";
 export const PROPOSTAS_DEMO_COL = "valeria_conhecimento_propostas_demo"; // isolada: nunca a base oficial
 
@@ -83,6 +84,7 @@ export function consultarOportunidadesPerdidas() {
     modo: MODO, fonte: (avaliacoesSinteticas as { fonte: string }).fonte, conversasAnalisadas: conversas.length,
     aviso: "MODO DEMONSTRAÇÃO — conversas FICTÍCIAS das avaliações. Nenhuma conversa real é analisada. Silêncio ou saída do cliente nunca contam como venda perdida.",
     comprovadas: oportunidades.filter((o) => o.tipoEvidencia === "comprovada"), hipoteses: oportunidades.filter((o) => o.tipoEvidencia === "hipotese"),
+    central: visaoCentral(oportunidades, conversas.length), frentes: FRENTE_ROTULO,
   };
 }
 
@@ -90,7 +92,7 @@ export async function consultarPropostas(db = admin.firestore()) {
   const base = gerarPropostas(detectarOportunidadesPerdidas((avaliacoesSinteticas as { conversas: ConversaAvaliacao[] }).conversas));
   const snaps = await db.collection(PROPOSTAS_DEMO_COL).get();
   const dec = new Map(snaps.docs.map((d) => [d.id, d.data()]));
-  return { modo: MODO, aviso: "Propostas sujeitas à aprovação do Master. Aprovar gera só um RASCUNHO inativo (fora da base oficial); publicar exige validar com a régua.", propostas: base.map((p) => ({ ...p, ...(dec.get(p.id) ?? {}) })) };
+  return { modo: MODO, aviso: "Propostas sujeitas à aprovação do Master. Aprovar gera só um RASCUNHO inativo (fora da base oficial); publicar exige validar com a régua.", propostas: base.map((p) => ({ ...p, ...(dec.get(p.id) ?? {}), fila: (dec.get(p.id)?.fila as EstadoProposta | undefined) ?? estadoInicial() })) };
 }
 
 export async function decidirPropostaDemo(uid: string, raw: unknown, db = admin.firestore(), now = Date.now()) {
@@ -108,6 +110,26 @@ export async function decidirPropostaDemo(uid: string, raw: unknown, db = admin.
   }
 }
 
+/** Etapa 7 — fila supervisionada (demo, coleção isolada). Nunca escreve na base oficial (`erp_vr/valeria_web_knowledge`). */
+export async function acaoPropostaDemo(uid: string, raw: unknown, db = admin.firestore(), now = Date.now()) {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const base = gerarPropostas(detectarOportunidadesPerdidas((avaliacoesSinteticas as { conversas: ConversaAvaliacao[] }).conversas));
+  const p = base.find((x) => x.id === String(o.propostaId ?? ""));
+  if (!p) throw new functions.https.HttpsError("invalid-argument", "Proposta inexistente.");
+  const ref = db.collection(PROPOSTAS_DEMO_COL).doc(p.id);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const atual = (await tx.get(ref)).data() as { fila?: EstadoProposta } | undefined;
+      const fila = aplicarAcaoFila(p, atual?.fila ?? estadoInicial(), { acao: String(o.acao ?? ""), texto: String(o.texto ?? ""), fonte: String(o.fonte ?? ""), motivo: String(o.motivo ?? ""), versao: Number(o.versao ?? 0) } as AcaoFila, uid, now);
+      tx.set(ref, { fila, status: fila.status, modo: MODO, atualizadoEm: now }, { merge: true });
+      return { ok: true, fila };
+    });
+  } catch (e) {
+    if (e instanceof functions.https.HttpsError) throw e;
+    throw new functions.https.HttpsError("failed-precondition", (e as Error).message);
+  }
+}
+
 export const valeriaInteligencia = functions
   .runWith({ memory: "256MB", timeoutSeconds: 30, maxInstances: 2 })
   .https.onCall(async (data, context) => {
@@ -117,6 +139,7 @@ export const valeriaInteligencia = functions
     if (acao === "atualizar") return atualizarOportunidade(uid, (data as { item?: unknown }).item);
     if (acao === "oportunidadesPerdidas") return consultarOportunidadesPerdidas();
     if (acao === "propostasConhecimento") return consultarPropostas();
+    if (acao === "acaoProposta") return acaoPropostaDemo(uid, (data as { item?: unknown }).item);
     if (acao === "decidirProposta") return decidirPropostaDemo(uid, (data as { item?: unknown }).item);
     if (acao === "tarefasDemo") { const c = await consultarCentral(); return { modo: c.modo, tarefas: c.oportunidades.filter((o) => o.tarefaDemo).map((o) => ({ ...o.tarefaDemo, prioridade: o.prioridade, status: o.status, categoria: o.categoria })) }; }
     throw new functions.https.HttpsError("invalid-argument", "Ação inválida.");

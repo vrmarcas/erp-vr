@@ -111,3 +111,54 @@ export function detectarOportunidadesPerdidas(conversas: ConversaAvaliacao[]): O
   const ordem: Record<TipoEvidencia, number> = { comprovada: 0, hipotese: 1 };
   return [...grupos.values()].map(({ ids: _ids, ...o }) => o).sort((a, b) => ordem[a.tipoEvidencia] - ordem[b.tipoEvidencia] || b.conversas - a.conversas || a.id.localeCompare(b.id));
 }
+
+/* ─────────────── Visão da Central (Etapa 6 final): frente, frequência, prioridade, confiança e ação ─────────────── */
+export type FrenteCentral =
+  | "produtos_inexistentes" | "necessidades_nao_atendidas" | "informacoes_ausentes" | "objecoes_comerciais"
+  | "recomendacoes_inadequadas" | "melhorias_atendimento" | "desenvolvimento_produtos" | "melhorias_ecommerce";
+export const FRENTE_ROTULO: Record<FrenteCentral, string> = {
+  produtos_inexistentes: "Produtos procurados que não existem", necessidades_nao_atendidas: "Necessidades não atendidas",
+  informacoes_ausentes: "Informações ausentes nas fichas", objecoes_comerciais: "Objeções comerciais",
+  recomendacoes_inadequadas: "Recomendações inadequadas", melhorias_atendimento: "Melhorias no atendimento",
+  desenvolvimento_produtos: "Sugestões de desenvolvimento de produtos", melhorias_ecommerce: "Possíveis melhorias no e-commerce",
+};
+const FRENTE: Record<CategoriaPerdida, FrenteCentral> = {
+  produto_inexistente: "produtos_inexistentes", necessidade_nao_atendida: "necessidades_nao_atendidas",
+  informacao_ausente_ficha: "informacoes_ausentes", duvida_sem_resposta: "informacoes_ausentes", objecao_mal_tratada: "objecoes_comerciais",
+  recomendacao_inadequada: "recomendacoes_inadequadas", venda_nao_explorada: "melhorias_atendimento", novo_produto: "desenvolvimento_produtos",
+};
+export interface OportunidadeCentral extends Omit<OportunidadePerdida, "categoria"> {
+  categoria: CategoriaPerdida | "melhoria_ecommerce";
+  frente: FrenteCentral; frenteRotulo: string;
+  frequencia: { conversas: number; percentual: number };
+  prioridade: "alta" | "media" | "baixa"; confianca: "alta" | "media" | "baixa"; acaoRecomendada: string;
+  /** Sempre falso: oportunidade ≠ venda comprovadamente perdida (não há vínculo com pedido/pagamento). */
+  vendaPerdidaComprovada: false;
+}
+const IMPACTO_ALTO = new Set<CategoriaPerdida>(["necessidade_nao_atendida", "recomendacao_inadequada", "venda_nao_explorada"]);
+
+/** Enriquecimento determinístico para a Central. Não cria evidência nova: só classifica e agrega o que o detector comprovou. */
+export function visaoCentral(ops: OportunidadePerdida[], totalConversas: number): OportunidadeCentral[] {
+  const pct = (n: number) => (totalConversas ? Math.round((n / totalConversas) * 1000) / 10 : 0);
+  const base: OportunidadeCentral[] = ops.map((o) => {
+    const confianca = o.tipoEvidencia === "hipotese" ? "baixa" : o.conversas >= 2 || /régua/.test(o.titulo) ? "alta" : "media";
+    const prioridade = o.tipoEvidencia === "hipotese" ? "baixa" : IMPACTO_ALTO.has(o.categoria) || o.conversas >= 3 ? "alta" : "media";
+    const frente = FRENTE[o.categoria];
+    return { ...o, frente, frenteRotulo: FRENTE_ROTULO[frente], frequencia: { conversas: o.conversas, percentual: pct(o.conversas) }, prioridade, confianca, acaoRecomendada: o.acaoSugerida, vendaPerdidaComprovada: false };
+  });
+  // E-commerce: fichas sem dados perguntados também são lacunas da PÁGINA do produto (o cliente da loja não acha o dado).
+  const fichas = base.filter((o) => o.categoria === "informacao_ausente_ficha");
+  if (fichas.length) {
+    const conv = new Set(fichas.flatMap((o) => o.exemplos.map((e) => e.conversaId))).size || fichas.reduce((s, o) => s + o.conversas, 0);
+    base.push({
+      id: "melhoria_ecommerce__dados_tecnicos_na_pagina", categoria: "melhoria_ecommerce", frente: "melhorias_ecommerce", frenteRotulo: FRENTE_ROTULO.melhorias_ecommerce,
+      titulo: `Páginas de produto sem o dado técnico perguntado (${fichas.length} produto(s)/atributo(s))`, tipoEvidencia: "comprovada",
+      criterio: "derivada das lacunas de ficha comprovadas: o mesmo dado também falta na página da loja",
+      conversas: conv, frequencia: { conversas: conv, percentual: pct(conv) }, exemplos: fichas.slice(0, 2).map((o) => o.exemplos[0]).filter(Boolean),
+      acaoSugerida: "Exibir capacidade/medidas/uso na página do produto (Shopify) depois de completar a ficha.", acaoRecomendada: "Exibir capacidade/medidas/uso na página do produto (Shopify) depois de completar a ficha.",
+      geraPropostaConhecimento: false, prioridade: fichas.length >= 3 ? "alta" : "media", confianca: "alta", vendaPerdidaComprovada: false,
+    });
+  }
+  const pr = { alta: 0, media: 1, baixa: 2 };
+  return base.sort((a, b) => pr[a.prioridade] - pr[b.prioridade] || b.conversas - a.conversas || a.id.localeCompare(b.id));
+}
