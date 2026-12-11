@@ -1,8 +1,8 @@
 {
-  "when": "2026-12-11T00:10:45.130Z",
-  "passed": 67,
+  "when": "2026-12-11T03:54:38.088Z",
+  "passed": 69,
   "failed": 0,
-  "openaiFakeCalls": 150,
+  "openaiFakeCalls": 159,
   "shopifyFakeCalls": 10,
   "erpExternalCalls": 0,
   "evidencias": [
@@ -105,7 +105,15 @@
       "ok": true
     },
     {
-      "desc": "18. pedido de pessoa → WhatsApp oficial + opção de equipe no chat (sem IA, ValerIA segue); confirmado → aguardando humano; IA bloqueada",
+      "desc": "18. pedido de pessoa → WhatsApp oficial + continuar com a ValerIA (sem IA, sem espera); pedido registrado no ERP; a ValerIA continua respondendo",
+      "ok": true
+    },
+    {
+      "desc": "18b. P0: conversa ANTIGA presa em \"aguardando_humano\" (sem ninguém ter assumido) volta a ser atendida; widget não trava",
+      "ok": true
+    },
+    {
+      "desc": "18c. P0: \"Iniciar nova conversa\" = sessão nova e independente (outro atendimento), a anterior fica guardada",
       "ok": true
     },
     {
@@ -169,7 +177,7 @@
       "ok": true
     },
     {
-      "desc": "34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento",
+      "desc": "34. depois do pedido de pessoa (sem espera, sem formulário invasivo), contato escrito espontaneamente fica no atendimento",
       "ok": true
     },
     {

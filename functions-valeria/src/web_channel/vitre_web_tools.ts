@@ -98,7 +98,7 @@ function numerosDoVisitante(v: string, ctx: VitreToolContext): boolean {
   return nums.every((n) => texto.includes(n) || texto.includes(n.replace(".", ",")) || texto.includes(n.replace(",", ".")));
 }
 
-export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null; finalidade?: string | null; cidade?: string | null }): string {
+export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null; finalidade?: string | null; cidade?: string | null; assunto?: string | null }): string {
   // Mensagem escrita COMO O CLIENTE (1ª pessoa), em parágrafos; campos vazios não aparecem; nada de "observações internas" (isso fica no ERP).
   const quem = w.nome ? `Olá! Sou ${w.nome}. ` : "Olá! ";
   const abertura = w.motivo === "pedido_do_cliente"
@@ -106,6 +106,7 @@ export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> &
     : `${quem}Vim pelo atendimento da ValerIA no site da Vitre Decor e gostaria de solicitar um orçamento personalizado.`;
   const fim = (t: string) => t.replace(/[\s.!?]+$/, "") + ".";
   const blocos = [abertura];
+  if (w.assunto) blocos.push(`*Assunto:* ${fim(w.assunto)}`);
   if (w.produto) blocos.push(`*Produto:* ${fim(w.produto)}`);
   if (w.personalizacao) blocos.push(`*Personalização:* ${fim(w.personalizacao)}`);
   const extras: string[] = [];

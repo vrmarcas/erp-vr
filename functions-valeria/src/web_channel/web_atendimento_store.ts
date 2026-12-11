@@ -306,10 +306,14 @@ export async function listPublicMessages(atendimentoId: string, afterTs: number,
 /** Pedido de atendimento humano (visitante ou ferramenta). Idempotente. */
 export async function requestHumanHandoff(atendimentoId: string, params: { motivo: string; resumo: string | null; nome?: string | null; email?: string | null; telefoneE164?: string | null; now?: number }): Promise<void> {
   const now = params.now ?? Date.now();
+  // Hotfix 2026-12-11 (P0/P1): pedir uma pessoa NÃO coloca mais a conversa do site em espera ("aguardando_humano" silenciava a
+  // ValerIA até alguém assumir — o cliente ficava sem resposta, inclusive ao tentar uma nova conversa). O canal humano
+  // preferencial é o WhatsApp oficial; o pedido fica registrado no ERP (requiresHuman/humanReason) para a equipe ver, sem
+  // bloquear a ValerIA. Só um atendimento efetivamente ASSUMIDO por alguém do ERP (modoAtendimento "humano") silencia a IA.
   const patch: Record<string, unknown> = {
     requiresHuman: true,
     humanReason: params.motivo.slice(0, 80),
-    status: "aguardando_humano",
+    canalHumanoPreferido: "whatsapp",
     priority: "HIGH",
     handoffRequestedAt: now,
     updatedAt: now,

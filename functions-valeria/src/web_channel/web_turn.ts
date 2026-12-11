@@ -77,6 +77,17 @@ export const MSG_WA_CUSTOM_READY = "Perfeito! Preparei o resumo do seu pedido de
  * Garante o botão do WhatsApp pelo BACKEND (ação estruturada), nunca só pela promessa do texto do modelo.
  * Resumo 100% montado com o que o visitante e o carrinho já informaram (nada inventado); o visitante revisa/edita no formulário.
  */
+/** Botão do WhatsApp oficial para pedido de atendimento humano (mensagem pré-preenchida em 1ª pessoa, sem dado pessoal). */
+export async function ensureHumanWhatsapp(ctx: VitreToolContext, a: { nome: string | null; produto: string | null; motivo: string | null }): Promise<void> {
+  if (ctx.whatsapp || !ctx.whatsappNumber) return;
+  const produto = a.produto ? semDadosPessoais(a.produto.replace(/\s*\|\s*Vitre Decor\s*$/i, ""))?.slice(0, 120) ?? null : null;
+  const assunto = a.motivo === "pos_venda" ? "preciso de ajuda com um pedido" : a.motivo === "insatisfacao" ? "preciso de ajuda com um atendimento" : null;
+  const base = { motivo: "pedido_do_cliente", produto: assunto ? null : produto, medidas: null, quantidade: null, personalizacao: null, observacao: null };
+  const w = { ...base, url: `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome, assunto }))}`, label: CONTACT_BUTTON_LABEL };
+  if (ctx.performWhatsappForward) await ctx.performWhatsappForward(w);
+  ctx.whatsapp = w;
+}
+
 export async function forceWhatsappForward(ctx: VitreToolContext, a: { nome: string | null; cartLines: Array<{ title: string; variantTitle: string | null; quantity: number }>; lastProductTitle: string | null; pageTitle?: string | null; visitorTexts: string[]; sendImage: boolean }): Promise<void> {
   if (ctx.whatsapp || !ctx.whatsappNumber || !ctx.performWhatsappForward) return;
   const nomeProd = (l: { title: string; variantTitle: string | null }) => `${l.title.replace(/\s*\|\s*Vitre Decor\s*$/i, "")}${l.variantTitle && l.variantTitle !== "Default Title" ? ` (variante ${l.variantTitle})` : ""}`;
@@ -108,6 +119,20 @@ export const MSG_DISCOUNT_SAFE =
 export const MSG_GUARD_WITH_CARDS = "Separei as opções abaixo — o preço atualizado aparece em cada cartão e na página do produto.";
 /** Horário não configurado: não anuncia horário nem promete retorno imediato. */
 export const MSG_WHATSAPP_BUTTON = "Toque no botão abaixo para enviar sua solicitação à nossa equipe pelo WhatsApp — o resumo já vai pronto.";
+/**
+ * Hotfix 2026-12-11 (P1): resposta a QUALQUER pedido de atendimento humano — duas opções: continuar com a ValerIA ou falar com a
+ * equipe pelo WhatsApp oficial (botão). Nunca "aguarde aqui no chat"; fora do horário oficial, avisa sem prometer resposta
+ * imediata; nunca promete atendimento automático pelo WhatsApp (integração oficial da Meta ainda indisponível).
+ */
+export function humanRequestReply(cfg: WebChannelConfig, now = Date.now(), motivo?: string | null): string {
+  const posVenda = motivo === "pos_venda" || motivo === "insatisfacao";
+  const fora = !!cfg.teamHours && !isTeamAvailable(cfg.teamHours, now);
+  if (fora) {
+    return `Nossa equipe está fora do horário de atendimento neste momento (${cfg.teamHours!.label}), mas posso continuar ajudando você por aqui. Se preferir, envie uma mensagem pelo WhatsApp para continuar com nossa equipe${posVenda ? " — se puder, inclua o número do pedido e fotos" : ""}; a resposta vem no horário de atendimento.`;
+  }
+  if (posVenda) return "Sinto muito por isso. A equipe da Vitre resolve esse caso pelo nosso WhatsApp oficial — toque no botão abaixo e, se puder, envie o número do pedido e fotos. Se preferir, sigo ajudando você por aqui.";
+  return "Claro! Você pode falar com nossa equipe pelo WhatsApp oficial da Vitre — é só tocar no botão abaixo. Se preferir, sigo ajudando você por aqui.";
+}
 export const MSG_HANDOFF_NO_HOURS = "Registrei seu pedido para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui — a resposta pode não ser imediata. Se quiser retorno por e-mail ou WhatsApp, toque em \"Falar com a equipe\" e deixe seu contato.";
 export const MSG_HANDOFF_DONE = "Pronto, encaminhei sua conversa para a equipe da Vitre Decor. Uma pessoa vai continuar o atendimento por aqui.";
 
@@ -236,7 +261,23 @@ export async function handleVisitorMessage(params: {
   lap("recordMs", tRec);
   if (rec.duplicate) return { kind: "DONE", aiReplied: false, reason: "DUPLICATE" };
 
-  if (rec.state.modoAtendimento === "humano" || rec.state.status === "aguardando_humano") {
+  // Hotfix 2026-12-11 (P0): conversas antigas presas em "aguardando_humano" (sem ninguém ter assumido) voltam a ser atendidas.
+  if (rec.state.status === "aguardando_humano" && rec.state.modoAtendimento !== "humano") {
+    await admin.firestore().collection("atendimentos").doc(session.atendimentoId).set({ status: "aberto", canalHumanoPreferido: "whatsapp", updatedAt: now() }, { merge: true });
+  }
+  // Pedido de atendimento já feito (sem espera): se o visitante escreve espontaneamente o próprio WhatsApp/e-mail para a equipe,
+  // o contato fica registrado para ESSA finalidade (retorno sobre este atendimento) e a ValerIA continua disponível.
+  if (rec.state.requiresHuman && rec.state.modoAtendimento !== "humano") {
+    const c = extractContact(params.text);
+    if (c && (c.email || c.telefoneE164)) {
+      await saveVisitorContact(session.atendimentoId, c, "chat", now());
+      await admin.firestore().collection("atendimentos").doc(session.atendimentoId).set({ webContext: { contatoInformado: true }, resumoComercial: { contatoInformado: true } }, { merge: true });
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: `Obrigada${c.nome ? ", " + c.nome.split(" ")[0] : ""}! Seu contato ficou registrado para a equipe da Vitre retornar sobre este atendimento. Se preferir agilizar, você também pode chamar a equipe pelo WhatsApp oficial. Sigo ajudando você por aqui.`, cards: [], actorName: "ValerIA", idempotencyKey: `contato_${rec.messageId}`, meta: { promptVersion: VITRE_WEB_PROMPT_VERSION, stopReason: "CONTACT_CAPTURED", costUsd: 0 }, now: now() });
+      return { kind: "DONE", aiReplied: true, reason: "CONTACT_CAPTURED" };
+    }
+  }
+  // Só um atendimento efetivamente ASSUMIDO por uma pessoa do ERP silencia a ValerIA (não prejudicar atendimento humano em andamento).
+  if (rec.state.modoAtendimento === "humano") {
     // Aguardando a equipe: contato escrito pelo visitante é registrado pelo backend (sem IA), com consentimento.
     const c = extractContact(params.text);
     if (c) {
@@ -423,16 +464,18 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   if (!fast && !sendNow && !measNow && ctx.whatsappNumber) {
     const ultimaValeria = [...history].reverse().find((m) => m.role === "assistant")?.text ?? "";
     const ci = detectContactIntent(p.text, ultimaValeria);
-    if (ci === "confirmar_chat") {
-      await executeVitreTool("solicitar_atendimento_humano", { motivo: "pedido_do_cliente", resumo: "Visitante escolheu continuar com a equipe pelo chat do site." }, ctx);
-      if (ctx.handoff) { fastReply = msgHandoff(cfg, now()); stopReason = "CONTACT_HANDOFF_CONFIRMED"; }
-    } else if (ci) {
+    if (ci) {
       const produto = (lastProducts[0]?.title ?? pageProduct?.title ?? null)?.replace(/\s*\|\s*Vitre Decor\s*$/i, "") ?? null;
       const base = { motivo: "pedido_do_cliente", produto: produto ? semDadosPessoais(produto)?.slice(0, 120) ?? null : null, medidas: null, quantidade: null, personalizacao: null, observacao: null };
       const w = { ...base, url: `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: state.nomeCliente }))}`, label: CONTACT_BUTTON_LABEL };
       if (ctx.performWhatsappForward) await ctx.performWhatsappForward(w);
       ctx.whatsapp = w;
-      fastReply = contactReply(ci); stopReason = ci === "canais" ? "CONTACT_CHANNELS" : "CONTACT_HUMAN_OFFER";
+      if (ci === "canais") { fastReply = contactReply("canais"); stopReason = "CONTACT_CHANNELS"; }
+      else {
+        // Pedido de pessoa: registra no ERP (sem espera) e oferece as duas opções.
+        if (ctx.performHandoff) await ctx.performHandoff({ motivo: "pedido_do_cliente", resumo: "Visitante pediu atendimento humano; orientado ao WhatsApp oficial (sem espera no chat).", nome: null, email: null, telefoneE164: null });
+        fastReply = humanRequestReply(cfg, now()); stopReason = "CONTACT_HUMAN_WHATSAPP";
+      }
     }
   }
   // Pergunta de parcelamento ("parcelar meu carrinho?") não é "ver carrinho": vai ao cálculo oficial de parcelas abaixo.
@@ -844,8 +887,15 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       }
     }
   } else {
-    replyText = ctx.handoff ? msgHandoff(cfg, now()) : commercialFallback({ stopReason, cards: cards.length, text: p.text });
+    if (ctx.handoff) await ensureHumanWhatsapp(ctx, { nome: state.nomeCliente, produto: (lastProducts[0]?.title ?? pageProduct?.title ?? null), motivo: ctx.handoff.motivo });
+    replyText = ctx.handoff ? humanRequestReply(cfg, now(), ctx.handoff.motivo) : commercialFallback({ stopReason, cards: cards.length, text: p.text });
     cards = ctx.handoff ? [] : cards;
+  }
+  // Hotfix 2026-12-11 (P1): pedido de atendimento humano (ferramenta do modelo) → resposta com as duas opções + botão do WhatsApp
+  // oficial. A conversa NÃO fica em espera no chat; a ValerIA segue disponível.
+  if (ctx.handoff && !fastReply) {
+    await ensureHumanWhatsapp(ctx, { nome: state.nomeCliente, produto: (lastProducts[0]?.title ?? pageProduct?.title ?? null), motivo: ctx.handoff.motivo });
+    replyText = humanRequestReply(cfg, now(), ctx.handoff.motivo); cards = [];
   }
   // Etapa 3: sem pedido/decisão (ou no fechamento), cartão de complemento não aparece — não transformar toda conversa em venda.
   if (!fastReply && !vendaExtra.complementos && preIntent !== "complement") cards = cards.filter((c) => c.role !== "complement");
@@ -895,7 +945,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     ...(ctx.handoff ? { motivoEncaminhamento: ctx.handoff.motivo, resumoEncaminhamento: ctx.handoff.resumo, ...(ctx.handoff.resumoComercial ?? {}) } : {}),
   };
   await saveWebContext(session.atendimentoId, newState as unknown as Record<string, unknown>, resumoPatch);
-  const offerContact = !!ctx.handoff && !newState.contatoInformado;
+  // Hotfix 2026-12-11: sem formulário de "deixe seu contato enquanto aguarda" — não há mais espera no chat (P3 trata contato voluntário).
+  const offerContact = false;
 
   marks.guardsMs = now() - startedAt - (marks.ctxMs ?? 0) - (marks.engineMs ?? 0);
   const tPersist0 = now();

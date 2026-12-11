@@ -27,8 +27,10 @@ import { refreshKnowledge } from "./store_knowledge";
 import { registerWhatsappIntent } from "./web_atendimento_store";
 import { COMMERCE_EVENT_TYPES, ORIGINS, eventDedupeId, findVariant, sanitizeCartIn } from "./commerce";
 import { recordCommerceEvent } from "./web_atendimento_store";
-import { appendMessage, registerWhatsappClick, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
-import { handleVisitorMessage, msgHandoff, type WebTurnDeps } from "./web_turn";
+import { appendMessage, registerWhatsappClick, registerWhatsappForward, ATENDIMENTOS_COL, getAtendimentoState, listPublicMessages, MENSAGENS_SUBCOL, requestHumanHandoff, saveVisitorContact, forgetWebConversation } from "./web_atendimento_store";
+import { handleVisitorMessage, msgHandoff, humanRequestReply, type WebTurnDeps } from "./web_turn";
+import { buildWhatsappMessage } from "./vitre_web_tools";
+import { CONTACT_BUTTON_LABEL } from "./contact_intent";
 import { ShopifyPublicProductsSource, refreshCatalog } from "./shopify_catalog";
 import { OpenAiResponsesClient, RoutingOpenAiClient } from "../valeria_core/llm_provider_openai_responses";
 import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
@@ -100,7 +102,9 @@ function sanitizePagePath(raw: unknown): string | null {
 
 async function publicState(atendimentoId: string) {
   const st = await getAtendimentoState(atendimentoId);
-  return { modo: st.modoAtendimento, status: st.status, aguardandoHumano: st.status === "aguardando_humano" && st.modoAtendimento !== "humano" };
+  // Hotfix 2026-12-11 (P0): não existe mais "aguardando humano" no chat do site — o widget nunca deve travar a conversa nem a
+  // opção "Iniciar nova conversa" por causa de um pedido de atendimento. Atendimento ASSUMIDO no ERP continua como modo "humano".
+  return { modo: st.modoAtendimento, status: st.status === "aguardando_humano" ? "aberto" : st.status, aguardandoHumano: false };
 }
 
 export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (ipHash: string) => WebTurnDeps): Promise<void> {
@@ -236,10 +240,13 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
         await saveVisitorContact(session.atendimentoId, { nome: nome || null, email: email || null, telefoneE164: whatsapp ? `+55${whatsapp}` : null }, "formulario");
         await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ webContext: { contatoInformado: hasContact }, resumoComercial: { contatoInformado: hasContact } }, { merge: true });
       }
-      const aviso = jaEncaminhado
-        ? (hasContact ? `Obrigada${nome ? ", " + nome.split(" ")[0] : ""}! Seu contato ficou registrado para a equipe da Vitre Decor continuar o atendimento.` : "Sua conversa já está com a equipe da Vitre Decor.")
-        : msgHandoff(cfg);
-      await appendMessage(session.atendimentoId, { actorType: "system", text: aviso, actorName: "Sistema", idempotencyKey: `handoff_${Date.now()}`, publicSystem: true });
+      // Hotfix 2026-12-11 (P1): resposta da ValerIA com as duas opções + botão do WhatsApp oficial (sem espera no chat).
+      const nomeCli = nome ? nome.split(" ")[0] : null;
+      const waBase = { motivo: "pedido_do_cliente", produto: null, medidas: null, quantidade: null, personalizacao: null, observacao: null };
+      const waUrl = cfg.whatsappNumber ? `https://wa.me/${cfg.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...waBase, nome: nomeCli }))}` : null;
+      if (waUrl) await registerWhatsappForward(session.atendimentoId, waBase);
+      const aviso = (hasContact ? `Obrigada${nomeCli ? ", " + nomeCli : ""}! Seu contato ficou registrado para a equipe da Vitre. ` : "") + humanRequestReply(cfg);
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: aviso, cards: [], actorName: "ValerIA", idempotencyKey: `handoff_${Date.now()}`, ...(waUrl ? { action: { type: "whatsapp", url: waUrl, label: CONTACT_BUTTON_LABEL, nome: nomeCli } } : {}) });
       res.status(200).json({ ok: true, state: await publicState(session.atendimentoId) });
       return;
     }

@@ -15,9 +15,11 @@ describe("intenções de contato", () => {
     ["quero personalizar com meu logo, qual o whatsapp?", "personalização segue o fluxo próprio"],
     ["quero um porta vinho", "pergunta comercial comum"],
   ])("fora do atalho: %s (%s)", (t) => expect(detectContactIntent(t, "")).toBeNull());
-  test("confirmação só vale logo depois da oferta de equipe no chat", () => {
-    const oferta = contactReply("humano");
-    expect(oferta).toContain(OFERTA_CHAT_MARCA);
+  // Hotfix 2026-12-11 (P1): não existe mais a opção de esperar a equipe no chat — a oferta de pessoa é WhatsApp + continuar com a
+  // ValerIA. A detecção de "pode ser por aqui" só vale para conversas antigas que ainda têm a oferta no histórico.
+  test("oferta de pessoa não oferece mais espera no chat; confirmação legada só vale logo depois da oferta antiga", () => {
+    expect(contactReply("humano")).not.toContain(OFERTA_CHAT_MARCA);
+    const oferta = `Se preferir que a equipe continue aqui no chat, é só me dizer “${OFERTA_CHAT_MARCA}”.`;
     expect(detectContactIntent("pode ser por aqui", oferta)).toBe("confirmar_chat");
     expect(detectContactIntent("aqui pelo chat", oferta)).toBe("confirmar_chat");
     expect(detectContactIntent("pode ser por aqui", "Outra resposta qualquer")).toBeNull();

@@ -342,20 +342,37 @@ async function atdIdDe(token) {
     assert(st.costUsdReserved <= 0.1 + 1e-9, 'estourou o teto: ' + st.costUsdReserved);
   });
 
-  await test('18. pedido de pessoa → WhatsApp oficial + opção de equipe no chat (sem IA, ValerIA segue); confirmado → aguardando humano; IA bloqueada', async () => {
+  // Hotfix 2026-12-11 (P0/P1): pedir uma pessoa NÃO coloca mais a conversa em espera — WhatsApp oficial + continuar com a ValerIA.
+  await test('18. pedido de pessoa → WhatsApp oficial + continuar com a ValerIA (sem IA, sem espera); pedido registrado no ERP; a ValerIA continua respondendo', async () => {
     const n0 = oai.stats.calls;
     const r0 = await enviar(A, 'Quero falar com uma pessoa, por favor');
     eq(oai.stats.calls, n0, 'chamou a IA para contato');
     const v0 = (r0.json.messages || []).filter((m) => m.from === 'valeria').pop(); eq(v0.action && v0.action.type, 'whatsapp'); assert(/wa\.me\//.test(v0.action.url), 'sem link oficial');
-    assert(!/e-?mail/i.test(v0.text), 'priorizou e-mail'); eq(r0.json.state.aguardandoHumano, false);
-    const r = await enviar(A, 'pode ser por aqui');
-    eq(r.json.aiReplied, true);
-    eq(r.json.state.aguardandoHumano, true);
+    assert(!/e-?mail/i.test(v0.text), 'priorizou e-mail'); assert(/sigo ajudando você por aqui/.test(v0.text), 'sem a opção de continuar com a ValerIA');
+    assert(!/aguard|pode ser por aqui|continuar aqui no chat/i.test(v0.text), 'ofereceu espera no chat'); eq(r0.json.state.aguardandoHumano, false);
     const d = (await db.collection('atendimentos').doc(atdA).get()).data();
-    eq(d.status, 'aguardando_humano'); eq(d.requiresHuman, true);
+    assert(d.status !== 'aguardando_humano', 'ficou em espera'); eq(d.requiresHuman, true); eq(d.canalHumanoPreferido, 'whatsapp');
     const n = oai.stats.calls;
-    const r2 = await enviar(A, 'Alguém aí?');
-    eq(r2.json.aiReplied, false); eq(r2.json.reason, 'HUMAN'); eq(oai.stats.calls, n);
+    const r2 = await enviar(A, 'Alguém aí? Procuro uma bandeja');
+    eq(r2.json.aiReplied, true, 'ValerIA deixou de responder após o pedido de pessoa'); assert(oai.stats.calls > n, 'IA não chamada');
+  });
+
+  await test('18b. P0: conversa ANTIGA presa em "aguardando_humano" (sem ninguém ter assumido) volta a ser atendida; widget não trava', async () => {
+    const L = await novaSessao(); await enviar(L, 'Oi');
+    const atdL = await atdIdDe(L);
+    await db.collection('atendimentos').doc(atdL).set({ status: 'aguardando_humano', requiresHuman: true, modoAtendimento: 'valeria' }, { merge: true });
+    const s0 = await call('/session', { method: 'POST', token: L, body: {} });
+    eq(s0.json.state.aguardandoHumano, false, 'widget continuaria travado');
+    const r = await enviar(L, 'Quero ver bandejas');
+    eq(r.json.aiReplied, true, 'conversa legada continuou muda');
+    eq((await db.collection('atendimentos').doc(atdL).get()).data().status, 'aberto');
+  });
+
+  await test('18c. P0: "Iniciar nova conversa" = sessão nova e independente (outro atendimento), a anterior fica guardada', async () => {
+    const M = await novaSessao(); await enviar(M, 'Quero falar com uma pessoa'); const atdM = await atdIdDe(M);
+    const N2 = await novaSessao(); const r = await enviar(N2, 'Procuro porta vinho'); const atdN = await atdIdDe(N2);
+    assert(atdN && atdN !== atdM, 'nova conversa reaproveitou o atendimento anterior'); eq(r.json.aiReplied, true);
+    assert((await db.collection('atendimentos').doc(atdM).get()).exists, 'conversa anterior sumiu');
   });
 
   await test('19. vendedor ASSUME pelo ERP (sem ChatVolt/WhatsApp) e o visitante é avisado', async () => {
@@ -404,7 +421,9 @@ async function atdIdDe(token) {
     const r0 = await call('/handoff', { method: 'POST', token: B, body: { nome: 'Carla', email: 'carla@exemplo.com' } });
     eq(r0.status, 400); eq(r0.json.code, 'CONSENT_REQUIRED');
     const r1 = await call('/handoff', { method: 'POST', token: B, body: { nome: 'Carla', email: 'carla@exemplo.com', consent: true } });
-    eq(r1.status, 200); eq(r1.json.state.aguardandoHumano, true);
+    eq(r1.status, 200); eq(r1.json.state.aguardandoHumano, false); // hotfix: sem espera no chat
+    const ultima = (await call('/poll?after=0', { token: B })).json.messages.filter((m) => m.from === 'valeria').pop();
+    eq(ultima.action && ultima.action.type, 'whatsapp', 'formulário não ofereceu o WhatsApp oficial'); assert(/sigo ajudando você por aqui|posso continuar ajudando/.test(ultima.text), 'sem continuar com a ValerIA');
     const atdB = await atdIdDe(B);
     const d = (await db.collection('atendimentos').doc(atdB).get()).data();
     eq(d.email, 'carla@exemplo.com'); eq(d.nome, 'Carla'); assert(d.consentimentoContato && d.consentimentoContato.aceito, 'consentimento');
@@ -519,11 +538,12 @@ async function atdIdDe(token) {
     assert(/três unidades ficam R\$ [\d.,]+ no total/i.test(v.text), 'total não veio: ' + v.text);
   });
 
-  await test('34. handoff oferece contato opcional; contato escrito no chat fica no atendimento com consentimento', async () => {
+  await test('34. depois do pedido de pessoa (sem espera, sem formulário invasivo), contato escrito espontaneamente fica no atendimento', async () => {
     const J = await novaSessao();
-    await enviar(J, 'Quero falar com uma pessoa');
-    const r1 = await enviar(J, 'pode ser por aqui');
-    eq(r1.json.offerContact, true, 'não ofereceu contato');
+    const r1 = await enviar(J, 'Quero falar com uma pessoa');
+    eq(r1.json.offerContact, false, 'formulário de espera voltou');
+    const d1 = (await db.collection('atendimentos').doc(await atdIdDe(J)).get()).data();
+    eq(d1.requiresHuman, true, 'pedido de pessoa não registrado (status=' + d1.status + ')');
     const r2 = await enviar(J, 'Pode sim: meu nome é Marina Teste e meu WhatsApp é (62) 99999-0000');
     eq(r2.status, 200);
     const d = (await db.collection('atendimentos').doc(await atdIdDe(J)).get()).data();
@@ -535,7 +555,6 @@ async function atdIdDe(token) {
   await test('35. formulário de contato depois do encaminhamento: registra contato sem repetir o encaminhamento', async () => {
     const K = await novaSessao();
     await enviar(K, 'Quero falar com uma pessoa');
-    await enviar(K, 'pode ser por aqui');
     const r = await call('/handoff', { method: 'POST', token: K, body: { nome: 'Paula', email: 'paula@exemplo.com', consent: true } });
     eq(r.status, 200);
     const msgs = (await call('/poll?after=0', { token: K })).json.messages.map((m) => m.text);

@@ -1,5 +1,7 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.5.6-fase2 (2026-12-10)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.6.0-hotfix (2026-12-11)
+ * 1.6.0: "Iniciar nova conversa" sempre funciona (o pedido de atendimento humano não trava mais o chat); "Falar com a equipe"
+ *        leva às duas opções (continuar com a ValerIA ou WhatsApp oficial), sem espera dentro do site.
  *
  * Instalação (tema Shopify, antes de </body>):
  *   <script src="https://<host>/vitre-chat/vitre-chat.js" defer
@@ -20,7 +22,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.5.9-fase2";
+  var VERSION = "1.6.0-hotfix";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -195,7 +197,7 @@
       el("span", { class: "dot", text: "V", "aria-hidden": "true" }), el("span", { class: "lbl lblL", text: "Precisa de ajuda para escolher?" }), el("span", { class: "lbl lblS", text: "Ajuda para escolher?" }), badgeEl,
     ]);
     menuEl = el("div", { class: "menu", role: "menu" }, [
-      el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); showHandoffForm(); } }),
+      el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); askTeam(); } }),
       el("button", { type: "button", text: "Meu carrinho", "data-cartview": "1", onclick: function () { menuEl.classList.remove("on"); showCart(); } }),
       el("button", { type: "button", text: "Iniciar nova conversa", "data-newconv": "1", onclick: function () { menuEl.classList.remove("on"); newConversation(); } }),
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
@@ -586,6 +588,12 @@
       var btn = el("button", { class: "wa", type: "button", text: String(m.action.label || "Solicitar orçamento pelo WhatsApp").slice(0, 60) });
       btn.addEventListener("click", function () { openWhatsappForm(m.action, wa, btn); });
       msgsEl.insertBefore(btn, typingEl);
+      if (!replay && /Falar com a Vitre no WhatsApp/.test(String(m.action.label || ""))) {
+        var keep = el("button", { class: "wa", type: "button", text: "Continuar com a ValerIA" });
+        keep.style.cssText = "background:#fff;color:#134F57;border:1px solid #CFE2E4";
+        keep.addEventListener("click", function () { keep.remove(); try { input.focus(); } catch (e) {} });
+        msgsEl.insertBefore(keep, typingEl);
+      }
     }
     if ((from === "human" || from === "valeria") && !state.open) { state.unread++; updateBadge(); }
     scroll();
@@ -828,6 +836,12 @@
     try { api("/event", { method: "POST", body: { type: "card_click", productId: String(productId) }, keepalive: true }); } catch (e) {}
   }
 
+  function askTeam() {
+    var go = function () { input.value = "Quero falar com uma pessoa da equipe"; send(); };
+    if (!state.open) toggle();
+    if (state.token && state.started) { go(); return; }
+    var tries = 0; var wait = setInterval(function () { tries++; if (state.token && state.started) { clearInterval(wait); go(); } else if (tries > 40) clearInterval(wait); }, 150);
+  }
   function showHandoffForm(opts) {
     opts = opts && opts.continuidade ? opts : {};
     if (!state.started) { if (!state.open) toggle(); }
@@ -871,7 +885,6 @@
 
   // ── continuidade: continuar de onde parou OU iniciar nova conversa (diferente de APAGAR os dados) ─────────────────
   function touchVisit() { try { localStorage.setItem(LS_LAST, String(Date.now())); } catch (e) {} }
-  function humanInProgress() { return !!(state.aguardandoHumano || state.modo === "humano"); }
   function maybeAskContinue(r) {
     // Só quando HÁ conversa anterior e é uma NOVA visita (aba nova ou ausência > 30 min); nunca ao navegar, minimizar ou reabrir na mesma jornada.
     var had = (r.messages || []).some(function (m) { return m && m.from === "visitor"; });
@@ -881,19 +894,21 @@
     try { sessionStorage.setItem(SS_VISIT, "1"); } catch (e) {}
     if (!r.resumed || !had || !fresh) return;
     var nome = r.visitorName && /^[A-Za-zÀ-ÿ' -]{2,30}$/.test(r.visitorName) ? ", " + r.visitorName : "";
-    var human = humanInProgress();
+    var human = state.modo === "humano";
     var acts = [el("button", { type: "button", class: "go", text: "Continuar atendimento", onclick: function () { box.remove(); scroll(); } })];
-    if (!human) acts.push(el("button", { type: "button", class: "sec", text: "Iniciar nova conversa", onclick: function () { box.remove(); newConversation(true); } }));
+    acts.push(el("button", { type: "button", class: "sec", text: "Iniciar nova conversa", onclick: function () { box.remove(); newConversation(true); } }));
     var box = el("div", { class: "box" }, [
       el("div", { text: "Que bom ter você de volta" + nome + "! 🤍 Quer continuar de onde paramos ou posso te ajudar a encontrar algo novo?" }),
-      human ? el("div", { class: "sub", text: "Você tem um atendimento com a equipe em andamento — por isso a opção é continuar por aqui." }) : null,
+      human ? el("div", { class: "sub", text: "Uma pessoa da equipe está conversando com você nesta conversa." }) : null,
       el("div", { class: "acts" }, acts),
     ]);
     msgsEl.insertBefore(box, typingEl); scroll();
   }
   var lastRestart = 0;
   function newConversation(silent) {
-    if (humanInProgress()) { addSystem("Há um atendimento com a equipe em andamento. Continue por aqui para não perder o retorno deles."); return; }
+    // 1.6.0: nunca bloqueia. Se uma pessoa da equipe estiver de fato conversando (modo humano), confirma antes; a conversa
+    // anterior continua guardada para a equipe.
+    if (state.modo === "humano" && !silent && !window.confirm("Uma pessoa da equipe está conversando com você. Iniciar uma nova conversa com a ValerIA? A conversa atual continua guardada.")) return;
     if (Date.now() - lastRestart < 8000) return;
     lastRestart = Date.now();
     // Nova SESSÃO: não apaga nada (a conversa anterior fica guardada), não mexe no carrinho da loja e não mistura os contextos.

@@ -15,8 +15,9 @@ if (!admin.apps.length) admin.initializeApp({ projectId: 'demo-erp-homolog' });
 const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
 
 (async () => {
-  await startFakeOpenAI(18089);
-  await startFakeShopify(18090);
+  // Portas alternativas (E2E_CONFIG=web-alt) quando outro emulador ocupa as padrão.
+  await startFakeOpenAI(Number(process.env.E2E_FAKE_OPENAI_PORT || 18089));
+  await startFakeShopify(Number(process.env.E2E_FAKE_SHOP_PORT || 18090));
   const db = admin.firestore();
   await db.collection('erp_vr').doc('valeria_web_config').set({ enabled: true, aiEnabled: true, allowedOrigins: ['http://localhost:5055', 'https://vitredecor.com'], minIntervalMsPerSession: 800, whatsappNumber: '5562900000000', features: { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true } });
   await db.collection('erp_vr_usuarios').doc('e2e_web_vitre_comercial').set({ nome: 'Bruna Vendas', funcao: 'comercial', ativo: 1 });
@@ -62,7 +63,8 @@ const { startFakeOpenAI, startFakeShopify } = require('./fake_servers');
     if (pth === '/checkout' || pth === '/cart') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(`<h1>${pth === '/checkout' ? 'CHECKOUT OFICIAL DA SHOPIFY (simulado)' : 'Página do carrinho (simulada)'}</h1>`); }
     const f = files[pth] || files['/demo.html'];
     res.writeHead(200, { 'Content-Type': f[1] + '; charset=utf-8' });
-    res.end(fs.readFileSync(f[0]));
+    const fp = process.env.E2E_FUNCTIONS_PORT;
+    res.end(fp && f[1] === 'text/html' ? fs.readFileSync(f[0], 'utf8').replace('127.0.0.1:5001/', `127.0.0.1:${fp}/`) : fs.readFileSync(f[0]));
   }).listen(5055);
   console.log('DEV_STACK_READY http://localhost:5055/demo.html');
   setTimeout(() => process.exit(0), Number(process.env.DEV_STACK_MINUTES || 25) * 60000);

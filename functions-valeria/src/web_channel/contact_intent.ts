@@ -37,5 +37,5 @@ export const CONTACT_BUTTON_LABEL = "Falar com a Vitre no WhatsApp";
 export function contactReply(kind: "canais" | "humano"): string {
   return kind === "canais"
     ? "Claro! O canal mais rápido para falar com a equipe da Vitre é o nosso WhatsApp oficial — é só tocar no botão abaixo. E, se quiser, sigo com você por aqui mesmo: posso te ajudar a escolher, comparar ou tirar dúvidas sobre qualquer peça."
-    : `Claro! Você pode falar agora com a equipe da Vitre pelo nosso WhatsApp oficial — é só tocar no botão abaixo. Se preferir que a equipe continue aqui no chat, é só me dizer “${OFERTA_CHAT_MARCA}”. Enquanto isso, sigo à disposição para te ajudar.`;
+    : "Claro! Você pode falar com nossa equipe pelo WhatsApp oficial da Vitre — é só tocar no botão abaixo. Se preferir, sigo ajudando você por aqui.";
 }
