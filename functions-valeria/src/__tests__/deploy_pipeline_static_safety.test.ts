@@ -77,10 +77,13 @@ describe("E. firebase-valeria.json — postdeploy chama só o wrapper (Fase E.2.
     return cfg.functions[0].postdeploy;
   }
 
-  test("postdeploy chama somente 'bash scripts/rebind_chatvolt_api_key.sh' — nada mais, sem '=' na string", () => {
+  // Fase 5 (2026-12-11): ChatVolt descontinuado — o rebind do CHATVOLT_API_KEY saiu do pós-publicação; no lugar,
+  // o guarda que FALHA se as Functions legadas voltarem a ser públicas ou se a credencial legada voltar a valer.
+  test("postdeploy chama somente o guarda do fechamento do ChatVolt — nada mais, sem '=' na string; nunca religa o ChatVolt", () => {
     const postdeploy = loadPostdeploy();
     expect(Array.isArray(postdeploy)).toBe(true);
-    expect(postdeploy).toEqual(["bash scripts/rebind_chatvolt_api_key.sh"]);
+    expect(postdeploy).toEqual(["node scripts/assert_chatvolt_fechado.js"]);
+    expect(postdeploy.join(" ")).not.toMatch(/rebind_chatvolt/);
     // Fase E.2.18: Firebase CLI avisou que comandos de postdeploy com '=' podem não rodar
     // corretamente — a string do postdeploy em si nunca deve mais conter '='.
     expect(postdeploy[0]).not.toContain("=");

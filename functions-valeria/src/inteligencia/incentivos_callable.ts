@@ -11,6 +11,7 @@ import {
   aplicarAcaoRegra, analisarMargem, CUSTOS_NAO_INFORMADOS, custosFaltantes, TIPO_ROTULO, CANAL_ROTULO, validarRegra, ofertaPermitida,
   type AcaoRegra, type CustosComerciais, type ProdutoMargem, type RegraIncentivo, type TipoIncentivo, type Canal,
 } from "./incentivos_core";
+import { calcularVariante, custosParaIncentivos, PARAMETROS_VAZIOS, PARAMETROS_DEMO, VARIANTES_DEMO, ROTULO_PARAMETRO, CENARIOS, type ParametrosFinanceirosVitre } from "./vitre_financeiro_core";
 
 export const INCENTIVOS_DEMO_COL = "valeria_incentivos_demo";
 const DIA = 86400_000;
@@ -48,7 +49,11 @@ async function lerEstadoDemo(now: number): Promise<{ regras: RegraIncentivo[]; c
   const snap = await db().collection(INCENTIVOS_DEMO_COL).get();
   const regras = snap.docs.filter((d) => d.id.startsWith("regra_")).map((d) => d.data() as RegraIncentivo);
   const c = snap.docs.find((d) => d.id === "custos_comerciais");
-  return { regras: (regras.length ? regras : regrasIniciaisDemo(now)).sort((a, b) => a.id.localeCompare(b.id)), custos: c ? { ...CUSTOS_NAO_INFORMADOS, ...(c.data() as Partial<CustosComerciais>) } : CUSTOS_NAO_INFORMADOS };
+  // Fase 5: os custos dos incentivos vêm da estrutura financeira (uma fonte só) quando ela estiver completa.
+  const pf = snap.docs.find((d) => d.id === "parametros_financeiros");
+  const derivados = pf ? custosParaIncentivos({ ...PARAMETROS_VAZIOS, ...(pf.data() as Partial<ParametrosFinanceirosVitre>) }) : null;
+  const proprios = c ? { ...CUSTOS_NAO_INFORMADOS, ...(c.data() as Partial<CustosComerciais>) } : CUSTOS_NAO_INFORMADOS;
+  return { regras: (regras.length ? regras : regrasIniciaisDemo(now)).sort((a, b) => a.id.localeCompare(b.id)), custos: derivados ?? proprios };
 }
 
 function visao(regras: RegraIncentivo[], custos: CustosComerciais) {
@@ -124,4 +129,35 @@ export async function prontidaoDadosIncentivos() {
     custosComerciaisNoErp: { disponiveis: false, faltam: ["taxa do gateway/Yever", "taxa/antecipação do parcelamento", "desconto Pix", "impostos", "embalagem", "frete subsidiado"] },
     conclusao: "O custo do produto existe para a maior parte das variantes da loja, mas o ERP não tem os custos comerciais variáveis. Sem eles, a margem após desconto não é confiável: nenhuma regra pode ser aprovada até a equipe informar esses custos e corrigir as variantes sem custo/SKU.",
   };
+}
+
+// ── Fase 5: estrutura financeira da Vitre (DEMONSTRAÇÃO isolada; produtos e parâmetros fictícios) ──────────────
+const PF_DOC = "parametros_financeiros";
+function visaoFinanceira(p: ParametrosFinanceirosVitre, origem: "vazio" | "salvo") {
+  return {
+    modo: "DEMONSTRACAO", aviso: "MODO DEMONSTRAÇÃO — parâmetros e produtos fictícios; nenhum cadastro oficial é lido ou alterado.",
+    origem, parametros: p, rotulos: ROTULO_PARAMETRO, cenarios: CENARIOS,
+    variantes: VARIANTES_DEMO.map((v) => calcularVariante(v, p)),
+    alimentaIncentivos: custosParaIncentivos(p) != null,
+    destinoFinal: "erp_config.vitre.financeiro (impostos = erp_config.financeiro.impostos; parcelas no formato de erp_config.parcelamento)",
+  };
+}
+export async function consultarFinanceiroDemo() {
+  const s = await db().collection(INCENTIVOS_DEMO_COL).doc(PF_DOC).get();
+  return s.exists ? visaoFinanceira({ ...PARAMETROS_VAZIOS, ...(s.data() as Partial<ParametrosFinanceirosVitre>) }, "salvo") : visaoFinanceira(PARAMETROS_VAZIOS, "vazio");
+}
+function limparParametros(raw: unknown): ParametrosFinanceirosVitre {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const n = (v: unknown) => (v === null || v === "" || v === undefined ? null : Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1e9 ? Number(v) : null);
+  const parc = Array.isArray(r.parcelamento) ? (r.parcelamento as Array<Record<string, unknown>>).map((x) => ({ parcelas: Number(x.parcelas), taxa: Number(x.taxa) })).filter((x) => Number.isInteger(x.parcelas) && x.parcelas >= 1 && x.parcelas <= 12 && Number.isFinite(x.taxa) && x.taxa >= 0 && x.taxa <= 50) : null;
+  const emb = r.embalagemPorCaixaCents && typeof r.embalagemPorCaixaCents === "object" ? Object.fromEntries(Object.entries(r.embalagemPorCaixaCents as Record<string, unknown>).filter(([k, v]) => /^[0-9X.]{3,20}$/i.test(k) && n(v) != null).map(([k, v]) => [k.toUpperCase(), n(v) as number])) : null;
+  return { impostosPct: n(r.impostosPct), descontoPixPct: n(r.descontoPixPct), taxaPixPct: n(r.taxaPixPct), taxaYeverPct: n(r.taxaYeverPct), taxaYeverFixaCents: n(r.taxaYeverFixaCents),
+    parcelamento: parc && parc.length ? parc : null, antecipacaoPct: n(r.antecipacaoPct), embalagemPorCaixaCents: emb && Object.keys(emb).length ? emb : null,
+    freteSubsidiadoCents: n(r.freteSubsidiadoCents), margemMinimaPct: n(r.margemMinimaPct) };
+}
+export async function salvarFinanceiroDemo(uid: string, raw: unknown) {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const p = o.exemplo === true ? PARAMETROS_DEMO : limparParametros(o.parametros);
+  await db().collection(INCENTIVOS_DEMO_COL).doc(PF_DOC).set({ ...p, atualizadoPor: uid, atualizadoEm: Date.now() });
+  return visaoFinanceira(p, "salvo");
 }

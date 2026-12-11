@@ -78,3 +78,37 @@ Nada foi desligado, apagado ou rotacionado. Auditoria só de leitura (código + 
 5. **Revogar o segredo legado:** apagar o campo em `erp_vr/valeria_config` (com backup cifrado) **depois** dos itens 2 e 3.
 
 Hoje, revogar o legado quebraria só código sem tráfego. Pela regra combinada, isso só acontece com a sua autorização específica.
+
+---
+## Atualização 2026-12-11 (noite) — dependências operacionais do ChatVolt desativadas (tudo reversível)
+
+| Ação | Estado | Como reverter |
+|---|---|---|
+| Interruptor `erp_vr/valeria_seguranca_config.aceitarSegredoLegado = false` | **Credencial legada recusada** em pedido de humano, pontes e ferramentas legadas (testado: legada → 401) | Gravar `true` (vale em até 30 s) |
+| Pontes com credencial própria | `ERP_BRIDGE_SECRET` criado em produção; `valeriaVitreBuscarCatalogo`/`CriarRascunho` publicadas: só a ponte abre (testado) | Republicar o commit anterior |
+| Pedido de humano | Só `VALERIA_HANDOFF_SECRET` (testado: 404 com a nova; 401 com legada/ponte/inválida) | Interruptor acima |
+| Meta (futura produção) | Branch `fix/meta-handoff-credencial-propria`: o gateway de PRODUÇÃO usa `VALERIA_HANDOFF_SECRET`; homologação/App Review inalterados (continua simulada). **Não mesclado/publicado** — mesclar na frente Meta e vincular o secret à Function ao ir para produção | — |
+| 30 Functions exclusivas do ChatVolt (webhook, ferramentas, pré-orçamento legado, valeriaVitre* legadas) | **Sem acesso público** (403). Cópia das políticas em `chatvolt_iam_backup_2026-12-11/` | `gcloud functions add-iam-policy-binding <fn> --member=allUsers --role=roles/cloudfunctions.invoker` |
+| Shadow / piloto / efeitos comerciais | Todos desligados | Configs em `erp_vr/` |
+| Publicação | `firebase-valeria.json` não religa mais o ChatVolt; `assert_chatvolt_fechado.js` roda depois das publicações e **falha** se algo for reaberto | Commit anterior |
+
+**Verificações feitas:**
+- O chat do site responde normalmente (smoke em produção).
+- `/status` OK; o ERP carrega.
+- Nenhum erro em produção nem na homologação nas últimas 2 h.
+- Nenhuma tela do ERP ou do widget chama as Functions fechadas (verificado no código).
+- Históricos preservados: nenhuma coleção foi tocada.
+
+**Ainda existe (não é dependência ativa):**
+- **Vínculo `CHATVOLT_API_KEY` em 8 Functions do Atendimentos.** O código já funciona sem a chave, só deixa de chamar o ChatVolt. Remover o vínculo exige republicar Functions centrais do Atendimentos: fazer numa rodada própria, com testes no emulador.
+- **Leitura do legado em `functions-valeria/src/human_handoff.ts`.** É só o caminho V2 do ChatVolt, hoje sem acesso público e com a credencial recusada.
+
+**Período de monitoramento recomendado: 14 dias.** Acompanhar:
+- os logs `[auth]`, `[auth-legado]` e as respostas 401/403 dessas Functions;
+- o guarda `assert_chatvolt_fechado.js` em cada publicação.
+
+**Depois, com a sua autorização específica (irreversível):**
+1. Excluir as 30 Functions.
+2. Desvincular e apagar `CHATVOLT_API_KEY`, `VALERIA_BEARER_SECRET` e `_PREV`.
+3. Apagar o campo `secret` de `erp_vr/valeria_config`.
+4. Revogar a chave no painel do ChatVolt.

@@ -13,7 +13,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { assertMaster } from "../painel_ecommerce/ecommerce_metrics_callable";
-import { consultarIncentivosDemo, acaoIncentivoDemo, prontidaoDadosIncentivos } from "./incentivos_callable";
+import { consultarIncentivosDemo, acaoIncentivoDemo, prontidaoDadosIncentivos, consultarFinanceiroDemo, salvarFinanceiroDemo } from "./incentivos_callable";
 import { gerarOportunidades, STATUS_VALIDOS, type Prioridade } from "./oportunidades";
 import { conversasSinteticas, atendimentosSinteticos, itensRetencaoSinteticos, CATEGORIAS_CATALOGO_SINTETICAS } from "./dados_sinteticos";
 import { planejarRetencao, POLITICA_PROPOSTA, situacaoHistorico } from "./retencao_historico_core";
@@ -145,6 +145,8 @@ export const valeriaInteligencia = functions
     if (acao === "incentivosDemo") return consultarIncentivosDemo();
     if (acao === "incentivoAcaoDemo") return acaoIncentivoDemo(uid, (data as { item?: unknown }).item);
     if (acao === "incentivosProntidao") return prontidaoDadosIncentivos();
+    if (acao === "financeiroDemo") return consultarFinanceiroDemo();
+    if (acao === "financeiroSalvarDemo") return salvarFinanceiroDemo(uid, (data as { item?: unknown }).item);
     if (acao === "decidirProposta") return decidirPropostaDemo(uid, (data as { item?: unknown }).item);
     if (acao === "tarefasDemo") { const c = await consultarCentral(); return { modo: c.modo, tarefas: c.oportunidades.filter((o) => o.tarefaDemo).map((o) => ({ ...o.tarefaDemo, prioridade: o.prioridade, status: o.status, categoria: o.categoria })) }; }
     throw new functions.https.HttpsError("invalid-argument", "Ação inválida.");
