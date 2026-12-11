@@ -143,7 +143,7 @@ describe("Tentativa de sobrescrever o ambiente via parâmetro do LLM é rejeitad
 describe("Compatibilidade byte-a-byte com o human_handoff.ts original em produção — cenário 10", () => {
   test("ProductionQuoteReviewGateway chama a MESMA URL/payload/headers do código original pré-Fase-3.1A", async () => {
     setProjectId("erp-vrmarcas");
-    _store["erp_vr/valeria_config"] = { data: JSON.stringify({ secret: "segredo_teste" }) };
+    process.env.VALERIA_HANDOFF_SECRET = "segredo_teste";
     let capturedUrl = "";
     let capturedInit: RequestInit = {};
     (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (url: string, init: RequestInit) => {
@@ -168,6 +168,7 @@ describe("Compatibilidade byte-a-byte com o human_handoff.ts original em produç
 
   test("produção sem secret configurado → SHARED_SECRET_NOT_CONFIGURED, nunca chama fetch (mesmo comportamento original)", async () => {
     setProjectId("erp-vrmarcas");
+    delete process.env.VALERIA_HANDOFF_SECRET;
     const fetchSpy = (global as unknown as { fetch: jest.Mock }).fetch;
     const result = await requestQuoteReview(INPUT);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -176,7 +177,7 @@ describe("Compatibilidade byte-a-byte com o human_handoff.ts original em produç
 
   test("produção com falha de rede → REQUEST_FAILED, nunca lança (mesmo comportamento original)", async () => {
     setProjectId("erp-vrmarcas");
-    _store["erp_vr/valeria_config"] = { data: JSON.stringify({ secret: "segredo_teste" }) };
+    process.env.VALERIA_HANDOFF_SECRET = "segredo_teste";
     (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async () => {
       throw new Error("ECONNRESET");
     });
@@ -240,5 +241,18 @@ describe("Ambiente indeterminado durante requestQuoteReview — nunca lança par
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(result).toEqual({ ok: false, jaSolicitado: false, error: "ENVIRONMENT_INDETERMINATE" });
     expect(Object.keys(_store).some((k) => k.startsWith("valeria_meta_homolog_simulated_effects/"))).toBe(false);
+  });
+});
+
+describe("Fase 5 — credencial própria do pedido de humano (sem o segredo legado do ChatVolt)", () => {
+  test("produção ignora erp_vr/valeria_config: sem VALERIA_HANDOFF_SECRET não chama nada, mesmo com o legado presente", async () => {
+    setProjectId("erp-vrmarcas");
+    delete process.env.VALERIA_HANDOFF_SECRET;
+    _store["erp_vr/valeria_config"] = { data: JSON.stringify({ secret: "segredo_legado" }) };
+    const fetchSpy = jest.fn();
+    (global as unknown as { fetch: jest.Mock }).fetch = fetchSpy;
+    const result = await requestQuoteReview(INPUT);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.error).toBe("SHARED_SECRET_NOT_CONFIGURED");
   });
 });

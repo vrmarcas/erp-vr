@@ -32,16 +32,14 @@ export interface QuoteReviewGateway {
 const REGION = "us-central1";
 const ENDPOINT_URL = `https://${REGION}-${PRODUCTION_PROJECT_ID}.cloudfunctions.net/atdSolicitarHumanoValeria`;
 
+/**
+ * Fase 5 (2026-12-11, descontinuação do ChatVolt): o pedido de humano em PRODUÇÃO usa a credencial PRÓPRIA
+ * `VALERIA_HANDOFF_SECRET` (Secret Manager, vinculada à Function da Meta ao publicar em produção), nunca mais o
+ * segredo legado `erp_vr/valeria_config`. Homologação não muda: continua simulada e nunca lê credencial.
+ */
+export const HANDOFF_SECRET_NAME = "VALERIA_HANDOFF_SECRET";
 async function loadSharedSecret(): Promise<string | null> {
-  const doc = await admin.firestore().collection("erp_vr").doc("valeria_config").get();
-  if (!doc.exists) return null;
-  const raw = doc.data()?.data;
-  if (!raw) return null;
-  try {
-    return (JSON.parse(raw) as { secret?: string }).secret || null;
-  } catch {
-    return null;
-  }
+  return process.env[HANDOFF_SECRET_NAME] || null;
 }
 
 /**
@@ -56,7 +54,7 @@ export class ProductionQuoteReviewGateway implements QuoteReviewGateway {
   async requestQuoteReview(input: RequestQuoteReviewInput): Promise<RequestQuoteReviewResult> {
     const secret = await loadSharedSecret();
     if (!secret) {
-      console.error("[human_handoff] erp_vr/valeria_config sem secret — não foi possível solicitar QUOTE_REVIEW.");
+      console.error("[human_handoff] VALERIA_HANDOFF_SECRET não vinculada — não foi possível solicitar QUOTE_REVIEW.");
       return { ok: false, jaSolicitado: false, error: "SHARED_SECRET_NOT_CONFIGURED" };
     }
 
