@@ -106,3 +106,12 @@ describe("Fase 5 — pedido com vários itens: fixa, frete e embalagem UMA vez p
     expect(r.completo).toBe(true); expect(r.margemAntesEmbalagemCents).toBe(10000 - 900 - 850 - 800 - 3000); expect(r.margemFinalCents).toBeNull();
   });
 });
+
+describe("Fase 5 — a margem mínima NÃO bloqueia a margem de contribuição", () => {
+  test("sem margem mínima, com custo, embalagem e parâmetros completos: margem calculada; só preço mínimo/desconto máximo ficam indisponíveis", () => {
+    const r = calcularVariante(pg, { ...P, margemMinimaPct: null });
+    expect(r.situacao).toBe("completa");
+    expect(r.cenarios.every((x) => x.calculado && typeof x.margemCents === "number" && x.margemPct! > 0)).toBe(true);
+    expect(r.cenarios.every((x) => x.precoMinimoCents == null)).toBe(true); expect(r.precoMinimoCents).toBeNull();
+  });
+});
