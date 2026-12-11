@@ -1,5 +1,5 @@
 import type { CatalogProduct } from "../web_channel/shopify_catalog";
-import { tidyProductList, orderCardsByText, autoCardsFromText, fichaCurta } from "../web_channel/vitre_web_tools";
+import { tidyProductList, orderCardsByText, autoCardsFromText, fichaCurta, dropNegativelyCited } from "../web_channel/vitre_web_tools";
 import { detectUseQuestion, ordinalReference } from "../web_channel/pre_intents";
 
 const prod = (id: string, title: string, description = ""): CatalogProduct =>
@@ -40,5 +40,11 @@ describe("Etapa 4 — qualidade, naturalidade e continuidade", () => {
   });
   test("destaque curto da ficha (1ª frase, sem prazo de entrega)", () => {
     expect(fichaCurta(prod("1", "X", "Bandeja em acrílico para servir com leveza à mesa. Produzida em 6 a 8 dias úteis."))).toBe("Bandeja em acrílico para servir com leveza à mesa.");
+  });
+  test("produto citado só como inadequado não ganha cartão (achado N14)", () => {
+    const cards = [{ title: "Porta Cápsulas em Acrílico Cubo para Café" }, { title: "Porta Cápsulas em Acrílico Terni para Café" }, { title: "Porta Cápsulas em Acrílico para Cafeteira Cesena" }];
+    const t = "O Cubo cabe nos 20 cm. O Terni mede 22 cm e o Cesena, 33 cm, então não cabem nesse espaço.";
+    expect(dropNegativelyCited(cards, t).map((c) => c.title)).toEqual(["Porta Cápsulas em Acrílico Cubo para Café"]);
+    expect(dropNegativelyCited(cards, "O Terni é vertical. O Cubo é compacto.")).toHaveLength(3);
   });
 });

@@ -867,3 +867,20 @@ export function fichaCurta(p: CatalogProduct): string {
   const frase = (d.match(/^[^.!?]{20,160}[.!?]/) ?? [d.slice(0, 140)])[0].trim();
   return frase ? frase.slice(0, 160) : "";
 }
+
+/**
+ * Etapa 4 — produto citado SÓ como inadequado ("o Terni e o Cesena não cabem nesse espaço", "passa do orçamento") não ganha cartão:
+ * o cartão é uma recomendação; texto e cartões precisam dizer a mesma coisa (achado N14). Se o produto também aparece numa frase
+ * positiva, o cartão fica.
+ */
+export function dropNegativelyCited<C extends { title: string }>(cards: C[], text: string): C[] {
+  const frases = text.split(/(?<=[.!?])\s+|\n/).map((f) => normalizeText(f));
+  const NEG = /\b(nao (cabe|cabem|serve|servem|atende|atendem|e indicad|comporta)|passa(m)? do (seu )?orcamento|acima do (seu )?orcamento|fora do (seu )?orcamento|excede)\b/;
+  return cards.filter((c) => {
+    const ws = normalizeText(c.title.split(" | ")[0]).split(" ").filter((w) => w.length >= 4 && !TITLE_STOP.has(w) && !GENERIC_TITLE.has(w) && !SUBSTANTIVO_COMUM.has(singular(w)));
+    if (!ws.length) return true;
+    const citam = frases.filter((f) => ws.some((w) => new RegExp(`\\b${w}\\b`).test(f)));
+    if (!citam.length) return true;
+    return citam.some((f) => !NEG.test(f));
+  });
+}
