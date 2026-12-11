@@ -42,6 +42,7 @@
  */
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import { legadoAceito } from "./legacy_secret_policy";
 
 const COL = "erp_vr";
 
@@ -102,7 +103,8 @@ export async function checkAuthBridgeOrLegacy(req: functions.https.Request, res:
     return false;
   }
   const bridgeSecret = loadBridgeSecret();
-  const legacySecret = await loadLegacySecret();
+  // Fase 5: a credencial legada só vale enquanto o interruptor permitir (erp_vr/valeria_seguranca_config).
+  const legacySecret = (await legadoAceito()) ? await loadLegacySecret() : "";
   if (!bridgeSecret && !legacySecret) {
     res.status(500).json({ ok: false, error: `Nenhum secret configurado (nem ${ERP_BRIDGE_SECRET_NAME} via Secret Manager, nem erp_vr/valeria_config via Firestore).` });
     return false;

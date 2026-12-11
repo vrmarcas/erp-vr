@@ -14,6 +14,7 @@
 
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import { legadoAceito } from "./legacy_secret_policy";
 
 const COL = "erp_vr";
 
@@ -48,6 +49,11 @@ export async function checkAuth(req: functions.https.Request, res: functions.Res
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
   if (!token) {
     res.status(401).json({ ok: false, error: "Authorization header ausente" });
+    return false;
+  }
+  // Fase 5 (descontinuação do ChatVolt): credencial legada desativável sem republicar.
+  if (!(await legadoAceito())) {
+    res.status(401).json({ ok: false, error: "Credencial legada desativada" });
     return false;
   }
 

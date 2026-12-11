@@ -12,6 +12,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { timingSafeEqual } from "crypto";
+import { legadoAceito } from "./legacy_secret_policy";
 
 export const HANDOFF_SECRET_NAME = "VALERIA_HANDOFF_SECRET";
 
@@ -40,7 +41,7 @@ export async function checkHandoffAuth(req: functions.https.Request, res: functi
   const h = req.headers.authorization || "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!token) { res.status(401).json({ ok: false, error: "Authorization header ausente" }); return false; }
-  const c = caminhoHandoff(token, process.env[HANDOFF_SECRET_NAME] || "", await legado());
+  const c = caminhoHandoff(token, process.env[HANDOFF_SECRET_NAME] || "", (await legadoAceito()) ? await legado() : "");
   if (c === "sem_credencial") { res.status(500).json({ ok: false, error: "Nenhuma credencial configurada." }); return false; }
   if (c === "negado") { res.status(401).json({ ok: false, error: "Token inválido" }); return false; }
   console.log(`[auth] atdSolicitarHumanoValeria via=${c}`); // caminho usado, NUNCA o valor
