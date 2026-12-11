@@ -112,3 +112,32 @@ Hoje, revogar o legado quebraria só código sem tráfego. Pela regra combinada,
 2. Desvincular e apagar `CHATVOLT_API_KEY`, `VALERIA_BEARER_SECRET` e `_PREV`.
 3. Apagar o campo `secret` de `erp_vr/valeria_config`.
 4. Revogar a chave no painel do ChatVolt.
+
+---
+## Atualização 2026-12-11 (rodada seguinte) — vínculos do ChatVolt removidos do Atendimentos
+
+**O que foi feito**
+- **9 Functions do Atendimentos agora sem secrets do ChatVolt:** `atdSimularMensagemCliente` (que também tinha `VALERIA_BEARER_SECRET`), `atdRetentarMensagem`, `atdEnviarMensagemHumano`, `orcConfirmarPagamentoValeria`, `atdAssumirAtendimento`, `atdDevolverParaValeria`, `atdEnviarOrcamentoOficial`, `atdEnviarAnexoManual` e `sendVitreQuoteToConversation`.
+- **Achado técnico:** omitir `secrets` no código **mantinha** os vínculos antigos na publicação. Foi preciso declarar `secrets: []` explicitamente.
+- **Por que é seguro:** o código já pulava o ChatVolt quando a chave não existe. Conversas do site nunca chamavam o ChatVolt. Os canais antigos (WhatsApp/ERP via ChatVolt) tiveram **zero atividade em 30 dias**.
+
+**Testes no emulador**
+- `test_atendimentos_server`: **19/19** (Assumir, Devolver, Resolver, envio humano, reabertura, idempotência).
+- `test_atd_abas_canal`: **12/12**.
+- `test_e238`: 22/22 após o commit. A guarda acusava a edição não commitada de `atdAssumirAtendimento`, que só troca o vínculo e não mexe na lógica.
+
+**Verificação em produção**
+- As 9 Functions estão ACTIVE e sem secrets.
+- Sem acesso não autenticado: resposta 401.
+- Nenhum erro nas Functions nos 30 min seguintes.
+
+**Vínculos que sobram:** só nas 30 Functions exclusivas do ChatVolt, já fechadas (403). Elas serão excluídas na revisão final.
+
+**Reverter:** republicar a versão anterior das 9 Functions (commit `25d4b94`).
+
+**Monitoramento: 14 dias, de 11/12 a 25/12/2026.** Revisão final prevista para **28/12/2026 (segunda-feira)**, com as evidências:
+- logs `[auth]`/`[auth-legado]`;
+- guarda `assert_chatvolt_fechado.js`;
+- ausência de erros.
+
+A exclusão definitiva de Functions, secrets e do segredo legado só acontece com a sua autorização específica.
