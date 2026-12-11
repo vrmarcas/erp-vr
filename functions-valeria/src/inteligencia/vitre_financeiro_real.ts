@@ -33,6 +33,7 @@ export function limparGravaveis(raw: unknown): ParametrosGravaveis {
     taxaPixPct: n(r.taxaPixPct, 50), taxaYeverPct: n(r.taxaYeverPct, 50), taxaYeverFixaCents: n(r.taxaYeverFixaCents),
     parcelamento: parc && parc.length ? parc : null, antecipacaoPct: n(r.antecipacaoPct, 50),
     embalagemPorCaixaCents: emb && Object.keys(emb).length ? emb : null, freteSubsidiadoCents: n(r.freteSubsidiadoCents), margemMinimaPct: n(r.margemMinimaPct, 95),
+    taxaBoletoPct: n(r.taxaBoletoPct, 50), taxaBoletoFixaCents: n(r.taxaBoletoFixaCents), fretePctDoPreco: n(r.fretePctDoPreco, 300),
   };
 }
 

@@ -1,34 +1,51 @@
 import { calcularVariante, custosParaIncentivos, faltantes, CENARIOS, PARAMETROS_DEMO, PARAMETROS_VAZIOS, VARIANTES_DEMO, type ParametrosFinanceirosVitre } from "../inteligencia/vitre_financeiro_core";
 
 const P = PARAMETROS_DEMO; // fictícios
-const pg = VARIANTES_DEMO[0]; // R$ 165, custo R$ 23, caixa 27X18X9 (R$ 6)
+const pg = VARIANTES_DEMO[0]; // R$ 165, custo R$ 23, caixa 27X18X9 (R$ 6), frete cobrado = 12% do preço
+const c = (r: ReturnType<typeof calcularVariante>, id: string) => r.cenarios.find((x) => x.cenario === id)!;
 
-describe("Fase 5 — inteligência financeira da Vitre (demonstração)", () => {
-  test("Pix: receita = preço − desconto Pix; custos = taxas % + impostos + custo + embalagem + frete + fixo Yever", () => {
-    const r = calcularVariante(pg, P);
-    const pix = r.cenarios.find((c) => c.cenario === "pix")!;
-    // receita 16500×0,95 = 15675; variáveis (2,5+1+8,5)% = 12% → 1881; fixos 2300+600+1500+100 = 4500; margem 15675−1881−4500 = 9294
-    expect(pix.receitaCents).toBe(15675);
-    expect(pix.margemCents).toBe(9294);
-    expect(pix.margemPct).toBeCloseTo(59.3, 1);
+describe("Fase 5 — inteligência financeira da Vitre: taxas sobre o TOTAL (produto + frete), sem duplicar custos", () => {
+  test("Pix: o desconto e as taxas incidem sobre produto + frete; a etiqueta é repassada, então o frete só custa a taxa sobre ele", () => {
+    const r = calcularVariante(pg, P); const x = c(r, "pix");
+    // frete 12% = 19,80; total = (165 + 19,80) × 0,95 = 175,56; taxas = 175,56 × 3,5% + 1,00 = 7,14; impostos 8,5% = 14,92;
+    // etiqueta = 19,80; margem = 175,56 − 7,14 − 14,92 − 19,80 − 23 − 6 = 104,69
+    expect(x.margemCents).toBe(10469); expect(x.margemPct).toBeCloseTo(66.8, 1); expect(x.receitaCents).toBe(15675);
   });
 
-  test("Cartão 6x inclui taxa da parcela + antecipação; é o pior cenário e define preço mínimo e desconto máximo", () => {
-    const r = calcularVariante(pg, P);
-    const c6 = r.cenarios.find((c) => c.cenario === "cartao_6x")!;
-    // variáveis (2,5 + 4,5 + 6 + 8,5)% = 21,5%; preço mínimo p/ 35%: 4500 / (1 − 0,215 − 0,35) = 10345
-    expect(c6.precoMinimoCents).toBe(10345);
-    expect(r.precoMinimoCents).toBe(10345);
-    expect(r.descontoMaximoPct).toBeCloseTo(37.3, 1); // 1 − 10345/16500
-    expect(r.situacao).toBe("completa");
+  test("Cartão 1x e 6x usam a linha da tabela (base do cartão + parcelamento); antecipação NÃO é somada de novo quando já está incluída", () => {
+    const r = calcularVariante(pg, { ...P, antecipacaoPct: 0 });
+    expect(c(r, "cartao_1x").margemCents).toBe(10820); expect(c(r, "cartao_6x").margemCents).toBe(10636 + 0);
+    // com antecipação > 0 informada, só o 6x muda (parcelas > 1)
+    const r2 = calcularVariante(pg, { ...P, antecipacaoPct: 6 });
+    expect(c(r2, "cartao_1x").margemCents).toBe(10820); expect(c(r2, "cartao_6x").margemCents).toBeLessThan(c(r, "cartao_6x").margemCents as number);
   });
 
-  test("nada é presumido: sem parâmetros o resultado diz o que falta e não calcula", () => {
+  test("Boleto: checkout + base do boleto + tarifa fixa de R$ 4,98", () => {
+    expect(c(calcularVariante(pg, P), "boleto").margemCents).toBe(11069);
+  });
+
+  test("preço mínimo e desconto máximo (margem mínima informada): vale o pior cenário", () => {
+    const r = calcularVariante(pg, P);
+    expect(c(r, "pix").precoMinimoCents).toBe(6201); expect(c(r, "cartao_1x").precoMinimoCents).toBe(6153); expect(c(r, "cartao_6x").precoMinimoCents).toBe(6298); expect(c(r, "boleto").precoMinimoCents).toBe(6451);
+    expect(r.precoMinimoCents).toBe(6451); expect(r.descontoMaximoPct).toBeCloseTo(60.9, 1); expect(r.situacao).toBe("completa");
+  });
+
+  test("sem a margem mínima o preço mínimo fica indefinido, mas a margem real é calculada", () => {
+    const r = calcularVariante(pg, { ...P, margemMinimaPct: null });
+    expect(r.situacao).toBe("completa"); expect(r.precoMinimoCents).toBeNull(); expect(r.descontoMaximoPct).toBeNull(); expect(c(r, "pix").margemCents).toBe(10469);
+  });
+
+  test("nada é presumido: sem parâmetros (inclusive o frete) nada é calculado e o resultado diz o que falta", () => {
     const r = calcularVariante(pg, { ...PARAMETROS_VAZIOS, embalagemPorCaixaCents: { "27X18X9": 600 } });
-    expect(r.situacao).toBe("parametros_faltando");
-    expect(r.precoMinimoCents).toBeNull();
-    expect(r.cenarios.every((c) => !c.calculado && c.faltam.length > 0)).toBe(true);
-    expect(faltantes(PARAMETROS_VAZIOS, CENARIOS[2])).toEqual(expect.arrayContaining(["impostosPct", "parcelamento", "antecipacaoPct"]));
+    expect(r.situacao).toBe("parametros_faltando"); expect(r.cenarios.every((x) => !x.calculado && x.faltam.length > 0)).toBe(true);
+    expect(faltantes(PARAMETROS_VAZIOS, CENARIOS[2])).toEqual(expect.arrayContaining(["impostosPct", "parcelamento", "fretePctDoPreco", "freteSubsidiadoCents"]));
+    // frete ausente impede o cálculo mesmo com todo o resto
+    expect(calcularVariante(pg, { ...P, fretePctDoPreco: null }).situacao).toBe("parametros_faltando");
+  });
+
+  test("subsídio de frete (etiqueta mais cara que o frete cobrado) reduz a margem em exatamente o valor do subsídio", () => {
+    const base = c(calcularVariante(pg, P), "cartao_1x").margemCents as number;
+    expect(c(calcularVariante(pg, { ...P, freteSubsidiadoCents: 500 }), "cartao_1x").margemCents).toBe(base - 500);
   });
 
   test("situações de cadastro: sem SKU, custo ausente, embalagem sem custo", () => {
@@ -37,16 +54,15 @@ describe("Fase 5 — inteligência financeira da Vitre (demonstração)", () => 
     expect(calcularVariante({ ...pg, caixa: "99X99X99" }, P).situacao).toBe("embalagem_sem_custo");
   });
 
-  test("margem mínima impossível (≥ 100% − taxas) não gera preço mínimo falso", () => {
-    const r = calcularVariante(pg, { ...P, margemMinimaPct: 90 });
-    expect(r.precoMinimoCents).toBeNull();
+  test("margem mínima impossível não gera preço mínimo falso", () => {
+    expect(calcularVariante(pg, { ...P, margemMinimaPct: 95 }).precoMinimoCents).toBeNull();
   });
 
   test("alimenta os incentivos com o PIOR cenário (conservador) — e só quando completo", () => {
     expect(custosParaIncentivos(PARAMETROS_VAZIOS)).toBeNull();
-    const c = custosParaIncentivos(P)!;
-    expect(c).toMatchObject({ taxaGatewayPct: 2.5, taxaParcelamentoPct: 10.5, impostosPct: 8.5, embalagemCents: 4500, freteSubsidiadoCents: 1600 });
-    const semAntecipacao: ParametrosFinanceirosVitre = { ...P, antecipacaoPct: null };
-    expect(custosParaIncentivos(semAntecipacao)).toBeNull();
+    const k = custosParaIncentivos(P)!;
+    expect(k).toMatchObject({ taxaGatewayPct: 2.5, taxaParcelamentoPct: 4.5, impostosPct: 8.5, embalagemCents: 4500 });
+    const semFrete: ParametrosFinanceirosVitre = { ...P, fretePctDoPreco: null };
+    expect(custosParaIncentivos(semFrete)).toBeNull();
   });
 });

@@ -153,7 +153,8 @@ function limparParametros(raw: unknown): ParametrosFinanceirosVitre {
   const emb = r.embalagemPorCaixaCents && typeof r.embalagemPorCaixaCents === "object" ? Object.fromEntries(Object.entries(r.embalagemPorCaixaCents as Record<string, unknown>).filter(([k, v]) => /^[0-9X.]{3,20}$/i.test(k) && n(v) != null).map(([k, v]) => [k.toUpperCase(), n(v) as number])) : null;
   return { impostosPct: n(r.impostosPct), descontoPixPct: n(r.descontoPixPct), taxaPixPct: n(r.taxaPixPct), taxaYeverPct: n(r.taxaYeverPct), taxaYeverFixaCents: n(r.taxaYeverFixaCents),
     parcelamento: parc && parc.length ? parc : null, antecipacaoPct: n(r.antecipacaoPct), embalagemPorCaixaCents: emb && Object.keys(emb).length ? emb : null,
-    freteSubsidiadoCents: n(r.freteSubsidiadoCents), margemMinimaPct: n(r.margemMinimaPct) };
+    freteSubsidiadoCents: n(r.freteSubsidiadoCents), margemMinimaPct: n(r.margemMinimaPct),
+    taxaBoletoPct: n(r.taxaBoletoPct), taxaBoletoFixaCents: n(r.taxaBoletoFixaCents), fretePctDoPreco: n(r.fretePctDoPreco) };
 }
 export async function salvarFinanceiroDemo(uid: string, raw: unknown) {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

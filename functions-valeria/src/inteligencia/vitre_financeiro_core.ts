@@ -20,25 +20,34 @@ export interface ParametrosFinanceirosVitre {
   embalagemPorCaixaCents: Record<string, number> | null; // chave = tamanho da caixa (vitre_produtos.embalagem, normalizado)
   freteSubsidiadoCents: number | null;   // subsídio médio por pedido (0 se não subsidia — precisa ser informado)
   margemMinimaPct: number | null;        // margem de contribuição mínima desejada
+  /** Fase 5: boleto = taxa base (hoje 0%) + checkout (taxaYeverPct) + tarifa fixa própria. */
+  taxaBoletoPct: number | null;
+  taxaBoletoFixaCents: number | null;
+  /** Fase 5: frete cobrado do cliente como % do preço de lista (o frete é repassado à transportadora, mas as taxas da Yever
+   *  incidem sobre o TOTAL pago, frete incluso, e o desconto do Pix também). Observado nos pedidos; varia muito por produto. */
+  fretePctDoPreco: number | null;
 }
 export const PARAMETROS_VAZIOS: ParametrosFinanceirosVitre = {
   impostosPct: null, descontoPixPct: null, taxaPixPct: null, taxaYeverPct: null, taxaYeverFixaCents: null, parcelamento: null,
   antecipacaoPct: null, embalagemPorCaixaCents: null, freteSubsidiadoCents: null, margemMinimaPct: null,
+  taxaBoletoPct: null, taxaBoletoFixaCents: null, fretePctDoPreco: null,
 };
 
 export const ROTULO_PARAMETRO: Record<keyof ParametrosFinanceirosVitre, string> = {
   impostosPct: "Impostos sobre a venda (%)", descontoPixPct: "Desconto Pix ao cliente (%)", taxaPixPct: "Taxa do Pix (%)",
   taxaYeverPct: "Taxa da Yever (%)", taxaYeverFixaCents: "Taxa fixa da Yever por pedido", parcelamento: "Taxa por nº de parcelas",
   antecipacaoPct: "Antecipação de recebíveis (%)", embalagemPorCaixaCents: "Custo de embalagem por caixa",
-  freteSubsidiadoCents: "Frete subsidiado por pedido", margemMinimaPct: "Margem de contribuição mínima (%)",
+  freteSubsidiadoCents: "Subsídio de frete por pedido (custo da etiqueta − frete cobrado)", margemMinimaPct: "Margem de contribuição mínima (%)",
+  taxaBoletoPct: "Taxa base do boleto (%)", taxaBoletoFixaCents: "Tarifa fixa do boleto", fretePctDoPreco: "Frete cobrado (% do preço)",
 };
 
 export interface VarianteFinanceira { sku: string | null; nome: string; variante: string | null; precoLojaCents: number; custoCents: number | null; caixa: string | null }
-export type Cenario = { id: string; rotulo: string; meio: "pix" | "cartao"; parcelas: number };
+export type Cenario = { id: string; rotulo: string; meio: "pix" | "cartao" | "boleto"; parcelas: number };
 export const CENARIOS: Cenario[] = [
   { id: "pix", rotulo: "Pix", meio: "pix", parcelas: 1 },
   { id: "cartao_1x", rotulo: "Cartão 1x", meio: "cartao", parcelas: 1 },
   { id: "cartao_6x", rotulo: "Cartão 6x", meio: "cartao", parcelas: 6 },
+  { id: "boleto", rotulo: "Boleto", meio: "boleto", parcelas: 1 },
 ];
 
 export const normCaixa = (c: string | null) => (c ? c.toUpperCase().replace(/\s+/g, "").replace(/,/g, ".") : null);
@@ -47,19 +56,33 @@ const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite
 /** Parâmetros que faltam para calcular um cenário (lista vazia = pode calcular). */
 export function faltantes(p: ParametrosFinanceirosVitre, c: Cenario): Array<keyof ParametrosFinanceirosVitre> {
   const f: Array<keyof ParametrosFinanceirosVitre> = [];
-  for (const k of ["impostosPct", "taxaYeverPct", "taxaYeverFixaCents", "freteSubsidiadoCents"] as const) if (!ok(p[k])) f.push(k);
-  if (c.meio === "pix") { if (!ok(p.descontoPixPct)) f.push("descontoPixPct"); if (!ok(p.taxaPixPct)) f.push("taxaPixPct"); }
+  for (const k of ["impostosPct", "taxaYeverPct", "freteSubsidiadoCents", "fretePctDoPreco"] as const) if (!ok(p[k])) f.push(k);
+  if (c.meio === "pix") { for (const k of ["descontoPixPct", "taxaPixPct", "taxaYeverFixaCents"] as const) if (!ok(p[k])) f.push(k); }
+  else if (c.meio === "boleto") { for (const k of ["taxaBoletoPct", "taxaBoletoFixaCents"] as const) if (!ok(p[k])) f.push(k); }
   else {
+    if (!ok(p.taxaYeverFixaCents)) f.push("taxaYeverFixaCents");
     if (!p.parcelamento || !p.parcelamento.some((x) => x.parcelas === c.parcelas && ok(x.taxa))) f.push("parcelamento");
     if (c.parcelas > 1 && !ok(p.antecipacaoPct)) f.push("antecipacaoPct");
   }
   return f;
 }
 
-/** Percentual variável e redutor de preço do cenário. */
-function componentes(p: ParametrosFinanceirosVitre, c: Cenario): { redutor: number; pctVar: number; taxaMeio: number } {
-  const taxaMeio = c.meio === "pix" ? (p.taxaPixPct as number) : (p.parcelamento!.find((x) => x.parcelas === c.parcelas)!.taxa + (c.parcelas > 1 ? (p.antecipacaoPct as number) : 0));
-  return { redutor: c.meio === "pix" ? 1 - (p.descontoPixPct as number) / 100 : 1, pctVar: ((p.taxaYeverPct as number) + taxaMeio + (p.impostosPct as number)) / 100, taxaMeio };
+/**
+ * Componentes de um cenário. As taxas incidem sobre o TOTAL pago pelo cliente (produto + frete, já com o desconto do Pix):
+ *  - checkout (taxaYeverPct) em toda transação; mais a base do meio: Pix = taxaPixPct; boleto = taxaBoletoPct;
+ *    cartão = linha da tabela de parcelas (base do cartão + taxa de parcelamento; a antecipação NÃO se soma quando já está
+ *    incorporada à tabela — o parâmetro antecipacaoPct existe para o caso contrário e hoje é 0);
+ *  - tarifa fixa por transação (cartão/Pix: taxaYeverFixaCents; boleto: taxaBoletoFixaCents).
+ */
+function componentes(p: ParametrosFinanceirosVitre, c: Cenario): { redutor: number; pctVar: number; taxaMeio: number; fixoCents: number } {
+  const taxaMeio = c.meio === "pix" ? (p.taxaPixPct as number)
+    : c.meio === "boleto" ? (p.taxaBoletoPct as number)
+    : (p.parcelamento!.find((x) => x.parcelas === c.parcelas)!.taxa + (c.parcelas > 1 ? (p.antecipacaoPct as number) : 0));
+  return {
+    redutor: c.meio === "pix" ? 1 - (p.descontoPixPct as number) / 100 : 1,
+    pctVar: ((p.taxaYeverPct as number) + taxaMeio) / 100, // impostos entram à parte (sobre o mesmo total)
+    taxaMeio, fixoCents: c.meio === "boleto" ? (p.taxaBoletoFixaCents as number) : (p.taxaYeverFixaCents as number),
+  };
 }
 
 export interface ResultadoCenario {
@@ -84,18 +107,24 @@ export function calcularVariante(v: VarianteFinanceira, p: ParametrosFinanceiros
   const cen = CENARIOS.map((c): ResultadoCenario => {
     const falt = faltantes(p, c);
     if (falt.length) return { cenario: c.id, calculado: false, faltam: falt.map((k) => ROTULO_PARAMETRO[k]) };
-    const { redutor, pctVar } = componentes(p, c);
-    const fixos = (v.custoCents as number) + (embalagem as number) + (p.freteSubsidiadoCents as number) + (p.taxaYeverFixaCents as number);
-    const receita = Math.round(v.precoLojaCents * (1 - descontoPct / 100) * redutor);
-    const variaveis = Math.round(receita * pctVar);
-    const margem = receita - variaveis - fixos;
-    // preço de vitrine mínimo para a margem mínima neste cenário: P·redutor·(1 − pctVar − m) = fixos
+    const { redutor: k, pctVar, fixoCents } = componentes(p, c);
+    const f = (p.fretePctDoPreco as number) / 100, imp = (p.impostosPct as number) / 100;
+    const preco = v.precoLojaCents * (1 - descontoPct / 100);
+    const frete = preco * f;                                  // frete cobrado do cliente (repassado à transportadora)
+    const total = (preco + frete) * k;                        // o que o cliente paga (desconto Pix incide também sobre o frete)
+    const taxas = total * pctVar + fixoCents;                 // taxas sobre o TOTAL com frete + tarifa fixa
+    const impostos = total * imp;
+    const etiqueta = frete + (p.freteSubsidiadoCents as number); // custo real da etiqueta = frete cobrado + subsídio
+    const receitaProduto = preco * k;
+    const margem = total - taxas - impostos - etiqueta - (v.custoCents as number) - (embalagem as number);
+    // preço de vitrine mínimo: CM(P) = P·[k(1+f)(1−v−imp) − f] − [fixo + subsídio + custo + caixa] = m·k·P
     const m = ok(p.margemMinimaPct) ? (p.margemMinimaPct as number) / 100 : null;
-    const den = m == null ? 0 : redutor * (1 - pctVar - m);
+    const den = m == null ? 0 : k * (1 + f) * (1 - pctVar - imp) - f - m * k;
+    const fixos = fixoCents + (p.freteSubsidiadoCents as number) + (v.custoCents as number) + (embalagem as number);
     const precoMin = m == null ? null : den > 0 ? Math.ceil(fixos / den) : null;
     return {
-      cenario: c.id, calculado: true, faltam: [], receitaCents: receita, custosVariaveisCents: variaveis + fixos - (v.custoCents as number),
-      margemCents: margem, margemPct: receita > 0 ? Math.round((margem / receita) * 1000) / 10 : 0,
+      cenario: c.id, calculado: true, faltam: [], receitaCents: Math.round(receitaProduto), custosVariaveisCents: Math.round(taxas + impostos + etiqueta - frete),
+      margemCents: Math.round(margem), margemPct: receitaProduto > 0 ? Math.round((margem / receitaProduto) * 1000) / 10 : 0,
       precoMinimoCents: precoMin, descontoMaximoPct: precoMin == null ? null : Math.max(0, Math.floor((1 - precoMin / v.precoLojaCents) * 1000) / 10),
     };
   });
@@ -121,8 +150,9 @@ export function custosParaIncentivos(p: ParametrosFinanceirosVitre): null | { ta
 /** Parâmetros FICTÍCIOS para a demonstração (identificados como tais; nunca usados fora dela). */
 export const PARAMETROS_DEMO: ParametrosFinanceirosVitre = {
   impostosPct: 8.5, descontoPixPct: 5, taxaPixPct: 1, taxaYeverPct: 2.5, taxaYeverFixaCents: 100,
-  parcelamento: [{ parcelas: 1, taxa: 3.5 }, { parcelas: 6, taxa: 4.5 }], antecipacaoPct: 6,
-  embalagemPorCaixaCents: { "27X18X9": 600, "48X37X12": 1400, "20X20X20": 800, "70X50X50": 4500 }, freteSubsidiadoCents: 1500, margemMinimaPct: 35,
+  parcelamento: [{ parcelas: 1, taxa: 3.5 }, { parcelas: 6, taxa: 4.5 }], antecipacaoPct: 0,
+  embalagemPorCaixaCents: { "27X18X9": 600, "48X37X12": 1400, "20X20X20": 800, "70X50X50": 4500 }, freteSubsidiadoCents: 0, margemMinimaPct: 35,
+  taxaBoletoPct: 0, taxaBoletoFixaCents: 498, fretePctDoPreco: 12,
 };
 export const VARIANTES_DEMO: VarianteFinanceira[] = [
   { sku: "DEMO-PG-P", nome: "Porta Guardanapo Fictício", variante: "14,5x14,5", precoLojaCents: 16500, custoCents: 2300, caixa: "27X18X9" },

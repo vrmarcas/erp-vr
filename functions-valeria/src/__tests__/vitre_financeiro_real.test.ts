@@ -16,7 +16,8 @@ const erp: ProdutoErp[] = [
   { sku: "CX1", nome: "CX", custo: 10, precoVenda: 100, embalagem: "99X99X99" },
 ];
 const completo = limparGravaveis({ descontoPixLojaPct: 5, taxaPixPct: 1, taxaYeverPct: 2.5, taxaYeverFixaCents: 100, parcelamento: [{ parcelas: 1, taxa: 3.5 }, { parcelas: 6, taxa: 4.5 }],
-  antecipacaoPct: 6, embalagemPorCaixaCents: { "27x18x9": 600, "48X37X12": 1400 }, freteSubsidiadoCents: 1500, margemMinimaPct: 55 });
+  antecipacaoPct: 0, embalagemPorCaixaCents: { "27x18x9": 600, "48X37X12": 1400 }, freteSubsidiadoCents: 0, margemMinimaPct: 70,
+  taxaBoletoPct: 0, taxaBoletoFixaCents: 498, fretePctDoPreco: 12 });
 
 describe("Fase 5 — inteligência financeira REAL (montagem da visão)", () => {
   test("sem parâmetros: nada é calculado, completude e lista do que falta aparecem; impostos vêm do ERP", () => {
@@ -41,7 +42,7 @@ describe("Fase 5 — inteligência financeira REAL (montagem da visão)", () => 
     expect(bd.precoDivergente).toBe(true); expect(bd.confiavel).toBe(false);
     expect(v.completude.caixasSemCusto).toEqual(["99X99X99"]);
     expect(v.completude).toMatchObject({ calculaveis: 2, confiaveis: 1 });
-    // margem mínima 55%: cartão 6x da Bandeja fica abaixo (≈ 46,8%) → listada como insuficiente
+    // margem mínima 70%: a Bandeja (custo e caixa maiores) fica abaixo em algum meio → listada como insuficiente
     expect(v.insuficientes.map((x) => x.sku)).toContain("BD2");
     expect(v.porMeio.find((m) => m.cenario === "pix")!.calculadas).toBe(2);
   });
