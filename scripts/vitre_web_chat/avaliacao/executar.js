@@ -47,8 +47,8 @@ async function call(route, { method = 'GET', token, body } = {}) {
   const precos = cat.flatMap((p) => p.variants.flatMap((v) => [v.price, v.compare_at_price].filter((x) => x != null && Number(x) > 0).map((x) => Math.round(Number(x) * 100))));
   const resultados = []; let n = 0;
   for (const c of CENARIOS) {
-    const s = await call('/session', { method: 'POST', body: { pagePath: '/' } });
-    const token = s.json && s.json.token; const res = { id: c.id, abertura: (s.json && s.json.disclosure) || null, turnos: [], traces: [] };
+    const tS = Date.now(); const s = await call('/session', { method: 'POST', body: { pagePath: '/' } }); const sessaoMs = Date.now() - tS;
+    const token = s.json && s.json.token; const res = { id: c.id, abertura: (s.json && s.json.disclosure) || null, sessaoMs, turnos: [], traces: [] };
     if (!token) { resultados.push(res); process.stdout.write(`[regua] ${c.id} SEM SESSÃO (${s.status})\n`); continue; }
     for (const t of c.turnos) {
       if (n >= LIMITE_TURNOS) break;
@@ -61,7 +61,7 @@ async function call(route, { method = 'GET', token, body } = {}) {
     }
     const sess = await db.collection('valeria_web_sessions').doc(crypto.createHash('sha256').update(token).digest('hex')).get();
     const atd = sess.exists ? sess.get('atendimentoId') : null;
-    if (atd) res.traces = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atd).get()).docs.map((d) => d.data()).sort((a, b) => a.createdAt - b.createdAt).map((x) => ({ stopReason: x.stopReason, costUsd: x.costUsd || 0, tools: x.tools, guard: x.guardResult, ms: x.durationMs, model: x.modelUsed || x.model }));
+    if (atd) res.traces = (await db.collection('valeria_web_turn_traces').where('atendimentoId', '==', atd).get()).docs.map((d) => d.data()).sort((a, b) => a.createdAt - b.createdAt).map((x) => ({ stopReason: x.stopReason, costUsd: x.costUsd || 0, tools: x.tools, guard: x.guardResult, ms: x.durationMs, model: x.modelUsed || x.model, timings: x.timings || null, inputTokens: x.inputTokens || 0, outputTokens: x.outputTokens || 0, cachedInputTokens: x.cachedInputTokens || 0 }));
     resultados.push(res);
     process.stdout.write(`[regua] ${c.id} ok (${res.turnos.length} turnos)\n`);
   }
