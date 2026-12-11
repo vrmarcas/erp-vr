@@ -721,7 +721,10 @@ export function autoCardsFromText(text: string, seen: Map<string, CatalogProduct
     // Etapa 2: o cartão é resolvido pelo produtoId do catálogo a partir do NOME PRÓPRIO citado ("Matera", "Terni") — diferenças de
     // redação ("Pote Organizador Matera" × "Potes Organizadores…") não impedem o cartão. Sem nome próprio, vale a regra dos 60%.
     const nomeProprio = rare.some((w) => w.length >= 4 && !GENERIC_TITLE.has(w) && !SUBSTANTIVO_COMUM.has(singular(w)) && tem(w));
-    if (!nomeProprio && hit / words.length < 0.6) continue;
+    // Etapa 4: sem nome próprio, a palavra-cabeça do título ("suporte", "porta", "bandeja") também precisa aparecer — "rolos de papel
+    // higiênico" (um USO citado) não pode virar o cartão do "Suporte para Papel Higiênico".
+    const cabeca = words[0];
+    if (!nomeProprio && (hit / words.length < 0.6 || !tem(cabeca))) continue;
     out.push(p);
     if (out.length >= max) break;
   }
@@ -798,8 +801,8 @@ export function schemasForFeatures(f: WebFeatures, lean?: IntentFlags | null): L
 export function preSearchBlock(products: CatalogProduct[], query: string, ctx: VitreToolContext, limite = 4): { block: string; n: number } {
   const found = searchProducts(products, query, { precoMaxCents: ctx.budgetCents ?? null, limite, somenteDisponiveis: true });
   if (!found.length) return { block: "", n: 0 };
-  const lines = found.map((p) => { const x = summary(p, ctx); return `- ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}`; });
-  return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento — use estes produtos; use estes produtoId nas ferramentas de comparar/detalhar/carrinho/combinação; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
+  const lines = found.map((p, i) => { const x = summary(p, ctx); const fc = fichaCurta(p); return `${i + 1}. ${x.nome} (produtoId ${x.produtoId}) | ${x.preco}${x.precoDe ? ` (de ${x.precoDe})` : ""} | ${x.categoria}${x.medidas.length ? ` | ${x.medidas.slice(0, 2).join("; ")}` : ""}${x.temVariantes ? " | tem variantes" : ""}${fc ? ` | ficha: ${fc}` : ""}`; });
+  return { block: `\nRESULTADO DA BUSCA PARA ESTE PEDIDO (backend, verificado no catálogo; já dentro do orçamento; EM ORDEM DE ADERÊNCIA — apresente no máximo 3, a partir do 1º, e omita os que não forem do ambiente/uso pedido; os dados da ficha já estão aqui: NÃO chame \`detalhar_produto\` para estes; use estes produtoId nas ferramentas de comparar/carrinho/combinação; só chame \`buscar_produtos\` de novo se nenhum for pertinente):\n${lines.join("\n")}`, n: found.length };
 }
 
 /** Registra (para cartões por citação) e descreve produtos verificados em linhas curtas para o contexto do modelo. */
@@ -823,4 +826,44 @@ export function stripProductOffer(text: string): string {
   const parts = text.split(/(?<=[.!?])\s+/);
   const kept = parts.filter((s) => !/(quer|prefere|posso|gostaria|se quiser)[^.?!]{0,70}(indic|sugir|mostr|recomend|ajud\w+ a escolher|encontrar|procurar)[^.?!]{0,90}(produto|pe[cç]a|organizador|op[cç][aãoõ]|capa|embalagem|bandeja|item|modelo|prateleira)/i.test(s));
   return kept.join(" ").replace(/\s{2,}/g, " ").trim() || text;
+}
+
+
+/**
+ * Etapa 4 — arruma a LISTA da resposta (determinístico, nunca inventa): (a) o modelo às vezes repete a lista inteira (achado L03:
+ * a mesma lista saiu duas vezes) → corta a partir do primeiro item repetido; (b) mais de 3 itens → mantém os 3 primeiros e a
+ * pergunta final, se houver. Texto sem lista volta igual.
+ */
+export function tidyProductList(text: string): { text: string; changed: boolean } {
+  const starts: number[] = []; const re = /(^|\s)- \*\*/g; let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) starts.push(m.index + m[1].length);
+  if (starts.length < 2) return { text, changed: false };
+  const nomes = starts.map((i) => normalizeText((text.slice(i + 4).match(/^([^*]{2,80})\*\*/) ?? ["", ""])[1]).replace(/\b(em acrilico|para|de)\b/g, "").replace(/\s+/g, " ").trim());
+  let out = text; let changed = false;
+  const dup = nomes.findIndex((n, i) => n && nomes.slice(0, i).includes(n));
+  if (dup > 0) { out = text.slice(0, starts[dup]).trim(); changed = true; }
+  const st: number[] = []; const re2 = /(^|\s)- \*\*/g; while ((m = re2.exec(out))) st.push(m.index + m[1].length);
+  if (st.length > 3) {
+    const tail = out.slice(st[st.length - 1]); const pergunta = (tail.match(/([^.!?]*\?)\s*$/) ?? [])[1];
+    out = (out.slice(0, st[3]).trim() + (pergunta ? " " + pergunta.trim() : "")).trim(); changed = true;
+  }
+  return { text: out, changed };
+}
+
+/** Ordena cartões pela PRIMEIRA citação no texto (o 1º citado é o 1º cartão — "o primeiro/segundo" passa a bater com o que se lê). */
+export function orderCardsByText<C extends { title: string }>(cards: C[], text: string): C[] {
+  const t = normalizeText(text);
+  const pos = (c: C) => {
+    const ws = normalizeText(c.title.split(" | ")[0]).split(" ").filter((w) => w.length >= 4 && !TITLE_STOP.has(w) && !GENERIC_TITLE.has(w) && !SUBSTANTIVO_COMUM.has(singular(w)));
+    const idx = ws.map((w) => t.indexOf(w)).filter((i) => i >= 0);
+    return idx.length ? Math.min(...idx) : Number.MAX_SAFE_INTEGER;
+  };
+  return [...cards].map((c, i) => ({ c, i, p: pos(c) })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.c);
+}
+
+/** Destaque curto e verificado da ficha (1ª frase da descrição da loja, sem prazos) — evita uma volta extra de detalhar_produto. */
+export function fichaCurta(p: CatalogProduct): string {
+  const d = stripUnconfirmedLogistics(String(p.description ?? "")).text.replace(/\s+/g, " ").trim();
+  const frase = (d.match(/^[^.!?]{20,160}[.!?]/) ?? [d.slice(0, 140)])[0].trim();
+  return frase ? frase.slice(0, 160) : "";
 }

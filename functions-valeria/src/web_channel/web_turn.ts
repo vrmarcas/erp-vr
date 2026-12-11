@@ -19,7 +19,7 @@ import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from ".
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
 import { detectContactIntent, contactReply, CONTACT_BUTTON_LABEL } from "./contact_intent";
-import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver } from "./pre_intents";
+import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver, ordinalReference } from "./pre_intents";
 import { usageGroups, textUsageGroups, upgradeCandidates } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
@@ -32,7 +32,7 @@ import { dailyBudgetUsd, isTeamAvailable, type WebChannelConfig } from "./web_co
 import { gateSessionMessage, hitRateLimit, type WebSession } from "./web_session";
 import { appendMessage, recordCommerceEvent, registerWhatsappForward, saveVisitorName, getAtendimentoNome, getAtendimentoState, getWebContext, loadHistoryForLlm, recordVisitorMessage, requestHumanHandoff, saveVisitorContact, saveWebContext, type ProductCard } from "./web_atendimento_store";
 import { buildVitreSystemPrompt, VITRE_WEB_PROMPT_VERSION } from "./vitre_brand_profile";
-import { isAnsweredPolicyQuestion, autoCardsFromText, coherentCards, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
+import { tidyProductList, orderCardsByText, isAnsweredPolicyQuestion, autoCardsFromText, coherentCards, isCareOnly, stripProductOffer, stripContactOffer, buildWhatsappMessage, describeProducts, intentToolFlags, preSearchBlock, semDadosPessoais, WHATSAPP_BUTTON_LABEL, executeVitreTool, schemasForFeatures, stripFalseCapabilities, stripUnconfirmedLogistics, stripInternalMentions, toCard, VITRE_TOOL_EFFECTS, type VitreToolContext } from "./vitre_web_tools";
 import { getKnowledge, KNOWLEDGE_TOPIC_RE, searchKnowledge } from "./store_knowledge";
 import { findVariant, productFromPagePath, resolveCart, sessionTag, type CartLineIn } from "./commerce";
 import { installmentPlan, centsToNextTier, PARCEL_INTENT_RE } from "./installments";
@@ -663,10 +663,13 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       preIntentDone = true; marks.gift = tiers.length;
     }
   }
-  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text)) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
+  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text)) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja|gosta|adora|curte|ama)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
     preSearch = preSearchBlock(prods, p.text, ctx);
     marks.preSearchN = preSearch.n;
   }
+  // Etapa 4: referência ordinal ("me fala mais do segundo") resolvida pelos cartões da última resposta (na ordem do texto).
+  let ordinalBlock = "";
+  { const n = ordinalReference(p.text); if (n && lastProducts.length >= n) ordinalBlock = `\nREFERÊNCIA RESOLVIDA PELO BACKEND: "${["", "o primeiro", "o segundo", "o terceiro"][n]}" = ${lastProducts[n - 1].title.split(" | ")[0]} (o ${n}º produto exibido na última resposta). Responda sobre ele; não troque por outro produto.`; }
   // Etapa 2: pergunta de USO ("serve para guardar perfumes?") — o backend confere nas FICHAS; o modelo nunca deduz o uso.
   let usoBlock = "";
   const usoObj = inner && !sendNow && !fastReply && prods.length ? detectUseQuestion(p.text) : null;
@@ -702,7 +705,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       model: cfg.model,
       limits: WEB_CORE_LIMITS,
       systemPrompt: buildVitreSystemPrompt({ storeBaseUrl: cfg.storeBaseUrl, catalogStale: catalog.stale, teamAvailableNow: isTeamAvailable(cfg.teamHours, now()), teamHoursLabel: cfg.teamHours?.label, features: feat, custom: !cfg.perf.leanTools || !!state.personalizacao || (leanFlags?.whatsapp ?? true) })
-        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + parcelBlock + giftBlock + usoBlock + preKnow + (vendaExtra.fechamento ? "\nFECHAMENTO: a pessoa está concluindo — NÃO sugira outros produtos nem complementos; explique só o próximo passo (Adicionar ao carrinho → Finalizar minha compra → checkout oficial)." : !vendaExtra.complementos && preIntent !== "complement" ? "\nNeste turno não sugira complementos (peças para usar junto) — atenda só ao que foi pedido." : "") + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
+        + buildContextBlock({ currentText: p.text, state, lastProducts, cart: cartResolved, page: pageProduct, recusados: recusadosProds, pageKind: pageKindOf(p.pagePath), collection: collectionOf(p.pagePath), pageVariant: pageVar ? { title: pageVar.product.title, variantTitle: pageVar.product.variants.length > 1 ? pageVar.variant.title : null } : null }) + preSearch.block + preIntentBlock + parcelBlock + giftBlock + usoBlock + preKnow + ordinalBlock + "\nFORMATO DESTA RESPOSTA: no máximo ~350 caracteres; lista só com 2–3 itens de uma linha (nome — medida — preço); comparação em 2–3 frases curtas; no máximo uma pergunta." + (vendaExtra.fechamento ? "\nFECHAMENTO: a pessoa está concluindo — NÃO sugira outros produtos nem complementos; explique só o próximo passo (Adicionar ao carrinho → Finalizar minha compra → checkout oficial)." : !vendaExtra.complementos && preIntent !== "complement" ? "\nNeste turno não sugira complementos (peças para usar junto) — atenda só ao que foi pedido." : "") + (careOnly ? "\nINTENÇÃO: dúvida de cuidados/pós-venda — responda SÓ a pergunta; NÃO ofereça nem indique produtos e não pergunte se a pessoa quer ver produtos." : ""),
       history,
       currentUserMessage: { role: "user", text: p.text },
       // Menos chamadas consecutivas: sem consultar_loja quando as informações oficiais já estão no contexto; sem
@@ -766,6 +769,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   } else if (finalText) {
     // Achado da reabertura real: o modelo "escreveu" a chamada de ferramenta no texto e ficou sem cartões.
     finalText = stripInternalMentions(finalText);
+    // Etapa 4: lista repetida ou com mais de 3 itens → arrumada (o texto e os cartões passam a corresponder).
+    { const tl = tidyProductList(finalText); if (tl.changed) { finalText = tl.text; marks.listaArrumada = 1; } }
     const cap = stripFalseCapabilities(finalText);
     finalText = cap.text;
     const logi = stripUnconfirmedLogistics(finalText);
@@ -834,6 +839,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     // Só sugestões (complemento/opção superior) são filtradas: os demais cartões já vêm de citação no texto ou de pedido explícito.
     cards = cards.filter((c) => !(c.role === "complement" || c.role === "upsell") || assunto.includes(c) || coerentes.includes(c) || !!ctx.explicitShown?.has(c.productId));
   }
+  // Etapa 4: cartões na ordem em que o texto cita os produtos ("o primeiro/segundo" = o que a pessoa leu).
+  if (!fastReply && replyText && cards.length > 1) cards = orderCardsByText(cards, replyText);
   // Texto prometeu "o botão abaixo" sem ação estruturada: o backend monta o botão (ou remove a promessa) — nunca botão fantasma.
   // Hotfix 2026-12-10: só vira WhatsApp com necessidade comercial real ou pedido explícito (ver button_promise.ts).
   const promessa = !ctx.whatsapp && !ctx.handoff ? decideButtonPromise(replyText, { cards: cards.length + (ctx.proposal ? 1 : 0) /* proposta de carrinho também tem botão */, personalizacao: !!state.personalizacao, customIntent: isCustomIntent(p.text), visitorText: p.text, whatsappNumber: !!ctx.whatsappNumber }) : "none";

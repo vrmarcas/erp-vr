@@ -111,6 +111,8 @@ const USO_STOP = new Set(["serve", "serviria", "servem", "da", "pra", "para", "g
 export function detectUseQuestion(text: string): string[] | null {
   const t = normalizeText(text);
   if (t.length > 120) return null;
+  // Etapa 4: "o de 42 cabe numa prateleira de 45 cm?" é pergunta de MEDIDA sobre a peça em foco, não de uso (achado L04).
+  if (/\b\d{1,3}\s?cm\b/.test(t) || /\bcabe(m)? (n[ao]s?|num|numa|em|dentro|ali|aqui|la)\b/.test(t)) return null;
   if (!/\b(serve(m|ria)? (para|pra)|da (pra|para) (guardar|colocar|usar|organizar)|cabe(m)? (um|uma|uns|umas|meu|minha|meus|minhas)?\s*\w+|comporta)\b/.test(t)) return null;
   const objs = t.split(" ").filter((w) => w.length >= 4 && !USO_STOP.has(w) && !/^\d+$/.test(w));
   return objs.length ? objs.slice(0, 3) : null;
@@ -140,4 +142,12 @@ export function complementAllowed(text: string, cartItems: number): { complement
 export function isThinkItOver(text: string): boolean {
   const t = normalizeText(text);
   return t.length <= 80 && /\b(vou pensar|preciso pensar|deixa eu pensar|vou ver (com calma|depois|melhor)|depois (eu )?(vejo|volto|decido)|vou decidir depois|vou analisar|ainda (estou|to) pensando)\b/.test(t);
+}
+
+/** Referência ordinal ("o segundo", "me fala mais do primeiro", "o terceiro que você mostrou") → posição 1..3, ou null. */
+export function ordinalReference(text: string): number | null {
+  const t = normalizeText(text);
+  if (t.length > 90) return null;
+  const m = t.match(/\b(?:o|a|do|da|no|na|pelo|pela)\s+(primeir|segund|terceir)[oa]\b/);
+  return m ? ({ primeir: 1, segund: 2, terceir: 3 } as Record<string, number>)[m[1]] : null;
 }
