@@ -35974,7 +35974,7 @@ function intRenderLista(){
       :'<tr><td colspan="6" class="vec-nm">Nenhuma oportunidade com esses filtros.</td></tr>')
     +'</tbody></table></div></section>';
   // Etapa 6/7 (2026-12-11): oportunidades perdidas e propostas de conhecimento — só avaliações FICTÍCIAS.
-  h+='<div id="intPerdidas"><div class="vec-nm" style="padding:10px">Carregando oportunidades perdidas…</div></div><div id="intPropostas"></div>';
+  h+='<div id="intPerdidas"><div class="vec-nm" style="padding:10px">Carregando oportunidades perdidas…</div></div><div id="intPropostas"></div><div id="intIncentivos"></div>';
   var hs=(d.historico||{}).situacoes||{};
   h+=vecSec('Histórico administrativo dos atendimentos','quatro situações distintas · arquivamento após '+vecNum((d.historico||{}).regraArquivamentoDias||30)+' dias do encerramento',[
     vecCard('Em andamento', vecNum(hs.em_andamento||0)), vecCard('Encerradas', vecNum(hs.encerrada||0), 'continuam no histórico'),
@@ -35992,6 +35992,7 @@ function intRenderLista(){
   h+='<section class="vec-sec"><div class="vec-h"><h3>Política de privacidade consolidada — texto integral</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">RASCUNHO · NÃO PUBLICADA</span><span>versão '+vecEsc(pl.versao||'')+'</span></div><div class="int-pol">'+vecEsc(pl.texto||'')+'</div></section>';
   body.innerHTML=h;
   intCarregarEtapa6();
+  intCarregarIncentivos();
 }
 var INT_PERD = { necessidade_nao_atendida:'Necessidade não atendida', produto_inexistente:'Produto procurado inexistente', recomendacao_inadequada:'Recomendação inadequada', objecao_mal_tratada:'Objeção comercial', venda_nao_explorada:'Atendimento: venda não conduzida', duvida_sem_resposta:'Dúvida sem resposta', novo_produto:'Possível novo produto', informacao_ausente_ficha:'Informação ausente na ficha', melhoria_ecommerce:'Melhoria no e-commerce' };
 var _INT_PROP = [], _INT_OPC = [], _INT_FRENTES = {}, _INT_FRENTE_SEL = '';
@@ -36047,6 +36048,89 @@ function intCarregarEtapa6(){
     _INT_PERD_D=res.data||{}; _INT_OPC=_INT_PERD_D.central||(_INT_PERD_D.comprovadas||[]).concat(_INT_PERD_D.hipoteses||[]); _INT_FRENTES=_INT_PERD_D.frentes||{}; intRenderOportunidades(_INT_PERD_D);
   }).catch(function(){ var el=document.getElementById('intPerdidas'); if(el) el.innerHTML='<div class="vec-nm" style="padding:10px">Oportunidades comerciais indisponíveis agora.</div>'; });
   call({ acao:'propostasConhecimento' }).then(function(res){ var d=res.data||{}; _INT_PROP=d.propostas||[]; intRenderPropostas(d); }).catch(function(){});
+}
+// ── Fase 5 (2026-12-11): incentivos comerciais — SÓ Master, MODO DEMONSTRAÇÃO (coleção isolada; produtos fictícios;
+// nenhum cupom real; a ValerIA não lê nada disto). A aprovação exige margem verificada com custos comerciais informados.
+var _INC=null, _INC_PRONT=null;
+var INC_ERRO={MARGEM_NAO_VERIFICADA:'Margem não verificada',REGRA_INVALIDA:'Regra incompleta',MOTIVO_OBRIGATORIO:'Informe o motivo.',ESTADO_NAO_PERMITE_EDICAO:'Pause a regra antes de editar.',SO_RASCUNHO_PODE_SER_APROVADO:'Só rascunho pode ser aprovado.'};
+var INC_EST={rascunho:['Rascunho','#64748B'],aprovada:['Aprovada (demonstração)','#16A34A'],pausada:['Pausada','#D97706'],encerrada:['Encerrada','#991B1B']};
+var INC_CUSTOS=[['taxaGatewayPct','Taxa do gateway/Yever (%)'],['taxaParcelamentoPct','Parcelamento/antecipação (%)'],['descontoPixPct','Desconto Pix (%)'],['impostosPct','Impostos (%)'],['outrosPct','Outros custos (%)'],['embalagemCents','Embalagem (centavos/pedido)'],['freteSubsidiadoCents','Frete subsidiado (centavos/pedido)']];
+function incCall(acao, item){ return firebase.functions().httpsCallable('valeriaInteligencia')(item?{acao:acao,item:item}:{acao:acao}); }
+function intCarregarIncentivos(){
+  var el=document.getElementById('intIncentivos'); if(!el) return;
+  el.innerHTML='<div class="vec-nm" style="padding:10px">Carregando incentivos (demonstração)…</div>';
+  incCall('incentivosDemo').then(function(r){ _INC=r.data||{}; incRender(); }).catch(function(){ el.innerHTML='<div class="vec-nm" style="padding:10px">Incentivos indisponíveis agora.</div>'; });
+}
+function incProntidao(){
+  var b=document.getElementById('incProntBox'); if(b) b.innerHTML='<span class="vec-nm">Verificando (somente leitura)…</span>';
+  incCall('incentivosProntidao').then(function(r){ _INC_PRONT=r.data||{}; incRender(); }).catch(function(){ if(b) b.innerHTML='<span class="vec-nm">Não foi possível verificar agora.</span>'; });
+}
+function incRender(){
+  var el=document.getElementById('intIncentivos'); if(!el||!_INC) return; var d=_INC;
+  var h='<section class="vec-sec"><div class="vec-h"><h3>Incentivos comerciais</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">MODO DEMONSTRAÇÃO · produtos e valores fictícios · nenhum cupom real</span></div>';
+  h+='<div class="vec-nm" style="margin:4px 0 10px">A ValerIA nunca cria desconto: só poderá repetir o texto oficial de uma regra <b>aprovada, vigente e no canal autorizado</b>. '+vecEsc(d.diferencaCanais||'')+'</div>';
+  // prontidão dos dados reais do ERP (somente leitura, agregados)
+  var pr=_INC_PRONT;
+  h+='<div id="incProntBox" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px"><b>Dados do ERP para calcular margem</b> ';
+  if(!pr) h+='<button class="exec-fb" onclick="incProntidao()">Verificar agora (somente leitura)</button>';
+  else { var lj=pr.loja||{}; h+='<div class="vec-nm" style="margin-top:6px">ERP: '+vecNum(pr.erp.produtosCadastrados)+' produtos, '+vecNum(pr.erp.comCusto)+' com custo · Loja: '+(pr.loja?vecNum(lj.variantes)+' variantes, '+vecNum(lj.comCustoNoErp)+' com custo no ERP, '+vecNum(lj.variantes-lj.casadasComErp)+' sem correspondência (SKU), '+vecNum(lj.precoErpDiferenteDaLoja)+' com preço do ERP diferente da loja':'catálogo indisponível')+'</div><div class="vec-nm">Custos comerciais ausentes no ERP: '+vecEsc((pr.custosComerciaisNoErp.faltam||[]).join(', '))+'.</div><div style="margin-top:4px;font-size:12px">'+vecEsc(pr.conclusao||'')+'</div>'; }
+  h+='</div>';
+  // custos comerciais (demonstração)
+  var c=d.custos||{};
+  h+='<details'+((d.custosFaltantes||[]).length?' open':'')+' style="margin-bottom:12px"><summary><b>Custos comerciais variáveis</b> '+((d.custosFaltantes||[]).length?intTag('faltam '+d.custosFaltantes.length+' — nenhuma regra pode ser aprovada','#991B1B'):intTag('informados (demonstração)','#16A34A'))+'</summary><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'
+    +INC_CUSTOS.map(function(k){ return '<label style="font-size:11px">'+vecEsc(k[1])+'<br><input id="incC_'+k[0]+'" type="number" min="0" step="0.01" value="'+(c[k[0]]==null?'':c[k[0]])+'" style="width:130px"></label>'; }).join('')
+    +'</div><button class="exec-fb on" style="margin-top:8px" onclick="incSalvarCustos()">Salvar custos (demonstração)</button> <span class="vec-nm" id="incCustosMsg">Valores reais devem vir do financeiro; aqui não há padrão: vazio = não informado.</span></details>';
+  // regras
+  h+='<div style="overflow:auto"><table class="vec-t"><thead><tr><th style="text-align:left">Regra</th><th>Desconto</th><th>Margem mín.</th><th>Validade / limites</th><th>Canais</th><th>Situação</th><th>Ações</th></tr></thead><tbody>';
+  (d.regras||[]).forEach(function(r,i){
+    var e=INC_EST[r.estado]||[r.estado,'#64748B'];
+    var desc=r.desconto.tipo==='percentual'?r.desconto.valor+'%'+(r.descontoMaximoCents!=null?' (teto R$ '+(r.descontoMaximoCents/100).toFixed(2).replace('.',',')+')':''):'R$ '+(r.desconto.valor/100).toFixed(2).replace('.',',');
+    var bloq=(r.validacao||[]).concat((r.margem&&r.margem.bloqueios)||[]);
+    var marg=(r.margem&&r.margem.porProduto||[]).map(function(x){ return vecEsc(x.nome)+': '+(x.semCusto?'sem custo no ERP':x.margemPct==null?'—':x.margemPct+'%'); }).join('<br>');
+    h+='<tr><td style="text-align:left"><div class="vec-nm">'+vecEsc((d.tipos||{})[r.tipo]||r.tipo)+'</div><b>'+vecEsc(r.nome)+'</b><div class="vec-nm">'+vecEsc(r.textoOficial)+'</div>'
+      +'<details><summary class="vec-nm">margem por produto · auditoria</summary><div style="font-size:11px">'+(marg||'—')+'</div><div style="font-size:11px;margin-top:4px">'+(r.auditoria||[]).slice(-6).map(function(a){ return new Date(a.em).toLocaleString('pt-BR')+' · '+vecEsc(a.acao)+(a.detalhe?' — '+vecEsc(a.detalhe):''); }).join('<br>')+'</div><div class="vec-nm">Concedidos '+vecNum(r.usos.concedidos)+' · utilizados '+vecNum(r.usos.utilizados)+'</div></details></td>'
+      +'<td><input id="incDesc'+i+'" type="number" min="0" step="0.01" value="'+(r.desconto.tipo==='percentual'?r.desconto.valor:r.desconto.valor/100)+'" style="width:70px"> '+(r.desconto.tipo==='percentual'?'%':'R$')+'<div class="vec-nm">'+desc+'</div></td>'
+      +'<td><input id="incMarg'+i+'" type="number" min="0" max="100" step="0.1" placeholder="definir" value="'+(r.margemMinimaPct==null?'':r.margemMinimaPct)+'" style="width:70px">%</td>'
+      +'<td class="vec-nm">até '+new Date(r.validade.fim).toLocaleDateString('pt-BR')+'<br>total '+(r.limites.total==null?'—':r.limites.total)+' · por cliente '+(r.limites.porCliente==null?'—':r.limites.porCliente)+'<br>mín. compra '+(r.valorMinimoCompraCents==null?'—':'R$ '+(r.valorMinimoCompraCents/100).toFixed(2).replace('.',','))+'<br>'+(r.acumulavel?'acumulável':'não acumula')+'</td>'
+      +'<td class="vec-nm">'+r.canais.map(function(k){ return vecEsc((d.canais||{})[k]||k); }).join('<br>')+'</td>'
+      +'<td>'+intTag(e[0],e[1])+(bloq.length?'<div style="font-size:10px;color:#991B1B;margin-top:4px">'+bloq.map(vecEsc).join('<br>')+'</div>':'')+'</td>'
+      +'<td><button class="exec-fb" onclick="incAcao('+i+',\'salvar\')">Salvar</button><br><button class="exec-fb on" onclick="incAcao('+i+',\'aprovar\')">Aprovar</button><br><button class="exec-fb" onclick="incAcao('+i+',\'pausar\')">Pausar</button><br><button class="exec-fb" onclick="incAcao('+i+',\'reativar\')">Reativar</button><br><button class="exec-fb" onclick="incAcao('+i+',\'encerrar\')">Encerrar</button><div class="vec-nm" id="incMsg'+i+'"></div></td></tr>';
+  });
+  h+='</tbody></table></div>';
+  // simulador
+  h+='<div style="border:1px dashed var(--border);border-radius:10px;padding:10px;margin-top:12px"><b>Simular: a ValerIA poderia oferecer algo?</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:end">'
+    +'<label style="font-size:11px">Canal<br><select id="incSimCanal">'+Object.keys(d.canais||{}).map(function(k){ return '<option value="'+k+'">'+vecEsc(d.canais[k])+'</option>'; }).join('')+'</select></label>'
+    +'<label style="font-size:11px">Produto<br><select id="incSimProd">'+(d.produtos||[]).map(function(p){ return '<option value="'+p.produtoId+'">'+vecEsc(p.nome)+'</option>'; }).join('')+'</select></label>'
+    +'<label style="font-size:11px">Subtotal (R$)<br><input id="incSimSub" type="number" value="190" style="width:90px"></label>'
+    +'<label style="font-size:11px">Compras anteriores<br><input id="incSimComp" type="number" value="0" style="width:70px"></label>'
+    +'<button class="exec-fb on" onclick="incSimular()">Simular</button></div><div id="incSimRes" class="vec-nm" style="margin-top:6px"></div></div>';
+  h+='</section>';
+  el.innerHTML=h;
+}
+function incSalvarCustos(){
+  var c={}; INC_CUSTOS.forEach(function(k){ var v=(document.getElementById('incC_'+k[0])||{}).value; c[k[0]]=v===''?null:Number(v); });
+  var m=document.getElementById('incCustosMsg'); if(m) m.textContent='Salvando…';
+  incCall('incentivoAcaoDemo',{acao:'custos',custos:c}).then(function(r){ _INC=r.data||_INC; incRender(); }).catch(function(e){ if(m) m.textContent='⚠️ '+((e&&e.message)||'erro'); });
+}
+function incAcao(i, acao){
+  var r=(_INC&&_INC.regras||[])[i]; if(!r) return; var msg=document.getElementById('incMsg'+i);
+  var item={acao:acao,id:r.id};
+  if(acao==='salvar'){
+    var dv=Number((document.getElementById('incDesc'+i)||{}).value), mv=(document.getElementById('incMarg'+i)||{}).value;
+    var reg=JSON.parse(JSON.stringify(r)); delete reg.validacao; delete reg.margem;
+    reg.desconto.valor=reg.desconto.tipo==='percentual'?dv:Math.round(dv*100); reg.margemMinimaPct=mv===''?null:Number(mv);
+    item.regra=reg;
+  }
+  if(acao==='pausar'||acao==='encerrar'){ item.motivo=window.prompt('Motivo:')||''; if(!item.motivo) return; }
+  if(msg) msg.textContent='…';
+  incCall('incentivoAcaoDemo',item).then(function(res){ var d=res.data||{}; if(d.ok===false){ if(msg) msg.textContent='⚠️ '+(INC_ERRO[d.erro]||d.erro)+(d.detalhes?': '+d.detalhes.join('; '):''); return; } _INC=d; incRender(); })
+    .catch(function(e){ if(msg) msg.textContent='⚠️ '+((e&&e.message)||'erro'); });
+}
+function incSimular(){
+  var g=function(id){ return (document.getElementById(id)||{}).value; }; var out=document.getElementById('incSimRes');
+  incCall('incentivoAcaoDemo',{acao:'simularOferta',contexto:{canal:g('incSimCanal'),produtoIds:[g('incSimProd')],subtotalCents:Math.round(Number(g('incSimSub'))*100),comprasAnteriores:g('incSimComp')===''?null:Number(g('incSimComp'))}})
+    .then(function(r){ var d=r.data||{}; if(out) out.innerHTML=d.oferta?'✓ Poderia oferecer: <b>'+vecEsc(d.oferta.textoOficial)+'</b> — '+vecEsc(d.explicacao):'✗ '+vecEsc(d.explicacao||''); })
+    .catch(function(e){ if(out) out.textContent='⚠️ '+((e&&e.message)||'erro'); });
 }
 var INT_ERRO = {FONTE_OFICIAL_OBRIGATORIA:'Informe a fonte oficial.',TEXTO_OBRIGATORIO:'Escreva o texto oficial (mín. 10 caracteres).',CONDICAO_COMERCIAL_NAO_PERMITIDA:'Condições comerciais (desconto, prazo, preço) não entram pela base.',ESTADO_NAO_PERMITE_EDICAO:'Esta proposta não aceita edição no estado atual (reverta uma versão).',SEM_RASCUNHO_PARA_TESTAR:'Salve um rascunho antes de testar.',TESTE_APROVADO_OBRIGATORIO:'Só é possível autorizar após um teste aprovado.',MOTIVO_OBRIGATORIO:'Informe o motivo.',JA_AUTORIZADA:'Proposta já autorizada.',VERSAO_INEXISTENTE:'Versão inexistente.'};
 function intFila(i, acao, versao){
