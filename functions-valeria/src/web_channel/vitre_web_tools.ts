@@ -755,6 +755,24 @@ export function coherentCards<C extends { productId: string; title: string }>(ca
   });
 }
 
+/**
+ * Backlog 2026-12-11 (cartão × texto): quando a resposta CITA pelo nome ao menos uma das peças principais, as peças
+ * principais NÃO citadas (ex.: vindas da busca antecipada) saem — cartões = as peças de que o texto fala. Respostas genéricas
+ * ("separei algumas opções…", sem citar nenhuma) mantêm todos os cartões. Sugestões (complemento/opção superior) e peças
+ * pedidas explicitamente pelo visitante (`manter`) nunca são removidas aqui.
+ */
+const AMBIENTE_USO = new Set(["lavabo", "banheiro", "cozinha", "mesa", "cafe", "maquiagem", "acrilico", "sala", "quarto", "escritorio", "closet", "decorar", "organizar", "bolsas", "bones", "joias", "vinho", "vinhos", "toalha", "papel", "higienico", "capsulas", "parede", "penteadeira", "bar", "pia"]);
+export function alinharCartoesAoTexto<C extends { productId: string; title: string; role?: string }>(cards: C[], replyText: string, manter: Set<string> = new Set()): C[] {
+  const principais = cards.filter((c) => c.role !== "complement" && c.role !== "upsell");
+  if (principais.length < 2) return cards;
+  const t = ` ${normalizeText(replyText)} `;
+  // Citação = nome próprio da peça (palavra com inicial maiúscula no título, fora o tipo inicial e palavras de ambiente/uso).
+  const nomes = (c: C) => c.title.split(" | ")[0].split(/\s+/).slice(1).filter((w) => /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(w)).map((w) => normalizeText(w)).filter((w) => w.length >= 3 && !AMBIENTE_USO.has(w));
+  const citados = new Set(principais.filter((c) => nomes(c).some((w) => t.includes(` ${w} `))).map((c) => c.productId));
+  if (!citados.size || citados.size === principais.length) return cards;
+  return cards.filter((c) => c.role === "complement" || c.role === "upsell" || citados.has(c.productId) || manter.has(c.productId));
+}
+
 /** Remove frases que oferecem anotar/deixar contato logo depois de entregar o botão do WhatsApp (oferta redundante). */
 export function stripContactOffer(text: string): string {
   const parts = text.split(/(?<=[.!?])\s+/);
