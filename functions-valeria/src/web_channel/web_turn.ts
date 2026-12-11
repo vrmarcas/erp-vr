@@ -457,13 +457,15 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   // Etapa 4: "o de 42 cabe numa prateleira de 45 cm?" → conta feita pelo backend sobre a variante REAL do produto em foco.
   if (!fast && !fastReply && !sendNow && lastProducts.length) {
     const fq = fitQuestion(p.text);
-    const foco = fq ? lastProducts.find((x) => x.variants.some((v) => new RegExp(`\\b${fq.variante}\\b`).test(v.title))) : undefined;
-    const vari = foco && fq ? foco.variants.find((v) => new RegExp(`\\b${fq.variante}\\b`).test(v.title)) : undefined;
+    // 1ª medida do título da variante ("42x18x12" → 42): é a que a pessoa cita ("o de 42").
+    const med1 = (t: string) => Number((t.match(/\d{1,3}/) ?? ["NaN"])[0]);
+    const foco = fq ? lastProducts.find((x) => x.variants.some((v) => med1(v.title) === fq.variante)) : undefined;
+    const vari = foco && fq ? foco.variants.find((v) => med1(v.title) === fq.variante) : undefined;
     if (fq && foco && vari) {
       const nome = foco.title.split(" | ")[0];
       fastReply = fq.variante <= fq.espaco
         ? `Sim: o ${nome} de ${fq.variante} cm cabe nos ${fq.espaco} cm${fq.espaco - fq.variante > 0 ? `, com ${fq.espaco - fq.variante} cm de folga` : ", sem folga"} no comprimento. A variante é ${vari.title}, por ${formatBrl(vari.priceCents)} — confira também a profundidade da sua prateleira.`
-        : `Não: o ${nome} de ${fq.variante} cm passa ${fq.variante - fq.espaco} cm dos ${fq.espaco} cm disponíveis. ${foco.variants.filter((v) => (Number((v.title.match(/\d{1,3}/) ?? ["999"])[0])) <= fq.espaco).map((v) => `A de ${v.title} (${formatBrl(v.priceCents)}) cabe.`).join(" ")}`.trim();
+        : `Não: o ${nome} de ${fq.variante} cm passa ${fq.variante - fq.espaco} cm dos ${fq.espaco} cm disponíveis. ${foco.variants.filter((v) => med1(v.title) <= fq.espaco).map((v) => `A de ${v.title} (${formatBrl(v.priceCents)}) cabe.`).join(" ")}`.trim();
       fastCards = [toCard(foco)]; stopReason = "FAST_FIT";
     }
   }
@@ -669,7 +671,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
   // Presente já qualificado: com orçamento → do acessível ao mais próximo do teto; sem orçamento definido → três faixas de tipos diferentes.
   let giftBlock = "";
   const semOrc = /\b(nao sei|nao tenho|sem orcamento|nao definid|qualquer|pode (me )?mostrar|mostre|algumas opcoes|varias opcoes|opcoes)\b/.test(nt);
-  if (inner && !sendNow && !fastReply && prods.length && state.presente && !preIntentDone && (state.orcamentoMaxCents || (semOrc && askedGift))) {
+  // Etapa 4: se a pessoa disse do que o presenteado GOSTA ("ela gosta de café"), a busca por esse gosto (dentro do orçamento) vale
+  // mais que as faixas genéricas de presente.
+  if (inner && !sendNow && !fastReply && prods.length && state.presente && !preIntentDone && !isPreferenceNeed(p.text) && (state.orcamentoMaxCents || (semOrc && askedGift))) {
     const tiers = giftTiers(prods, state.orcamentoMaxCents);
     if (tiers.length >= 2) {
       giftBlock = `\nOPÇÕES DE PRESENTE ${state.orcamentoMaxCents ? "DENTRO DO ORÇAMENTO TOTAL (do mais acessível ao mais próximo do teto)" : "EM TRÊS FAIXAS DE PREÇO (acessível, intermediária, sofisticada)"} — backend, produtos reais e disponíveis:\n${describeProducts(tiers, ctx)}\nApresente essas opções (cite pelo nome), explique em uma frase a diferença de valor/benefício entre elas e não empurre a mais cara sem pertinência. Não cite outros produtos.`;
