@@ -40081,6 +40081,16 @@ function atdRenderPainel(atd){
       + (corpo || '<div style="font-size:11px;color:var(--muted)">Ainda sem dados comerciais identificados.</div>')
       + '<div style="font-size:10.5px;color:var(--muted);margin-top:4px">Pedido confirmado: nenhum — a confirmação é sempre do vendedor.</div></div>';
   }
+  // Continuidade entre canais (P2, 2026-12-11) — só aparece quando há vínculo REAL criado pela mensagem com código
+  // recebida pelo canal oficial (recurso desligado até a aprovação da Meta/privacidade). Clique ≠ mensagem recebida.
+  if(Array.isArray(atd.vinculos) && atd.vinculos.length || (atd.transferenciaCanal && atd.transferenciaCanal.codigo)){
+    var vinc = (atd.vinculos||[]).map(function(v){ return '<div class="atd-painel-row"><span>'+(v.canal==='whatsapp'?'Continuou no WhatsApp':'Veio do site')+'</span><span>'+new Date(v.em).toLocaleString('pt-BR')+' · <a href="#" onclick="atdSelecionar(\''+cfgEsc(v.atendimentoId)+'\');return false">abrir</a></span></div>'; }).join('');
+    html += '<div class="atd-painel-sec"><h4>Continuidade entre canais</h4>'
+      + '<div class="atd-painel-row"><span>Canal de origem</span><span>'+cfgEsc(atd.canalOrigem||atd.channel||'—')+'</span></div>'
+      + '<div class="atd-painel-row"><span>Canal atual</span><span>'+cfgEsc(atd.canalAtual||atd.channel||'—')+'</span></div>'
+      + (vinc || '<div style="font-size:11px;color:var(--muted)">Código emitido; nenhuma mensagem recebida com ele ainda (clique não é contato).</div>')
+      + '</div>';
+  }
   // RODADA 9, Bloco H — painel estruturado: dados que a ValerIA já extrai
   // da conversa em tempo real (valeria_briefings/{atendimentoId}), com
   // status por campo (✅ confirmado / ❌ faltando — a fonte não distingue
