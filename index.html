@@ -36133,46 +36133,58 @@ function incSimular(){
     .then(function(r){ var d=r.data||{}; if(out) out.innerHTML=d.oferta?'✓ Poderia oferecer: <b>'+vecEsc(d.oferta.textoOficial)+'</b> — '+vecEsc(d.explicacao):'✗ '+vecEsc(d.explicacao||''); })
     .catch(function(e){ if(out) out.textContent='⚠️ '+((e&&e.message)||'erro'); });
 }
-// ── Fase 5 (2026-12-11): inteligência financeira da Vitre — SÓ Master, MODO DEMONSTRAÇÃO (parâmetros e produtos
-// fictícios; destino final: erp_config.vitre.financeiro, reaproveitando impostos e o formato de parcelamento do ERP).
+// ── Fase 5 (2026-12-11): inteligência financeira da Vitre — DADOS REAIS, só Master. Lê custo/caixa do Catálogo Vitre,
+// preço da loja e impostos de Configurações → Financeiro; grava só os parâmetros comerciais (com histórico). Não altera
+// preços, cadastros, DRE nem orçamentos. Custo desconhecido nunca vira zero.
 var _FIN=null;
-var FIN_SIT={completa:['Completa','#16A34A'],custo_ausente:['Sem custo no ERP','#991B1B'],sem_sku:['Sem SKU','#991B1B'],embalagem_sem_custo:['Caixa sem custo','#D97706'],parametros_faltando:['Faltam parâmetros','#D97706']};
-var FIN_NUM=[['impostosPct','%'],['descontoPixPct','%'],['taxaPixPct','%'],['taxaYeverPct','%'],['taxaYeverFixaCents','centavos'],['antecipacaoPct','%'],['freteSubsidiadoCents','centavos'],['margemMinimaPct','%']];
+var FIN_SIT={completa:['Calculável','#16A34A'],custo_ausente:['Sem custo no ERP','#991B1B'],sem_sku:['Sem SKU na loja','#991B1B'],sku_sem_correspondencia:['SKU sem par no ERP','#991B1B'],embalagem_sem_custo:['Caixa sem custo','#D97706'],parametros_faltando:['Faltam parâmetros','#D97706']};
+var FIN_NUM=[['descontoPixLojaPct','Desconto Pix da LOJA (%) — fonte oficial lida pela ValerIA','%'],['taxaPixPct','Taxa do Pix (%)','%'],['taxaYeverPct','Taxa da Yever (%)','%'],['taxaYeverFixaCents','Taxa fixa da Yever por pedido','centavos'],['antecipacaoPct','Antecipação de recebíveis (%)','%'],['freteSubsidiadoCents','Frete subsidiado médio por pedido','centavos'],['margemMinimaPct','Margem de contribuição mínima (%)','%']];
 function finBrl(c){ return c==null?'—':'R$ '+(c/100).toFixed(2).replace('.',','); }
+function finPct(v){ return v==null?'—':String(v).replace('.',',')+'%'; }
 function intCarregarFinanceiro(){
   var el=document.getElementById('intFinanceiro'); if(!el) return;
-  el.innerHTML='<div class="vec-nm" style="padding:10px">Carregando inteligência financeira (demonstração)…</div>';
-  incCall('financeiroDemo').then(function(r){ _FIN=r.data||{}; finRender(); }).catch(function(){ el.innerHTML='<div class="vec-nm" style="padding:10px">Inteligência financeira indisponível agora.</div>'; });
+  el.innerHTML='<div class="vec-nm" style="padding:10px">Carregando inteligência financeira…</div>';
+  incCall('financeiroReal').then(function(r){ _FIN=r.data||{}; finRender(); }).catch(function(){ el.innerHTML='<div class="vec-nm" style="padding:10px">Inteligência financeira indisponível agora.</div>'; });
 }
 function finRender(){
-  var el=document.getElementById('intFinanceiro'); if(!el||!_FIN) return; var d=_FIN, p=d.parametros||{}, R=d.rotulos||{};
-  var h='<section class="vec-sec"><div class="vec-h"><h3>Inteligência financeira da Vitre</h3><span class="vec-tag" style="background:#B453091A;color:#B45309">MODO DEMONSTRAÇÃO · parâmetros e produtos fictícios</span></div>';
-  h+='<div class="vec-nm" style="margin:4px 0 10px">Margem de contribuição, preço mínimo e desconto máximo por variante, nos cenários Pix, cartão 1x e cartão 6x. Parâmetro vazio = não informado (nada é presumido). Destino final: '+vecEsc(d.destinoFinal||'')+'. '+(d.alimentaIncentivos?intTag('alimenta os incentivos','#16A34A'):intTag('incompleto — incentivos seguem bloqueados','#991B1B'))+'</div>';
-  h+='<details'+(d.origem==='vazio'?' open':'')+'><summary><b>Parâmetros</b></summary><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'
-    +FIN_NUM.map(function(k){ return '<label style="font-size:11px">'+vecEsc(R[k[0]]||k[0])+(k[1]==='centavos'?' (centavos)':'')+'<br><input id="finP_'+k[0]+'" type="number" min="0" step="0.01" value="'+(p[k[0]]==null?'':p[k[0]])+'" style="width:120px"></label>'; }).join('')
-    +'<label style="font-size:11px">'+vecEsc(R.parcelamento||'Parcelas')+' (ex.: 1=3.5;6=4.5)<br><input id="finP_parc" type="text" value="'+vecEsc((p.parcelamento||[]).map(function(x){return x.parcelas+'='+x.taxa;}).join(';'))+'" style="width:160px"></label>'
-    +'<label style="font-size:11px">'+vecEsc(R.embalagemPorCaixaCents||'Embalagem')+' (caixa=centavos; …)<br><input id="finP_emb" type="text" value="'+vecEsc(Object.keys(p.embalagemPorCaixaCents||{}).map(function(k){return k+'='+p.embalagemPorCaixaCents[k];}).join(';'))+'" style="width:260px"></label>'
-    +'</div><button class="exec-fb on" style="margin-top:8px" onclick="finSalvar()">Salvar (demonstração)</button> <button class="exec-fb" onclick="finSalvar(true)">Preencher com exemplo fictício</button> <span class="vec-nm" id="finMsg"></span></details>';
-  h+='<div style="overflow:auto;margin-top:10px"><table class="vec-t"><thead><tr><th style="text-align:left">Variante</th><th>Preço</th>'+(d.cenarios||[]).map(function(c){return '<th>'+vecEsc(c.rotulo)+'<div class="vec-nm">margem</div></th>';}).join('')+'<th>Preço mínimo</th><th>Desconto máx.</th><th>Situação</th></tr></thead><tbody>';
+  var el=document.getElementById('intFinanceiro'); if(!el||!_FIN) return; var d=_FIN, p=d.parametros||{}, c=d.completude||{};
+  var h='<section class="vec-sec"><div class="vec-h"><h3>Inteligência financeira da Vitre</h3><span class="vec-tag" style="background:#16A34A1A;color:#16A34A">DADOS REAIS · só Master · somente leitura dos cadastros</span></div>';
+  h+='<div class="vec-nm" style="margin:4px 0 10px">Custo e caixa: Catálogo Vitre · Preço: loja (catálogo de '+(d.catalogoAtualizadoEm?new Date(d.catalogoAtualizadoEm).toLocaleString('pt-BR'):'—')+') · Impostos: '+vecEsc(d.origemImpostos||'')+' = <b>'+finPct(p.impostosPct)+'</b>. Nada aqui altera preços, cadastros, DRE ou orçamentos. Custo desconhecido nunca é tratado como zero.</div>';
+  h+='<div class="ekpi-grid">'+[
+    vecCard('Variantes na loja', vecNum(c.variantesLoja||0)), vecCard('Com par no ERP', vecNum(c.comCorrespondenciaErp||0), 'de '+vecNum(c.comSku||0)+' com SKU'),
+    vecCard('Com custo de produção', vecNum(c.comCustoProducao||0)), vecCard('Com custo de embalagem', vecNum(c.comCustoEmbalagem||0)),
+    vecCard('Margem calculável', vecNum(c.calculaveis||0)), vecCard('Confiáveis', vecNum(c.confiaveis||0), vecNum(c.precoDivergente||0)+' com preço ERP ≠ loja')
+  ].join('')+'</div>';
+  if((c.parametrosFaltando||[]).length) h+='<div style="margin:8px 0;padding:8px 10px;border:1px solid #D9770655;background:#D977060D;border-radius:8px;font-size:12px"><b>Falta informar:</b> '+c.parametrosFaltando.map(vecEsc).join(' · ')+(c.caixasSemCusto&&c.caixasSemCusto.length?'<br><b>Caixas sem custo:</b> '+c.caixasSemCusto.map(vecEsc).join(', '):'')+'<br>Enquanto faltar, a margem fica como "não calculável" — nunca estimada.</div>';
+  h+='<details'+((c.parametrosFaltando||[]).length?' open':'')+'><summary><b>Parâmetros comerciais da Vitre</b></summary><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'
+    +FIN_NUM.map(function(k){ return '<label style="font-size:11px;max-width:220px">'+vecEsc(k[1])+(k[2]==='centavos'?' (centavos)':'')+'<br><input id="finP_'+k[0]+'" type="number" min="0" step="0.01" value="'+(p[k[0]]==null?'':p[k[0]])+'" style="width:130px"></label>'; }).join('')
+    +'<label style="font-size:11px">Taxa do cartão por nº de parcelas (ex.: 1=3.5;2=4;…;6=5.5)<br><input id="finP_parc" type="text" value="'+vecEsc((p.parcelamento||[]).map(function(x){return x.parcelas+'='+x.taxa;}).join(';'))+'" style="width:240px"></label>'
+    +'<label style="font-size:11px">Custo de embalagem por caixa (caixa=centavos; …)'+(c.caixasSemCusto&&c.caixasSemCusto.length?'<br><span class="vec-nm">caixas usadas sem custo: '+vecEsc(c.caixasSemCusto.join(', '))+'</span>':'')+'<br><input id="finP_emb" type="text" value="'+vecEsc(Object.keys(p.embalagemPorCaixaCents||{}).map(function(k){return k+'='+p.embalagemPorCaixaCents[k];}).join(';'))+'" style="width:360px"></label>'
+    +'</div><div class="vec-nm" style="margin-top:6px">Impostos não são editados aqui: vêm de Configurações → Financeiro (mesmo parâmetro dos orçamentos). O desconto Pix dos orçamentos manuais continua independente.</div>'
+    +'<button class="exec-fb on" style="margin-top:8px" onclick="finSalvar()">Salvar parâmetros</button> <span class="vec-nm" id="finMsg"></span></details>';
+  h+='<h4 style="margin:14px 0 6px">Margem por meio de pagamento</h4><table class="vec-t"><thead><tr><th style="text-align:left">Meio</th><th>Variantes calculadas</th><th>Margem média</th><th>Menor margem</th></tr></thead><tbody>'
+    +(d.porMeio||[]).map(function(m){ return '<tr><td style="text-align:left">'+vecEsc(m.rotulo)+'</td><td>'+vecNum(m.calculadas)+'</td><td>'+finPct(m.margemMediaPct)+'</td><td>'+finPct(m.margemMinimaObservadaPct)+'</td></tr>'; }).join('')+'</tbody></table>';
+  var ins=d.insuficientes||[];
+  h+='<h4 style="margin:14px 0 6px">Produtos com margem insuficiente '+(p.margemMinimaPct==null?'<span class="vec-nm">(defina a margem mínima)</span>':'(abaixo de '+finPct(p.margemMinimaPct)+')')+'</h4>'
+    +(ins.length?'<table class="vec-t"><tbody>'+ins.map(function(v){ return '<tr><td style="text-align:left"><b>'+vecEsc(v.nome)+'</b>'+(v.variante?' · '+vecEsc(v.variante):'')+'</td><td>'+vecEsc(v.margemInsuficienteEm.join(', '))+'</td><td>preço mín. '+finBrl(v.precoMinimoCents)+'</td></tr>'; }).join('')+'</tbody></table>':'<div class="vec-nm">Nenhum (ou ainda não calculável).</div>');
+  h+='<h4 style="margin:14px 0 6px">Por variante</h4><div style="overflow:auto;max-height:480px"><table class="vec-t"><thead><tr><th style="text-align:left">Produto / variante</th><th>Preço loja</th>'+['Pix','Cartão 1x','Cartão 6x'].map(function(x){return '<th>'+x+'</th>';}).join('')+'<th>Preço mínimo</th><th>Desconto máx.</th><th>Situação</th></tr></thead><tbody>';
   (d.variantes||[]).forEach(function(v){
     var st=FIN_SIT[v.situacao]||[v.situacao,'#64748B'];
-    h+='<tr><td style="text-align:left"><b>'+vecEsc(v.nome)+'</b>'+(v.variante?' · '+vecEsc(v.variante):'')+'<div class="vec-nm">'+vecEsc(v.sku||'sem SKU')+'</div></td><td>'+finBrl(v.precoLojaCents)+'</td>'
-      +(d.cenarios||[]).map(function(c){ var x=(v.cenarios||[]).find(function(y){return y.cenario===c.id;}); return '<td>'+(!x?'—':x.calculado?(x.margemPct+'%<div class="vec-nm">'+finBrl(x.margemCents)+'</div>'):'<span class="vec-nm" title="'+vecEsc(x.faltam.join(', '))+'">falta '+x.faltam.length+'</span>')+'</td>'; }).join('')
-      +'<td>'+finBrl(v.precoMinimoCents)+'</td><td>'+(v.descontoMaximoPct==null?'—':v.descontoMaximoPct+'%')+'</td><td>'+intTag(st[0],st[1])+'</td></tr>';
+    h+='<tr><td style="text-align:left"><b>'+vecEsc(v.nome)+'</b>'+(v.variante?' · '+vecEsc(v.variante):'')+'<div class="vec-nm">'+vecEsc(v.sku||'sem SKU')+(v.caixa?' · caixa '+vecEsc(v.caixa):'')+'</div></td><td>'+finBrl(v.precoLojaCents)+(v.precoDivergente?'<div class="vec-nm" style="color:#B45309">ERP: '+finBrl(v.precoErpCents)+'</div>':'')+'</td>'
+      +['pix','cartao_1x','cartao_6x'].map(function(id){ var x=(v.cenarios||[]).find(function(y){return y.cenario===id;}); return '<td>'+(!x?'—':x.calculado?(finPct(x.margemPct)+'<div class="vec-nm">'+finBrl(x.margemCents)+'</div>'):'<span class="vec-nm" title="'+vecEsc(x.faltam.join(', '))+'">não calculável</span>')+'</td>'; }).join('')
+      +'<td>'+finBrl(v.precoMinimoCents)+'</td><td>'+finPct(v.descontoMaximoPct)+'</td><td>'+intTag(st[0],st[1])+(v.situacao==='completa'&&!v.confiavel?'<div class="vec-nm">preço divergente: conferir</div>':'')+'</td></tr>';
   });
-  h+='</tbody></table></div></section>';
+  h+='</tbody></table></div>';
+  h+='<details style="margin-top:10px"><summary><b>Histórico de alterações dos parâmetros</b> ('+vecNum((d.historico||[]).length)+')</summary><div style="font-size:12px;margin-top:6px">'
+    +((d.historico||[]).map(function(x){ return new Date(x.em).toLocaleString('pt-BR')+' · '+vecEsc(x.por)+': '+(x.alteracoes||[]).map(function(a){ return vecEsc(a.campo)+' '+vecEsc(JSON.stringify(a.antes))+' → '+vecEsc(JSON.stringify(a.depois)); }).join('; '); }).join('<br>')||'<span class="vec-nm">Sem alterações registradas.</span>')+'</div></details></section>';
   el.innerHTML=h;
 }
-function finSalvar(exemplo){
+function finSalvar(){
   var m=document.getElementById('finMsg'); if(m) m.textContent='Salvando…';
-  var item={};
-  if(exemplo){ item.exemplo=true; } else {
-    var p={}; FIN_NUM.forEach(function(k){ var v=(document.getElementById('finP_'+k[0])||{}).value; p[k[0]]=v===''?null:Number(v); });
-    p.parcelamento=String((document.getElementById('finP_parc')||{}).value||'').split(';').map(function(t){ var a=t.split('='); return {parcelas:Number(a[0]),taxa:Number(a[1])}; }).filter(function(x){ return x.parcelas>0 && !isNaN(x.taxa); });
-    var emb={}; String((document.getElementById('finP_emb')||{}).value||'').split(';').forEach(function(t){ var a=t.split('='); if(a.length===2&&a[0].trim()) emb[a[0].trim().toUpperCase()]=Number(a[1]); }); p.embalagemPorCaixaCents=emb;
-    item.parametros=p;
-  }
-  incCall('financeiroSalvarDemo', item).then(function(r){ _FIN=r.data||_FIN; finRender(); intCarregarIncentivos(); }).catch(function(e){ if(m) m.textContent='⚠️ '+((e&&e.message)||'erro'); });
+  var p={}; FIN_NUM.forEach(function(k){ var v=(document.getElementById('finP_'+k[0])||{}).value; p[k[0]]=v===''?null:Number(v); });
+  p.parcelamento=String((document.getElementById('finP_parc')||{}).value||'').split(';').map(function(t){ var a=t.split('='); return {parcelas:Number(a[0]),taxa:Number(a[1])}; }).filter(function(x){ return x.parcelas>0 && !isNaN(x.taxa); });
+  var emb={}; String((document.getElementById('finP_emb')||{}).value||'').split(';').forEach(function(t){ var a=t.split('='); if(a.length===2&&a[0].trim()) emb[a[0].trim().toUpperCase()]=Number(a[1]); }); p.embalagemPorCaixaCents=emb;
+  incCall('financeiroSalvarReal',{parametros:p}).then(function(r){ _FIN=r.data||_FIN; finRender(); }).catch(function(e){ if(m) m.textContent='⚠️ '+((e&&e.message)||'erro'); });
 }
 var INT_ERRO = {FONTE_OFICIAL_OBRIGATORIA:'Informe a fonte oficial.',TEXTO_OBRIGATORIO:'Escreva o texto oficial (mín. 10 caracteres).',CONDICAO_COMERCIAL_NAO_PERMITIDA:'Condições comerciais (desconto, prazo, preço) não entram pela base.',ESTADO_NAO_PERMITE_EDICAO:'Esta proposta não aceita edição no estado atual (reverta uma versão).',SEM_RASCUNHO_PARA_TESTAR:'Salve um rascunho antes de testar.',TESTE_APROVADO_OBRIGATORIO:'Só é possível autorizar após um teste aprovado.',MOTIVO_OBRIGATORIO:'Informe o motivo.',JA_AUTORIZADA:'Proposta já autorizada.',VERSAO_INEXISTENTE:'Versão inexistente.'};
 function intFila(i, acao, versao){

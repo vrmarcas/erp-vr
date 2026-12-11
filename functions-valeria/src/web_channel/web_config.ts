@@ -92,6 +92,10 @@ export interface WebChannelConfig {
   /** Fase 5 (P3): versão da política de privacidade PUBLICADA que cobre o contato voluntário. null = captura recusada
    *  mesmo com features.contactCapture (fail-closed: não há como ligar a captura sem declarar a política vigente). */
   contactPolicyVersion: string | null;
+  /** Fase 5: desconto Pix OFICIAL da loja Vitre, lido da configuração comercial da Vitre (`erp_vr/vitre_financeiro_cfg.descontoPixLojaPct`,
+   *  editável só pelo Master). null = não configurado ⇒ a ValerIA não calcula nem anuncia preço no Pix (nunca presume 5%).
+   *  Independente do desconto dos orçamentos manuais (`erp_config.vitre.pixDescontoPct`). */
+  pixDescontoLojaPct: number | null;
 }
 
 export interface TeamHours {
@@ -142,6 +146,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   viewportDiag: false,
   installments: INSTALLMENT_RULE_DEFAULT,
   contactPolicyVersion: null,
+  pixDescontoLojaPct: null,
   teamHours: null,
 };
 
@@ -190,8 +195,14 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     debugTraces: r.debugTraces === true,
     viewportDiag: r.viewportDiag === true,
     installments: parseInstallmentRule(r.installments),
+    pixDescontoLojaPct: parsePixPct(r.pixDescontoLojaPct),
     contactPolicyVersion: typeof r.contactPolicyVersion === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.contactPolicyVersion) ? r.contactPolicyVersion : null,
   };
+}
+
+/** Desconto Pix válido: número de 0 a 30 (%). Qualquer outra coisa ⇒ null (não configurado). */
+export function parsePixPct(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 30 ? Math.round(v * 100) / 100 : null;
 }
 
 /** Fail-closed: qualquer campo ausente/inválido => null (horário não configurado), nunca um horário inventado. */
@@ -221,11 +232,19 @@ export function _resetWebConfigCacheForTests(): void {
 }
 
 /** Lida com cache curto (15 s) — o kill switch vale em no máximo 15 s em todas as instâncias. */
+/** Documento da configuração comercial da Vitre (inteligência financeira; só Master escreve, via callable). */
+export const VITRE_FINANCEIRO_DOC = "vitre_financeiro_cfg";
+
 export async function loadWebConfig(now = Date.now()): Promise<WebChannelConfig> {
   if (cache && now - cache.at < CACHE_MS) return cache.cfg;
   try {
-    const snap = await admin.firestore().collection(WEB_CONFIG_DOC.col).doc(WEB_CONFIG_DOC.id).get();
+    const [snap, fin] = await Promise.all([
+      admin.firestore().collection(WEB_CONFIG_DOC.col).doc(WEB_CONFIG_DOC.id).get(),
+      // Fase 5: fonte oficial do desconto Pix da loja = configuração comercial da Vitre (não fica duplicada aqui).
+      admin.firestore().collection(WEB_CONFIG_DOC.col).doc(VITRE_FINANCEIRO_DOC).get().catch(() => null),
+    ]);
     const cfg = parseWebConfig(snap.exists ? (snap.data() as Record<string, unknown>) : null);
+    cfg.pixDescontoLojaPct = fin && fin.exists ? parsePixPct(fin.get("descontoPixLojaPct")) : null;
     cache = { cfg, at: now };
     return cfg;
   } catch (e) {

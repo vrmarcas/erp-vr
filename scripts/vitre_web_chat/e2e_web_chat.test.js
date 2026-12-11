@@ -103,6 +103,9 @@ async function atdIdDe(token) {
 
   await setCfg({ enabled: true, aiEnabled: true, allowedOrigins: [ORIGIN], minIntervalMsPerSession: 500, maxMessagesPerSessionPerDay: 40, maxSessionsPerIpPerHour: 200, maxMessagesPerIpPerHour: 2000, testKeyHash: TEST_KEY_HASH, whatsappNumber: '5562900000000', dailyBudgetBrl: 5, usdBrlRate: 6.5, perTurnReserveUsd: 0.02 });
 
+  // Fase 5: desconto Pix OFICIAL da loja vem da configuração comercial da Vitre (não mais fixo no código).
+  await db.collection('erp_vr').doc('vitre_financeiro_cfg').set({ descontoPixLojaPct: 5 }, { merge: true });
+
   let A, B, atdA;
 
   await test('1. /status responde canal ligado; CORS ecoa só a origem permitida', async () => {
@@ -996,6 +999,23 @@ async function atdIdDe(token) {
     const f = await novaSessao(); const nf = oai.stats.calls; await enviar(f, 'Quero comprar um presente: o porta vinho Lyon'); assert(oai.stats.calls > nf, 'produto específico deveria ir à IA');
     // nova conversa recomeça a qualificação (o nome fica só na abertura, sem repetir)
     const g = await novaSessao(); const rg = await enviar(g, 'Preciso de um presente para minha irmã'); assert(/ocasi/i.test(valeriaDe(rg).text) && !/como posso te chamar/i.test(valeriaDe(rg).text), valeriaDe(rg).text);
+  });
+
+  await test('PIX-CFG. Pix vem da configuração comercial da Vitre: sem configuração não anuncia Pix; com 5% anuncia 5% (sem IA)', async () => {
+    const VP = require('../../theme-vitre/vitre-parcelas.js');
+    const cents = (p) => Math.round(Number(p.variants[0].price) * 100);
+    await db.collection('erp_vr').doc('vitre_financeiro_cfg').set({ descontoPixLojaPct: null }, { merge: true });
+    try {
+      const t = await novaSessao(); await enviar(t, 'Oi'); await enviar(t, 'Gabriel');
+      const x = valeriaDe(await enviar(t, 'Em quantas vezes consigo pagar esse?', { pagePath: '/products/' + SINGLE.handle })).text;
+      assert(!/pix/i.test(x), 'sem configuração não pode citar Pix: ' + x);
+      assert(!x.includes(VP.brl(Math.round(cents(SINGLE) * 0.95))), 'anunciou preço Pix sem configuração: ' + x);
+    } finally {
+      await db.collection('erp_vr').doc('vitre_financeiro_cfg').set({ descontoPixLojaPct: 5 }, { merge: true });
+    }
+    const t2 = await novaSessao(); await enviar(t2, 'Oi'); await enviar(t2, 'Ana');
+    const x2 = valeriaDe(await enviar(t2, 'Em quantas vezes consigo pagar esse?', { pagePath: '/products/' + SINGLE.handle })).text;
+    assert(x2.includes(VP.brl(Math.round(cents(SINGLE) * 0.95))) && /5% de desconto/.test(x2), 'com 5% configurado deveria anunciar: ' + x2);
   });
 
   await test('PARC-1. parcelamento oficial (até 6x, mínimo R$ 70): produto da página, item barato, carrinho — mesmos números do tema, sem IA', async () => {

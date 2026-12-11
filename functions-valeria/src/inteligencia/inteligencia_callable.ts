@@ -13,6 +13,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { assertMaster } from "../painel_ecommerce/ecommerce_metrics_callable";
+import { consultarFinanceiroReal, salvarFinanceiroReal } from "./vitre_financeiro_real";
 import { consultarIncentivosDemo, acaoIncentivoDemo, prontidaoDadosIncentivos, consultarFinanceiroDemo, salvarFinanceiroDemo } from "./incentivos_callable";
 import { gerarOportunidades, STATUS_VALIDOS, type Prioridade } from "./oportunidades";
 import { conversasSinteticas, atendimentosSinteticos, itensRetencaoSinteticos, CATEGORIAS_CATALOGO_SINTETICAS } from "./dados_sinteticos";
@@ -146,6 +147,12 @@ export const valeriaInteligencia = functions
     if (acao === "incentivoAcaoDemo") return acaoIncentivoDemo(uid, (data as { item?: unknown }).item);
     if (acao === "incentivosProntidao") return prontidaoDadosIncentivos();
     if (acao === "financeiroDemo") return consultarFinanceiroDemo();
+    // Fase 5: inteligência financeira REAL da Vitre (só Master; lê ERP/loja; grava só os parâmetros, com histórico).
+    if (acao === "financeiroReal") return consultarFinanceiroReal();
+    if (acao === "financeiroSalvarReal") {
+      const u = await admin.firestore().collection("erp_vr_usuarios").doc(uid).get();
+      return salvarFinanceiroReal(uid, String(u.get("nome") || u.get("email") || "Master"), (data as { item?: unknown }).item);
+    }
     if (acao === "financeiroSalvarDemo") return salvarFinanceiroDemo(uid, (data as { item?: unknown }).item);
     if (acao === "decidirProposta") return decidirPropostaDemo(uid, (data as { item?: unknown }).item);
     if (acao === "tarefasDemo") { const c = await consultarCentral(); return { modo: c.modo, tarefas: c.oportunidades.filter((o) => o.tarefaDemo).map((o) => ({ ...o.tarefaDemo, prioridade: o.prioridade, status: o.status, categoria: o.categoria })) }; }

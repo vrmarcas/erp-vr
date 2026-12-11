@@ -1,6 +1,6 @@
 /**
  * Regra OFICIAL de parcelamento da Vitre Decor (checkout Yever, confirmada pelo Gabriel em 2026-12-09):
- *   até 6x sem juros, parcela mínima de R$ 70,00, 1x pré-selecionada; Pix com 5% de desconto.
+ *   até 6x sem juros, parcela mínima de R$ 70,00, 1x pré-selecionada. O desconto do Pix vem da configuração comercial da Vitre (cfg.pixDescontoLojaPct).
  * Fonte única no backend. Os parâmetros vêm da configuração do ambiente (erp_vr/valeria_web_config.installments);
  * estes são os padrões. O MESMO cálculo existe no tema (snippets/vitre-parcelas.liquid + assets/vitre-parcelas.js),
  * validado pelos mesmos casos de fronteira (scripts/vitre_web_chat/parcelamento_casos.json).

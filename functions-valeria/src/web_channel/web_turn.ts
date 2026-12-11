@@ -127,6 +127,12 @@ export const MSG_WHATSAPP_BUTTON = "Toque no botão abaixo para enviar sua solic
  * equipe pelo WhatsApp oficial (botão). Nunca "aguarde aqui no chat"; fora do horário oficial, avisa sem prometer resposta
  * imediata; nunca promete atendimento automático pelo WhatsApp (integração oficial da Meta ainda indisponível).
  */
+/** Fase 5: preço no Pix a partir do desconto OFICIAL configurado (null = não configurado ⇒ não calcula). */
+export function precoPix(cents: number, pct: number | null): number | null {
+  return pct == null ? null : Math.round(cents * (1 - pct / 100));
+}
+const pctTxt = (pct: number) => `${String(pct).replace(".", ",")}%`;
+
 export function humanRequestReply(cfg: WebChannelConfig, now = Date.now(), motivo?: string | null): string {
   const posVenda = motivo === "pos_venda" || motivo === "insatisfacao";
   const fora = !!cfg.teamHours && !isTeamAvailable(cfg.teamHours, now);
@@ -522,7 +528,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       const pl = installmentPlan(foco.priceMinCents, cfg.installments);
       const promo = foco.variants.find((v) => v.compareAtCents);
       const preco = foco.priceMinCents !== foco.priceMaxCents ? `a partir de ${formatBrl(foco.priceMinCents)}` : `${formatBrl(foco.priceMinCents)}${promo ? ` (de ${formatBrl(promo.compareAtCents as number)})` : ""}`;
-      const cond = `no Pix ${formatBrl(Math.round(foco.priceMinCents * 0.95))}${pl.parcelavel ? ` ou até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros` : ""}`;
+      const pixFoco = precoPix(foco.priceMinCents, cfg.pixDescontoLojaPct);
+      const cond = [pixFoco != null ? `no Pix ${formatBrl(pixFoco)}` : "", pl.parcelavel ? `até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros` : ""].filter(Boolean).join(" ou ") || "condições de pagamento no checkout";
       const medida = foco.dimensions[0] ? ` · ${foco.dimensions[0].replace(/\s+/g, " ")}` : "";
       fastReply = `Claro, sem pressa. Para você decidir com calma: **${foco.title.split(" | ")[0]}** — ${preco}, ${cond}${medida}. O cartão fica aqui na conversa; quando quiser, é só tocar em Adicionar ao carrinho.`;
       fastCards = [toCard(foco)]; stopReason = "FAST_THINK_SUMMARY";
@@ -591,9 +598,9 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     addP(base); if (!base && !sobreCarrinho) { addP(pageProduct); for (const lp of lastProducts.slice(0, 2)) addP(lp); }
     const linhas: string[] = [];
     for (const a of alvo) {
-      const pl = installmentPlan(a.cents, rule); const pix = Math.round(a.cents * 0.95);
-      ctx.verifiedPricesCents.add(a.cents); ctx.verifiedPricesCents.add(pix); if (pl.parcelavel) ctx.verifiedPricesCents.add(pl.parcelaCents);
-      linhas.push(`- ${a.title} (${formatBrl(a.cents)}): ${pl.parcelavel ? `até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros` : "individualmente é pago integralmente no cartão (não atinge a parcela mínima)"}; no Pix ${formatBrl(pix)} (5% de desconto).`);
+      const pl = installmentPlan(a.cents, rule); const pix = precoPix(a.cents, cfg.pixDescontoLojaPct);
+      ctx.verifiedPricesCents.add(a.cents); if (pix != null) ctx.verifiedPricesCents.add(pix); if (pl.parcelavel) ctx.verifiedPricesCents.add(pl.parcelaCents);
+      linhas.push(`- ${a.title} (${formatBrl(a.cents)}): ${pl.parcelavel ? `até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros` : "individualmente é pago integralmente no cartão (não atinge a parcela mínima)"}${pix != null ? `; no Pix ${formatBrl(pix)} (${pctTxt(cfg.pixDescontoLojaPct as number)} de desconto)` : "; condição no Pix: não informe (não configurada)"}.`);
     }
     if (cartResolved && cartResolved.lines.length) {
       const pl = installmentPlan(cartResolved.subtotalCents, rule); const falta = centsToNextTier(cartResolved.subtotalCents, rule);
@@ -609,10 +616,11 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       const fr: string[] = [];
       const um = alvo.length === 1 ? alvo[0] : null;
       if (um) {
-        const pl = installmentPlan(um.cents, rule); const pix = Math.round(um.cents * 0.95);
+        const pl = installmentPlan(um.cents, rule); const pix = precoPix(um.cents, cfg.pixDescontoLojaPct);
+        const pixFrase = pix != null ? ` No Pix sai por ${formatBrl(pix)}, com ${pctTxt(cfg.pixDescontoLojaPct as number)} de desconto.` : "";
         fr.push(pl.parcelavel
-          ? `${um.title} (${formatBrl(um.cents)}) pode ser pago em até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros, considerando as condições atuais da loja. No Pix sai por ${formatBrl(pix)}, com 5% de desconto.`
-          : `Individualmente, ${um.title} (${formatBrl(um.cents)}) é pago integralmente no cartão. Mas você pode incluir outras peças no carrinho e parcelar o valor total da compra, respeitando a parcela mínima de ${formatBrl(rule.minParcelaCents)}. No Pix sai por ${formatBrl(pix)}, com 5% de desconto.`);
+          ? `${um.title} (${formatBrl(um.cents)}) pode ser pago em até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros, considerando as condições atuais da loja.${pixFrase}`
+          : `Individualmente, ${um.title} (${formatBrl(um.cents)}) é pago integralmente no cartão. Mas você pode incluir outras peças no carrinho e parcelar o valor total da compra, respeitando a parcela mínima de ${formatBrl(rule.minParcelaCents)}.${pixFrase}`);
       }
       if (cartResolved && cartResolved.lines.length && (sobreCarrinho || !um)) {
         const pl = installmentPlan(cartResolved.subtotalCents, rule);
@@ -693,8 +701,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       } else if (preIntent === "price_objection") {
         // Playbook 4.1: objeção de preço = consultiva. Diferencial verificado ligado à necessidade + condições oficiais + alternativa real.
         const nomeBase = base.title.split(" | ")[0];
-        const pl = installmentPlan(base.priceMinCents, cfg.installments); const pixCents = Math.round(base.priceMinCents * 0.95);
-        ctx.verifiedPricesCents.add(pixCents); if (pl.parcelavel) ctx.verifiedPricesCents.add(pl.parcelaCents);
+        const pl = installmentPlan(base.priceMinCents, cfg.installments); const pixCents = precoPix(base.priceMinCents, cfg.pixDescontoLojaPct);
+        if (pixCents != null) ctx.verifiedPricesCents.add(pixCents); if (pl.parcelavel) ctx.verifiedPricesCents.add(pl.parcelaCents);
         // Alternativa = mais acessível que o PRODUTO DA OBJEÇÃO, na mesma categoria — inclui os já mostrados (achado V02: o Make 2,
         // já exibido, ficava de fora e a alternativa saltava para outra categoria).
         const alts = cheaperInCategory(prods.filter((x) => x.productId !== base.productId), [base], null, 2);
@@ -702,7 +710,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         const necessidade = visitorTexts.slice(-4, -1).join(" / ").slice(0, 200);
         preIntentBlock = `\nOBJEÇÃO DE PREÇO sobre "${nomeBase}" (${formatBrl(base.priceMinCents)}). Necessidade que a pessoa contou: "${necessidade || "não informada"}".`
           + `\nFICHA VERIFICADA (use só isto como diferencial): ${ficha}`
-          + `\nCONDIÇÕES OFICIAIS: Pix com 5% de desconto = ${formatBrl(pixCents)}${pl.parcelavel ? `; ou até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros no cartão` : ""}.`
+          + `\nCONDIÇÕES OFICIAIS: ${[pixCents != null ? `Pix com ${pctTxt(cfg.pixDescontoLojaPct as number)} de desconto = ${formatBrl(pixCents)}` : "", pl.parcelavel ? `até ${pl.parcelas}x de ${formatBrl(pl.parcelaCents)} sem juros no cartão` : ""].filter(Boolean).join("; ou ") || "as do checkout (não cite percentuais)"}.`
           + (alts.length ? `\nALTERNATIVAS REAIS MAIS ACESSÍVEIS DA MESMA CATEGORIA (backend, verificadas):\n${describeProducts(alts, ctx)}` : `\nNão há alternativa mais acessível da mesma categoria no catálogo.`)
           + `\nResponda como consultora, sem concordar que é caro e sem pressão, em 2–4 frases: reconheça com leveza; explique UM diferencial da ficha ligado à necessidade dita (por que vale para o uso dela, nada genérico); cite as condições oficiais acima; ${alts.length ? "apresente a alternativa mais acessível pelo nome, dizendo o que muda" : "diga com naturalidade que esta já é a opção mais acessível do tipo"}; termine com UMA pergunta que ajude a decidir. Não pergunte o nome. Não invente desconto, cupom nem condição.`;
         preIntentDone = true;
@@ -858,8 +866,8 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     for (const t of visitorTexts) numbersIn(t).forEach((n) => measureNums.add(n));
     const meas = stripUnverifiedMeasures(finalText, measureNums);
     if (meas.removed) finalText = meas.text || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
-    // Preço no Pix (5% oficial) sobre os preços verificados: valor coerente com a loja, nunca inventado.
-    for (const rp of ref.values()) for (const v of rp.variants) ctx.verifiedPricesCents.add(Math.round(v.priceCents * 0.95));
+    // Preço no Pix (desconto OFICIAL configurado) sobre os preços verificados; sem configuração, nenhum preço Pix é válido.
+    if (cfg.pixDescontoLojaPct != null) for (const rp of ref.values()) for (const v of rp.variants) ctx.verifiedPricesCents.add(precoPix(v.priceCents, cfg.pixDescontoLojaPct) as number);
     // Totais por quantidade (unitário × quantidade) calculados pelo backend.
     if (state.quantidade && state.quantidade > 1) for (const rp of ref.values()) for (const v of rp.variants) ctx.verifiedPricesCents.add(v.priceCents * state.quantidade);
     for (const rp of lastProducts) register2(ctx, rp);
@@ -874,7 +882,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       pricesCents: ctx.verifiedPricesCents,
       urls: ctx.verifiedUrls,
       allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`],
-      officialPixPercent: 5,
+      officialPixPercent: cfg.pixDescontoLojaPct ?? undefined,
     });
     if (verdict.ok) {
       replyText = trimAtSentence(verdict.text) || (cards.length ? MSG_GUARD_WITH_CARDS : MSG_FALLBACK);
@@ -885,7 +893,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       if (verdict.reason === "UNVERIFIED_PRICE") {
         // Remove só a(s) frase(s) com valor não verificado; se sobrar uma resposta útil e segura, usa-a.
         const partial = stripUnverifiedPriceSentences(finalText, ctx.verifiedPricesCents);
-        const again = partial.text.length >= 40 ? guardCommercialOutput(partial.text, { pricesCents: ctx.verifiedPricesCents, urls: ctx.verifiedUrls, allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`], officialPixPercent: 5 }) : null;
+        const again = partial.text.length >= 40 ? guardCommercialOutput(partial.text, { pricesCents: ctx.verifiedPricesCents, urls: ctx.verifiedUrls, allowedPageUrlPrefixes: [`${cfg.storeBaseUrl}/pages/`, `${cfg.storeBaseUrl}/policies/`], officialPixPercent: cfg.pixDescontoLojaPct ?? undefined }) : null;
         if (again && again.ok) { replyText = trimAtSentence(again.text); guardResult = `PRICE_SENTENCE_STRIPPED_${partial.removed}`; }
       }
     }
