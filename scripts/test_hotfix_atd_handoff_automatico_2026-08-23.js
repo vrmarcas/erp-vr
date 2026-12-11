@@ -76,8 +76,11 @@ assertTrue(/tx\.get\(ref\)/.test(coreBody) && /tx\.set\(ref,/.test(coreBody), '6
 
 // ── atdSolicitarHumanoValeria — mesma fronteira de auth das Tools HTTP ─────
 var valeriaFnBody = src.slice(src.indexOf('export const atdSolicitarHumanoValeria'));
-assertTrue(/checkAuth\(req, res\)/.test(valeriaFnBody), '7. atdSolicitarHumanoValeria exige checkAuth (Bearer) — nunca aberta sem autenticação');
-assertTrue(/import \{ checkAuth \} from "\.\/valeria"/.test(src), '8. reaproveita o MESMO checkAuth já usado pelas Tools Vitre (erp_vr/valeria_config.secret) — nenhum segundo mecanismo de auth inventado');
+// Fase 5 (2026-12-11, descontinuação do ChatVolt): o pedido de humano tem credencial PRÓPRIA (VALERIA_HANDOFF_SECRET);
+// a credencial legada (erp_vr/valeria_config) só vale com o interruptor erp_vr/valeria_seguranca_config ligado.
+var handoffAuthSrc = fs.readFileSync(path.join(__dirname, '..', 'functions', 'src', 'handoff_auth.ts'), 'utf8');
+assertTrue(/checkHandoffAuth\(req, res\)/.test(valeriaFnBody) && /runWith\(\{ secrets: \[HANDOFF_SECRET_NAME\] \}\)/.test(src.slice(src.indexOf('export const atdSolicitarHumanoValeria'), src.indexOf('export const atdSolicitarHumanoValeria') + 200)), '7. atdSolicitarHumanoValeria exige autenticação Bearer com a credencial própria vinculada — nunca aberta sem autenticação');
+assertTrue(/import \{ checkHandoffAuth, HANDOFF_SECRET_NAME \} from "\.\/handoff_auth"/.test(src) && /legadoAceito\(\)/.test(handoffAuthSrc) && /sem_credencial/.test(handoffAuthSrc), '8. auth centralizada em handoff_auth.ts: credencial própria, legado só sob o interruptor, fail-closed sem credencial');
 assertTrue(/conversationId/.test(valeriaFnBody) && /organizationId/.test(valeriaFnBody), '9. aceita conversationId/organizationId — mesmo contrato das outras Tools HTTP da ValerIA');
 assertTrue(/requestId/.test(valeriaFnBody), '10. exige requestId — mesmo padrão de idempotência de retry das outras Tools');
 assertTrue(/acquireIdem\(/.test(valeriaFnBody), '11. usa acquireIdem (retry de rede da própria ValerIA) — camada adicional à transação (concorrência entre chamadas distintas)');
