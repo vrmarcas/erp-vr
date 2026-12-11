@@ -9,12 +9,14 @@
 ## Parte 1 — Acréscimos propostos (somente recursos ativos)
 
 ### 1.1 Em "Assistente virtual (ValerIA) no chat do site", depois do 1º parágrafo
-> **Falar com a nossa equipe.** Quando você pede para falar com uma pessoa, ou quando o assunto exige a equipe
-> (por exemplo, um problema com um pedido), a ValerIA oferece o WhatsApp oficial da Vitre Decor, que é o nosso
-> canal preferencial de atendimento humano, e registra o pedido no nosso sistema de atendimento. A ValerIA
-> continua disponível no chat enquanto isso. Nossa equipe atende de segunda a sexta-feira, das 9h às 18h
-> (horário de Brasília); fora desse horário, a resposta pode não ser imediata. Se uma pessoa da equipe assumir
-> a sua conversa, a ValerIA deixa de responder nela até a equipe devolver o atendimento.
+> **Falar com a nossa equipe.** A ValerIA atende apenas aqui, no chat do site; ela **não** conversa pelo
+> WhatsApp. Quando você pede para falar com uma pessoa, ou quando o assunto exige a equipe (por exemplo, um
+> problema com um pedido), o chat mostra um botão que abre o WhatsApp oficial da Vitre Decor com uma mensagem
+> pronta: nada é enviado sem a sua confirmação no próprio WhatsApp, e lá quem responde é a nossa equipe. O pedido
+> também fica registrado no nosso sistema de atendimento, e você pode continuar conversando com a ValerIA no chat.
+> Nossa equipe atende de segunda a sexta-feira, das 9h às 18h (horário de Brasília); fora desse horário, a
+> resposta pode não ser imediata. Se uma pessoa da equipe assumir a sua conversa no chat do site, a ValerIA
+> deixa de responder nela até a equipe devolver o atendimento.
 
 ### 1.2 Em "Por quanto tempo mantemos", ao final
 > Pedidos, notas fiscais e demais registros de compra seguem os prazos legais próprios e as regras da loja,
@@ -33,7 +35,7 @@ armazenamento no navegador, direitos) **já está publicado**, em versão mais d
 | Tema | Publicado hoje | Proposta 11/12 | Decisão |
 |---|---|---|---|
 | Identificação / controlador | "Vitre Decor" | "Vitre Decor (VR Marcas)" | **Não alterar** até validação jurídica (J1) |
-| Atendimento humano | "pedir para falar com uma pessoa… continua pelo nosso sistema" | WhatsApp oferecido, ValerIA segue disponível | **Acrescentar 1.1** (reflete o hotfix 1.6.0) |
+| Atendimento humano | "pedir para falar com uma pessoa… continua pelo nosso sistema" | botão que abre o WhatsApp oficial (equipe responde lá; a ValerIA **não** atende no WhatsApp), ValerIA segue no chat | **Acrescentar 1.1** (reflete o hotfix 1.6.0) |
 | Horário da equipe | ausente | seg–sex 9h–18h | **Acrescentar 1.1** |
 | Dados tratados | completo (mensagens, resumo, página, cartões, IP derivado, carrinho, eventos, agregados, nome) | versão resumida | **Manter o publicado** |
 | Finalidades | lista completa; "não medimos nem atribuímos compras"; "nenhum dado para marketing" | idem + relatórios de inteligência | **Manter**; relatórios de inteligência só com conversas fictícias hoje → não publicar (J2) |
@@ -50,7 +52,7 @@ armazenamento no navegador, direitos) **já está publicado**, em versão mais d
 | Passo da Fase 5 | Texto (da proposta de 11/12) | Também exige alterar o publicado |
 |---|---|---|
 | 5.2 continuidade site→WhatsApp | seção 5.d (código VT-, 7 dias, sem dados no código) | — |
-| 5.3/5.8 WhatsApp com a ValerIA; VR Marcas | seção 1 (WhatsApp e VR Marcas) | Controlador (J1) |
+| 5.3/5.8 ValerIA atendendo **dentro** do WhatsApp; VR Marcas | seção 1 (WhatsApp e VR Marcas) — hoje é FALSO, não publicar | Controlador (J1); reescrever 1.1 |
 | 5.4 contato voluntário | seção 6-A | **Sim**: "não são usados para marketing" vira "campanhas só com autorização separada, opcional e desmarcada" |
 | 5.5/5.10 recuperação e incentivos | seção 6-B | Sim: nova finalidade |
 | 5.6 Yever / venda confirmada | seção 5.a | **Sim**: "não medimos nem atribuímos compras" |

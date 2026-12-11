@@ -12,7 +12,7 @@ Versão: PROPOSTA FINAL consolidada para aprovação (11/12/2026) — NÃO PUBLI
 Itens marcados [FUTURO] descrevem funções preparadas e DESATIVADAS: só entram em vigor após aprovação específica (e, quando indicado, da Meta/Yever).
 
 1. QUEM SOMOS E COMO FALAR CONOSCO
-A ValerIA é a assistente virtual da Vitre Decor, que atende no chat do site vitredecor.com e no WhatsApp oficial da Vitre. [FUTURO] A mesma assistente poderá atender a VR Marcas (WhatsApp e site da VR Marcas), sempre identificando a marca, com as informações e regras comerciais de cada marca, sem misturar atendimentos de marcas diferentes. O controlador dos dados é a Vitre Decor (VR Marcas). Dúvidas e pedidos sobre seus dados podem ser feitos pelos canais oficiais informados na página de contato da loja.
+A ValerIA é a assistente virtual da Vitre Decor, que atende no chat do site vitredecor.com. Ela NÃO conversa pelo WhatsApp: o chat apenas abre o WhatsApp oficial da Vitre com uma mensagem pronta, e lá quem responde é a nossa equipe. [FUTURO] A ValerIA poderá atender também dentro do WhatsApp oficial e a VR Marcas (WhatsApp e site da VR Marcas), sempre identificando a marca, com as informações e regras comerciais de cada marca, sem misturar atendimentos de marcas diferentes. O controlador dos dados é a Vitre Decor (VR Marcas). Dúvidas e pedidos sobre seus dados podem ser feitos pelos canais oficiais informados na página de contato da loja.
 
 2. QUAIS DADOS TRATAMOS NO CHAT
 a) Mensagens que você escreve no chat e as respostas da ValerIA.

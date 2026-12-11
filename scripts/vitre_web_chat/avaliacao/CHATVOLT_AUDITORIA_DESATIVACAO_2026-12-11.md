@@ -42,3 +42,39 @@ Nada foi desligado, apagado ou rotacionado. Auditoria só de leitura (código + 
    - Até lá, tratá-lo como **potencialmente exposto**. Ele apareceu só na saída de uma ferramenta local, sem envio externo.
    - Risco: quem o tiver pode chamar as ferramentas listadas no item 1 de "Por que parei".
 6. **`CHATVOLT_API_KEY`.** Remover as ligações dos `runWith` das Functions do Atendimentos e republicá-las; só então apagar o secret.
+
+---
+## Atualização 2026-12-11 (tarde) — migração autorizada, executada até o ponto seguro
+
+### Evidências novas
+- **Tráfego:** nos logs de produção (30 dias de retenção, consulta validada contra `valeriaWebChat`), **zero chamadas** em:
+  - `valeriaWebhookChatvolt` e `atdSolicitarHumanoValeria`;
+  - as 2 pontes (`valeriaVitreBuscarCatalogo`, `valeriaVitreCriarRascunho`) e as outras 6 `valeriaVitre*`;
+  - `valeriaGetCliente`, `valeriaConsultarOS`, `valeriaCatalogo`, `valeriaGetContexto`, `valeriaTransferirHumano` e `valeriaRegistrarMensagem`.
+- **App Review preservado:** na homologação, a integração da Meta **nunca** chama a produção. O pedido de humano é simulado (`commercial_effects_gateway.ts`, `SimulatedQuoteReviewGateway`). Ou seja, o ambiente do App Review **não usa** o segredo legado de produção. Nada da Meta foi alterado.
+- **Ponte:** `ERP_BRIDGE_SECRET` **não existe** no Secret Manager de produção. Em produção, as pontes hoje só abririam com o segredo legado, mas não há tráfego.
+
+### Feito (reversível)
+| Etapa | O quê | Reverter |
+|---|---|---|
+| Credencial própria do pedido de humano | Secret Manager `VALERIA_HANDOFF_SECRET` criado (valor aleatório, nunca exibido). `atdSolicitarHumanoValeria` aceita a credencial nova **ou** a legada e registra em log só o caminho usado (`via=handoff`/`via=legado`) | Republicar o commit anterior (`ba3e684`) da função |
+| Teste funcional em produção | Conversa inexistente: credencial nova → 404 "não encontrado" (autenticou); legada → 404 (autenticou); inválida → 401. Os logs mostram `via=handoff` e `via=legado`. Rastro deixado: 3 chaves de idempotência com prefixo `atd_solicitar_humano_ai:teste_migracao_inexistente_fase5:` | — |
+| Shadow do ChatVolt | `erp_vr/valeria_shadow_config.shadowEnabled = false`, com nota | Gravar `true` |
+| Verificação pós-publicação do chat | Não exige mais que o webhook exista (só verifica se ele existir) | Commit anterior |
+| Telemetria | `checkAuth` (ferramentas legadas) e a ponte registram `[auth-legado] <função>` quando a credencial legada é usada. Entra em vigor quando essas funções forem republicadas | — |
+
+### Separação das credenciais (situação)
+| Consumidor | Credencial | Situação |
+|---|---|---|
+| Pedido de humano (futuro consumidor Meta em produção) | `VALERIA_HANDOFF_SECRET` | **pronto em produção** (legada ainda aceita) |
+| Pontes ERP ↔ vendedor | `ERP_BRIDGE_SECRET` | código pronto; secret **não criado** em produção (será criado quando a ponte for para produção) |
+| ChatVolt (webhook + ferramentas) | `VALERIA_BEARER_SECRET*` + legado `valeria_config` | sem tráfego; a descontinuar |
+
+### O que falta antes da revogação definitiva (cada item precisa da sua autorização específica)
+1. **Frente Meta**, quando for para produção: o gateway de produção (`ProductionQuoteReviewGateway`) deve ler `VALERIA_HANDOFF_SECRET` em vez de `erp_vr/valeria_config`. É uma mudança de 1 arquivo + vínculo do secret; não afeta a homologação.
+2. **Remover a aceitação da legada** em `atdSolicitarHumanoValeria` e nas 2 pontes.
+3. **Excluir** `valeriaWebhookChatvolt`, as ferramentas exclusivas do ChatVolt e o postdeploy `rebind_chatvolt_api_key.sh`. Antes, confirmar no painel do ChatVolt que o agente e o webhook estão desativados.
+4. **Desvincular** `CHATVOLT_API_KEY` das Functions do Atendimentos, republicá-las e só então apagar o secret.
+5. **Revogar o segredo legado:** apagar o campo em `erp_vr/valeria_config` (com backup cifrado) **depois** dos itens 2 e 3.
+
+Hoje, revogar o legado quebraria só código sem tráfego. Pela regra combinada, isso só acontece com a sua autorização específica.
