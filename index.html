@@ -35829,6 +35829,41 @@ function vecRank(t, lista, vazio){
   else body='<table class="vec-t"><thead><tr><th>Produto</th><th>Conversas</th><th>Eventos</th></tr></thead><tbody>'+lista.map(function(x){return '<tr><td>'+vecEsc(x.titulo||x.productId)+'</td><td>'+vecNum(x.conversas)+'</td><td>'+vecNum(x.eventos)+'</td></tr>';}).join('')+'</tbody></table>';
   return '<div class="vec-box"><div class="vec-bt">'+vecEsc(t)+'</div>'+body+'</div>';
 }
+function vecEfetDemo(){ var el=document.getElementById('vecEfet'); if(el) el.innerHTML='<div class="vec-nm" style="padding:10px">Carregando demonstração…</div>';
+  firebase.functions().httpsCallable('valeriaEcommerceMetrics')({ demoEfetividade:true }).then(function(r){ vecEfetRender((r.data||{}).efetividade, true); }).catch(function(){ if(el) el.innerHTML='<div class="vec-nm">Demonstração indisponível.</div>'; }); }
+function vecEfetRender(e, demo){
+  var el=document.getElementById('vecEfet'); if(!el) return;
+  if(!e||!e.camadas){ el.innerHTML=''; return; }
+  var ap=e.camadas.apresentado, co=e.camadas.comportamento, it=e.camadas.intencao, ve=e.camadas.vendaConfirmada, cu=e.custo||{};
+  var cv=function(v){ return v&&v.conversas!=null? vecNum(v.conversas)+' conv.' : ''; };
+  var h='<section class="vec-sec"><div class="vec-h"><h3>Efetividade comercial da ValerIA (Etapa 5)</h3>'+(demo?'<span class="vec-tag" style="background:#B453091A;color:#B45309">MODO DEMONSTRAÇÃO — dados sintéticos</span>':'<span>mesmos eventos já registrados · nenhuma coleta nova</span>')
+    +' <button class="exec-fb" onclick="'+(demo?'vecRender()':'vecEfetDemo()')+'">'+(demo?'Voltar aos dados reais':'Ver demonstração (sintética)')+'</button></div>'
+    +'<div class="vec-nm" style="margin:4px 0">Três camadas separadas: o que a ValerIA <b>apresentou</b> · o que o visitante <b>fez</b> (comportamento observado) · sinais de <b>intenção</b>. Venda só com pagamento confirmado e vínculo verificável.</div></section>';
+  h+=vecSec('1 · Apresentado pela ValerIA','',[
+    vecCard('Produtos recomendados (distintos)', vecVal(ap.produtosRecomendadosDistintos)),
+    vecCard('Cartões apresentados', vecVal(ap.cartoesApresentados.cartoes), cv(ap.cartoesApresentados)),
+    vecCard('Complementos apresentados', vecVal(ap.complementosApresentados), vecSub(ap.complementosApresentados)),
+    vecCard('Opções superiores apresentadas', vecVal(ap.opcoesSuperioresApresentadas), vecSub(ap.opcoesSuperioresApresentadas)),
+    vecCard('Encaminhamentos comerciais (WhatsApp)', vecVal(ap.encaminhamentosComerciais), 'conversas')]);
+  h+=vecSec('2 · Comportamento observado','ações do visitante no site — não são vendas',[
+    vecCard('Cliques em produtos', vecVal(co.cliquesEmProdutos), vecSub(co.cliquesEmProdutos)),
+    vecCard('Recomendações aceitas', vecVal(co.recomendacoesAceitas), 'taxa: '+vecVal(co.recomendacoesAceitas.taxaSobreRecomendacoes,'pct')+' dos produtos recomendados'),
+    vecCard('Adições ao carrinho', vecVal(co.adicoesAoCarrinho), vecNum(co.adicoesAoCarrinho.itens||0)+' itens'),
+    vecCard('Complementos aceitos', vecVal(co.complementosAceitos), vecSub(co.complementosAceitos)),
+    vecCard('Opções superiores aceitas', vecVal(co.opcoesSuperioresAceitas), vecSub(co.opcoesSuperioresAceitas))]);
+  h+=vecSec('3 · Intenção','sinais que não comprovam compra',[
+    vecCard('Cliques em finalizar compra', vecVal(it.cliquesFinalizarCompra), vecSub(it.cliquesFinalizarCompra)),
+    vecCard('Cliques no WhatsApp', vecVal(it.cliquesWhatsapp), 'clique ≠ mensagem enviada')]);
+  h+=vecSec('4 · Venda confirmada','pagamento confirmado + vínculo verificável',[
+    vecCard('Pedidos confirmados vinculados', vecVal(ve.pedidosConfirmadosVinculados)),
+    vecCard('Faturamento atribuído', vecVal(ve.faturamentoAtribuidoCents,'brl'))]);
+  h+=vecSec('Custo','IA por atendimento (sem testes)',[
+    vecCard('Custo por atendimento', vecVal(cu.porAtendimentoUsd,'usd'), cu.porAtendimentoBrl&&cu.porAtendimentoBrl.medido?'≈ R$ '+String(cu.porAtendimentoBrl.valor).replace('.',','):''),
+    vecCard('Custo por recomendação aceita', vecVal(cu.porRecomendacaoAceitaUsd,'usd'))]);
+  h+='<section class="vec-sec"><div class="vec-h"><h3>Efetividade por tipo de recomendação</h3><span>aceita = adicionada ao carrinho na conversa em que foi apresentada</span></div><div class="vec-box"><table class="vec-t"><thead><tr><th>Tipo</th><th>Apresentadas</th><th>Aceitas</th><th>Efetividade</th></tr></thead><tbody>'
+    +(e.porTipoDeRecomendacao||[]).map(function(t){ return '<tr><td style="text-align:left">'+vecEsc(t.rotulo)+'</td><td>'+vecNum(t.apresentadas.conversas)+' conv.</td><td>'+vecNum(t.aceitas.conversas)+' conv.</td><td>'+vecVal(t.efetividade,'pct')+'</td></tr>'; }).join('')+'</tbody></table></div></section>';
+  el.innerHTML=h;
+}
 function vecRender(){
   var de=document.getElementById('vecDe'), ate=document.getElementById('vecAte'), body=document.getElementById('vecBody');
   if(!de||!ate||!body) return;
@@ -35885,7 +35920,9 @@ function vecRender(){
     Object.keys(lbl).forEach(function(k){ var s2=st[k]||{estado:'desconhecido',detalhe:'sem dados'};
       h+='<div class="vec-box"><div class="vec-bt"><span style="color:'+(cor[s2.estado]||'#6B7280')+'">●</span> '+vecEsc(lbl[k])+' <span class="vec-tag" style="background:'+(cor[s2.estado]||'#6B7280')+'1A;color:'+(cor[s2.estado]||'#6B7280')+'">'+vecEsc(rot[s2.estado]||s2.estado)+'</span></div><div class="vec-nm">'+vecEsc(s2.detalhe)+'</div></div>'; });
     h+='</div></section><div class="vec-nm" style="margin:14px 0 4px">Gerado em '+vecEsc(new Date((d.geradoEm||Date.now())-3*3600e3).toISOString().slice(0,16).replace('T',' '))+' (Brasília).</div>';
+    h+='<div id="vecEfet"></div>';
     body.innerHTML=h;
+    vecEfetRender(d.efetividade, false);
   }).catch(function(e){
     var msg=(e&&e.code==='functions/permission-denied')?'Disponível apenas para o perfil Master.':(e&&e.code==='functions/unauthenticated')?'Faça login novamente.':'Não foi possível carregar agora. Tente novamente.';
     body.innerHTML='<div style="padding:20px;color:var(--danger)">'+vecEsc(msg)+'</div>';

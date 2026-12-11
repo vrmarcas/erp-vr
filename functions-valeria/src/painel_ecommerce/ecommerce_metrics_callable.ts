@@ -10,6 +10,7 @@
  *  - SÓ master; conta restrita a um atendimento (revisão externa) é negada.
  * Sem secrets ligados. Nenhum dado pessoal sai daqui (só agregados e títulos do catálogo público).
  */
+import { computeEfetividade, dadosSinteticosEfetividade } from "./efetividade_core";
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldPath } from "firebase-admin/firestore";
@@ -99,12 +100,17 @@ export async function buildEcommerceView(periodoSel: { de: string; ate: string }
     atribuicao: { estado: "aguardando", detalhe: "Aguardando integração — atribuição de vendas depende da Yever" },
     recuperacao: { estado: "desligado", detalhe: "não ativada" },
   };
-  return { ok: true, geradoEm: now, metricas: m, integracoes: status };
+  // Etapa 5 — efetividade: mesmos eventos já coletados (nenhuma coleta nova); vendas só com fonte financeira (hoje: nenhuma).
+  const efetividade = computeEfetividade({ periodo: periodoSel, atendimentos: docs(atds), events: docs(evs), traces: docs(traces), pedidosConfirmados: null, usdBrl: cfg.usdBrlRate });
+  return { ok: true, geradoEm: now, metricas: m, efetividade, integracoes: status };
 }
 
 export const valeriaEcommerceMetrics = functions
   .runWith({ memory: "256MB", timeoutSeconds: 60, maxInstances: 2 })
   .https.onCall(async (data, context) => {
     await assertMaster(context);
+    if ((data as { demoEfetividade?: boolean })?.demoEfetividade === true) {
+      return { ok: true, modo: "DEMONSTRACAO", aviso: "MODO DEMONSTRAÇÃO — dados sintéticos", efetividade: computeEfetividade(dadosSinteticosEfetividade(brtDay(Date.now()))) };
+    }
     return buildEcommerceView(parsePeriodo(data));
   });
