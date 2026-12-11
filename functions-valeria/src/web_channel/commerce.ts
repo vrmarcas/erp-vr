@@ -31,9 +31,11 @@ export interface WebFeatures {
   knowledge: boolean;
   /** Atribuição de compras (marca oculta `_valeria` nos itens + Web Pixel). DESLIGADA até a atribuição ser comprovada. */
   attribution: boolean;
+  /** P2 (2026-12-11): código opaco de transferência site → WhatsApp na mensagem pré-preenchida. DESLIGADO até aprovação. */
+  transferCode: boolean;
 }
 
-export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false };
+export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, transferCode: false };
 
 export function parseFeatures(raw: unknown): WebFeatures {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

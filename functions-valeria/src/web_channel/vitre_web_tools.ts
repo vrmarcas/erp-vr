@@ -12,6 +12,7 @@
  */
 import type { LlmToolSchema } from "../valeria_core/llm_tool_calling_client";
 import type { CoreToolResult, ToolEffectClass } from "../valeria_core/conversation_engine";
+import { linhaCodigoWhatsapp } from "./transferencia_canais";
 import { CatalogProduct, CatalogView, complementaryProducts, findProduct, normalizeText, searchProducts, singular } from "./shopify_catalog";
 import type { ProductCard } from "./web_atendimento_store";
 import { searchKnowledge, type KnowledgePassage } from "./store_knowledge";
@@ -98,7 +99,7 @@ function numerosDoVisitante(v: string, ctx: VitreToolContext): boolean {
   return nums.every((n) => texto.includes(n) || texto.includes(n.replace(".", ",")) || texto.includes(n.replace(",", ".")));
 }
 
-export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null; finalidade?: string | null; cidade?: string | null; assunto?: string | null }): string {
+export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> & { nome?: string | null; finalidade?: string | null; cidade?: string | null; assunto?: string | null; codigoTransferencia?: string | null }): string {
   // Mensagem escrita COMO O CLIENTE (1ª pessoa), em parágrafos; campos vazios não aparecem; nada de "observações internas" (isso fica no ERP).
   const quem = w.nome ? `Olá! Sou ${w.nome}. ` : "Olá! ";
   const abertura = w.motivo === "pedido_do_cliente"
@@ -116,6 +117,7 @@ export function buildWhatsappMessage(w: Omit<WhatsappForward, "url" | "label"> &
   if (w.cidade) extras.push(`*Cidade:* ${fim(w.cidade)}`);
   if (extras.length) blocos.push(extras.join("\n"));
   if (w.motivo !== "pedido_do_cliente") blocos.push("Gostaria de verificar a viabilidade e receber um orçamento.");
+  if (w.codigoTransferencia) blocos.push(linhaCodigoWhatsapp(w.codigoTransferencia));
   return blocos.join("\n\n");
 }
 

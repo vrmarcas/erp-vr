@@ -39,6 +39,7 @@ import { installmentPlan, centsToNextTier, PARCEL_INTENT_RE } from "./installmen
 import { formatBrl } from "./vitre_web_tools";
 import { extractVisitorName, giftProgress, mentionsConcreteProduct, bareBudgetCents, isBudgetOnly } from "./conversation_context";
 import { getCatalog, type CatalogSource } from "./shopify_catalog";
+import { emitirTransferencia } from "./transferencia_canais";
 
 export const WEB_CHANNEL_ID = "web_vitre";
 export const WEB_TURN_LOCKS_COL = "valeria_web_turn_locks";
@@ -83,7 +84,9 @@ export async function ensureHumanWhatsapp(ctx: VitreToolContext, a: { nome: stri
   const produto = a.produto ? semDadosPessoais(a.produto.replace(/\s*\|\s*Vitre Decor\s*$/i, ""))?.slice(0, 120) ?? null : null;
   const assunto = a.motivo === "pos_venda" ? "preciso de ajuda com um pedido" : a.motivo === "insatisfacao" ? "preciso de ajuda com um atendimento" : null;
   const base = { motivo: "pedido_do_cliente", produto: assunto ? null : produto, medidas: null, quantidade: null, personalizacao: null, observacao: null };
-  const w = { ...base, url: `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome, assunto }))}`, label: CONTACT_BUTTON_LABEL };
+  // P2 (desligado por padrão): código opaco de continuidade site → WhatsApp.
+  const codigoTransferencia = ctx.features?.transferCode ? await emitirTransferencia(ctx.atendimentoId).catch(() => null) : null;
+  const w = { ...base, url: `https://wa.me/${ctx.whatsappNumber}?text=${encodeURIComponent(buildWhatsappMessage({ ...base, nome: a.nome, assunto, codigoTransferencia }))}`, label: CONTACT_BUTTON_LABEL };
   if (ctx.performWhatsappForward) await ctx.performWhatsappForward(w);
   ctx.whatsapp = w;
 }
