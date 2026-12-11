@@ -480,6 +480,40 @@ async function atdIdDe(token) {
     await setCfg({ maxSessionsPerIpPerHour: 200 });
   });
 
+  await test('P3. contato voluntário: desligado/sem política → 404; ligado → lead no CRM sem duplicar; campanha separada; apagar conversa remove', async () => {
+    const T = await novaSessao();
+    await enviar(T, 'Oi');
+    const atdT = await atdIdDe(T);
+    eq((await call('/contato', { method: 'POST', token: T, body: { opcao: 'retorno_equipe', whatsapp: '62 99999-0001' } })).status, 404, 'desligado deveria ser 404');
+    await setCfg({ features: { contactCapture: true } });
+    eq((await call('/contato', { method: 'POST', token: T, body: { opcao: 'retorno_equipe', whatsapp: '62 99999-0001' } })).status, 404, 'sem versão de política deveria ser 404');
+    await setCfg({ contactPolicyVersion: 'e2e-politica-1' });
+    try {
+      const st = await call('/status'); eq(st.json.features.contactCapture, true);
+      eq((await call('/contato', { method: 'POST', token: T, body: { opcao: 'selecao_whatsapp', email: 'a@b.com' } })).json.code, 'WHATSAPP_OBRIGATORIO_PARA_ESTA_OPCAO');
+      eq((await call('/contato', { method: 'POST', token: T, body: { opcao: 'condicao_autorizada', whatsapp: '62999990001' } })).json.code, 'OPCAO_INVALIDA');
+      const r1 = await call('/contato', { method: 'POST', token: T, body: { opcao: 'retorno_equipe', whatsapp: '(62) 99999-0001' } });
+      eq(r1.status, 200, r1.raw);
+      const r2 = await call('/contato', { method: 'POST', token: T, body: { opcao: 'link_continuar_compra', whatsapp: '+55 62 99999-0001', aceitaCampanhas: true } });
+      eq(r2.status, 200, r2.raw);
+      const leads = JSON.parse((await db.collection('erp_vr').doc('crm_leads').get()).data().data);
+      const meus = Object.values(leads).filter((l) => l.valeriaSite && l.valeriaSite.atendimentoIds.includes(atdT));
+      eq(meus.length, 1, 'lead duplicado');
+      eq(meus[0].etapa, 'ia_novo'); eq(meus[0].marca, 'vitre'); eq(meus[0].isTest, true);
+      eq(meus[0].valeriaSite.podeReceberCampanhas, true, 'escolha explícita de campanha não registrada');
+      eq(meus[0].valeriaSite.escolhasCampanha.length, 2);
+      const msgs = (await db.collection('atendimentos').doc(atdT).collection('mensagens').where('actorType', '==', 'valeria').get()).docs.map((d) => d.data().text);
+      assert(msgs.some((m) => /retornar este atendimento pelo WhatsApp/.test(m)), 'sem confirmação ao visitante');
+      eq((await db.collection('valeria_contatos_voluntarios').doc(atdT).get()).data().registros.length, 2);
+      eq((await call('/forget', { method: 'POST', token: T, body: {} })).status, 200);
+      const depois = JSON.parse((await db.collection('erp_vr').doc('crm_leads').get()).data().data);
+      eq(Object.values(depois).filter((l) => l.valeriaSite && (l.valeriaSite.atendimentoIds || []).includes(atdT)).length, 0, 'lead criado só pela conversa apagada sobreviveu');
+      eq((await db.collection('valeria_contatos_voluntarios').doc(atdT).get()).exists, false);
+    } finally {
+      await setCfg({ features: { contactCapture: false }, contactPolicyVersion: null });
+    }
+  });
+
   await test('27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno', async () => {
     assert(shop.stats.calls >= 1 && shop.stats.calls <= 4, 'chamadas à loja: ' + shop.stats.calls);
     const meta = (await db.collection('vitre_shopify_catalog_cache').doc('meta').get()).data();
@@ -587,7 +621,7 @@ async function atdIdDe(token) {
   // FASE 2 — carrinho, cross/upsell, combinações, métricas (recursos ligados por flag)
   // ════════════════════════════════════════════════════════════════════════════════════
   const F_ALL = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true };
-  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, transferCode: false };
+  const F_OFF = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, transferCode: false, contactCapture: false };
   const lastReq = () => oai.stats.requests[oai.stats.requests.length - 1];
   const SINGLE = shop.products.find((p) => p.variants.length === 1 && p.variants[0].available);
   const MULTI = shop.products.find((p) => p.variants.length > 1);

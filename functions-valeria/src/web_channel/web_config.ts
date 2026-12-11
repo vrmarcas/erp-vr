@@ -89,6 +89,9 @@ export interface WebChannelConfig {
   /** Horário do atendimento humano (America/Sao_Paulo, UTC-3). null = NÃO configurado:
    *  nenhum horário é anunciado ao visitante e nenhuma disponibilidade é prometida. */
   teamHours: TeamHours | null;
+  /** Fase 5 (P3): versão da política de privacidade PUBLICADA que cobre o contato voluntário. null = captura recusada
+   *  mesmo com features.contactCapture (fail-closed: não há como ligar a captura sem declarar a política vigente). */
+  contactPolicyVersion: string | null;
 }
 
 export interface TeamHours {
@@ -138,6 +141,7 @@ export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
   debugTraces: false,
   viewportDiag: false,
   installments: INSTALLMENT_RULE_DEFAULT,
+  contactPolicyVersion: null,
   teamHours: null,
 };
 
@@ -186,6 +190,7 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     debugTraces: r.debugTraces === true,
     viewportDiag: r.viewportDiag === true,
     installments: parseInstallmentRule(r.installments),
+    contactPolicyVersion: typeof r.contactPolicyVersion === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.contactPolicyVersion) ? r.contactPolicyVersion : null,
   };
 }
 

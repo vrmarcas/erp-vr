@@ -53,7 +53,7 @@ describe("caminho rápido: conservador", () => {
 });
 
 describe("ferramentas por intenção (modo enxuto)", () => {
-  const F = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true, transferCode: false };
+  const F = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true, transferCode: false, contactCapture: false };
   const names = (t: string, p = false) => schemasForFeatures(F, intentToolFlags(t, { personalizacao: p })).map((x) => x.name);
   test("compra simples: sem handoff/WhatsApp/contato/comparar/loja e sem mostrar_produtos", () => {
     const n = names("quero um porta vinho até 300");
@@ -72,7 +72,7 @@ describe("ferramentas por intenção (modo enxuto)", () => {
 });
 
 describe("prompt enxuto", () => {
-  const F = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true, transferCode: false };
+  const F = { cartAdd: true, cartView: true, complements: true, upsell: true, combos: true, metrics: true, knowledge: true, attribution: true, transferCode: false, contactCapture: false };
   const base = { storeBaseUrl: "https://vitredecor.com", catalogStale: false, teamAvailableNow: true, teamHoursLabel: "seg-sex", features: F };
   test("tamanho e regras essenciais preservadas", () => {
     const p = buildVitreSystemPrompt(base);

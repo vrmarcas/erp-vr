@@ -440,7 +440,7 @@ export async function forgetWebConversation(atendimentoId: string, por: "visitan
       nome: typeof n === "number" ? `Visitante #${n} (dados excluídos)` : "Visitante (dados excluídos)",
       email: null, telefoneE164: null, resumo: null,
       ultimaMensagem: por === "visitante" ? "[conversa excluída a pedido do visitante]" : "[conversa excluída pela equipe a pedido do titular]",
-      consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(),
+      consentimentoContato: FieldValue.delete(), contatoInformadoEm: FieldValue.delete(), contatoVoluntario: FieldValue.delete(),
       resumoComercial: FieldValue.delete(), webContext: FieldValue.delete(), encaminhadoWhatsapp: FieldValue.delete(), webMetrics: FieldValue.delete(), nomeInformadoEm: FieldValue.delete(),
       exclusaoSolicitadaEm: now, exclusaoPor: por,
       status: "resolvido", requiresHuman: false, naoLidas: 0, updatedAt: now,

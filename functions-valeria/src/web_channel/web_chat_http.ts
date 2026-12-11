@@ -37,6 +37,8 @@ import { OpenAiToolCallingClient } from "../valeria_core/llm_provider_openai";
 import { VITRE_DISCLOSURE_MESSAGE, contextualDisclosure } from "./vitre_brand_profile";
 import { productFromPagePath } from "./commerce";
 import { getAtendimentoNome } from "./web_atendimento_store";
+import { montarRegistroContato, type OpcaoContato } from "./captura_contato";
+import { registrarContatoVoluntario, esquecerContatoVoluntario } from "./contato_crm";
 
 type Req = functions.https.Request;
 type Res = functions.Response;
@@ -287,9 +289,35 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
       return;
     }
 
+    if (route === "/contato" && req.method === "POST") {
+      // Fase 5 (P3): contato VOLUNTÁRIO. Fail-closed: recurso desligado OU sem versão de política publicada → recusa.
+      if (!cfg.features.contactCapture || !cfg.contactPolicyVersion) { res.status(404).json({ ok: false, code: "NOT_FOUND" }); return; }
+      if (!(await hitRateLimit(`contato_${session.sessionHash}`, 3600_000, 3))) { res.status(429).json({ ok: false, code: "RATE_LIMIT" }); return; }
+      const OPC: OpcaoContato[] = ["selecao_whatsapp", "retorno_equipe", "link_continuar_compra"]; // condição comercial: só com incentivo autorizado (não existe hoje)
+      const opcao = OPC.find((o) => o === body.opcao);
+      if (!opcao) { res.status(400).json({ ok: false, code: "OPCAO_INVALIDA" }); return; }
+      let registro;
+      try {
+        registro = montarRegistroContato({ opcao, whatsapp: typeof body.whatsapp === "string" ? body.whatsapp : undefined, email: typeof body.email === "string" ? body.email : undefined, aceitaCampanhas: body.aceitaCampanhas === true }, cfg.contactPolicyVersion, []);
+      } catch (err) { res.status(400).json({ ok: false, code: (err as Error).message }); return; }
+      const nome = ((await getAtendimentoNome(session.atendimentoId)) ?? "").trim() || null;
+      const lead = await registrarContatoVoluntario({ atendimentoId: session.atendimentoId, registro, nome, isTest: session.isTeste === true, nowIso: new Date().toISOString() });
+      await saveVisitorContact(session.atendimentoId, { nome: null, email: registro.email, telefoneE164: registro.whatsapp ? `+${registro.whatsapp}` : null }, "formulario");
+      await admin.firestore().collection(ATENDIMENTOS_COL).doc(session.atendimentoId).set({ contatoVoluntario: { opcao, leadId: lead.leadId, em: Date.now(), campanhas: registro.consentimentoCampanhas.aceito } }, { merge: true });
+      const canal = registro.whatsapp ? "pelo WhatsApp" : "por e-mail";
+      const texto = opcao === "selecao_whatsapp" ? `Combinado! A equipe da Vitre vai te enviar esta seleção de produtos ${canal}.`
+        : opcao === "link_continuar_compra" ? `Combinado! A equipe da Vitre vai te enviar ${canal} o link para você continuar a compra quando quiser.`
+        : `Combinado! A equipe da Vitre vai retornar este atendimento ${canal}.`;
+      const horario = cfg.teamHours ? ` Nosso atendimento é ${cfg.teamHours.label}.` : "";
+      await appendMessage(session.atendimentoId, { actorType: "valeria", text: texto + horario + " Enquanto isso, sigo aqui no chat.", cards: [], actorName: "ValerIA", idempotencyKey: `contato_${Date.now()}` });
+      res.status(200).json({ ok: true });
+      return;
+    }
+
     if (route === "/forget" && req.method === "POST") {
       // Exclusão pelo próprio titular: mensagens, rastros, eventos, contato, resumo e contexto; revoga a sessão.
       await forgetWebConversation(session.atendimentoId, "visitante");
+      await esquecerContatoVoluntario(session.atendimentoId); // P3: registro voluntário e lead criado só por esta conversa
       await admin.firestore().collection(WEB_SESSIONS_COL).doc(session.sessionHash).set({ revoked: true, revokedAt: Date.now() }, { merge: true });
       res.status(200).json({ ok: true });
       return;

@@ -33,9 +33,11 @@ export interface WebFeatures {
   attribution: boolean;
   /** P2 (2026-12-11): código opaco de transferência site → WhatsApp na mensagem pré-preenchida. DESLIGADO até aprovação. */
   transferCode: boolean;
+  /** P3 (Fase 5): contato VOLUNTÁRIO pelo chat (ajuda, retomar compra, retorno) + lead no CRM. DESLIGADO até a política (5.4). */
+  contactCapture: boolean;
 }
 
-export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, transferCode: false };
+export const NO_FEATURES: WebFeatures = { cartAdd: false, cartView: false, complements: false, upsell: false, combos: false, metrics: false, knowledge: false, attribution: false, transferCode: false, contactCapture: false };
 
 export function parseFeatures(raw: unknown): WebFeatures {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

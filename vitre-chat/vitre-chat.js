@@ -199,6 +199,7 @@
     menuEl = el("div", { class: "menu", role: "menu" }, [
       el("button", { type: "button", text: "Falar com a equipe", onclick: function () { menuEl.classList.remove("on"); askTeam(); } }),
       el("button", { type: "button", text: "Meu carrinho", "data-cartview": "1", onclick: function () { menuEl.classList.remove("on"); showCart(); } }),
+      el("button", { type: "button", text: "Receber ajuda ou continuar depois", "data-contato": "1", style: "display:none", onclick: function () { menuEl.classList.remove("on"); showContatoForm(); } }),
       el("button", { type: "button", text: "Iniciar nova conversa", "data-newconv": "1", onclick: function () { menuEl.classList.remove("on"); newConversation(); } }),
       el("button", { type: "button", text: "Apagar esta conversa", onclick: function () { menuEl.classList.remove("on"); forget(); } }),
       el("button", { type: "button", text: "Sobre a ValerIA", onclick: function () { menuEl.classList.remove("on"); showAbout(); } }),
@@ -719,6 +720,7 @@
       // Marca opaca (pseudônimo) da sessão, gravada como propriedade OCULTA _valeria nos itens adicionados pelo chat.
       try { if (window.crypto && crypto.subtle && state.token) crypto.subtle.digest("SHA-256", new TextEncoder().encode(state.token)).then(function (d) { state.tag = "vlr_" + Array.prototype.map.call(new Uint8Array(d), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("").slice(0, 16); }); } catch (e) {}
       Array.prototype.forEach.call(menuEl.querySelectorAll("[data-cartview]"), function (b) { b.style.display = state.features.cartView ? "" : "none"; });
+      Array.prototype.forEach.call(menuEl.querySelectorAll("[data-contato]"), function (b) { b.style.display = state.features.contactCapture ? "" : "none"; });
       addAiNote();
       addSystem(r.disclosure || "Sou a ValerIA, assistente virtual da Vitre Decor.");
       (r.messages || []).forEach(function (m) { renderMessage(m, true); }); // histórico = replay (sem efeitos)
@@ -836,6 +838,48 @@
   function trackClick(productId) {
     if (!state.token || !/^\d{1,20}$/.test(String(productId || ""))) return;
     try { api("/event", { method: "POST", body: { type: "card_click", productId: String(productId) }, keepalive: true }); } catch (e) {}
+  }
+
+  // Fase 5 (P3): contato VOLUNTÁRIO — só aparece com features.contactCapture. Nunca obrigatório: o chat segue igual
+  // sem preencher. Finalidade escolhida ANTES; WhatsApp primeiro, e-mail como alternativa; campanhas é uma caixa
+  // SEPARADA e desmarcada (pedir ajuda não inscreve em campanhas).
+  function showContatoForm() {
+    if (!F().contactCapture) return;
+    if (!state.open) toggle();
+    if (shadow.querySelector && shadow.querySelector(".form")) return;
+    var OPC = [["retorno_equipe", "Receber ajuda da equipe (retorno deste atendimento)"], ["link_continuar_compra", "Receber o link para continuar a compra depois"], ["selecao_whatsapp", "Receber esta seleção de produtos pelo WhatsApp"]];
+    var escolhido = "retorno_equipe";
+    var radios = OPC.map(function (o, i) {
+      var r = el("input", { type: "radio", name: "vlr_contato_opcao", value: o[0] }); if (i === 0) r.checked = true;
+      r.addEventListener("change", function () { if (r.checked) { escolhido = o[0]; err.textContent = ""; } });
+      return el("label", {}, [r, document.createTextNode(o[1])]);
+    });
+    var zap = el("input", { type: "tel", inputmode: "tel", maxlength: "20", placeholder: "Seu WhatsApp (com DDD)", autocomplete: "tel", "aria-label": "Seu WhatsApp com DDD" });
+    var mail = el("input", { type: "email", maxlength: "120", placeholder: "ou seu e-mail", autocomplete: "email", "aria-label": "Seu e-mail (alternativa ao WhatsApp)" });
+    var camp = el("input", { type: "checkbox" }); // desmarcada por padrão
+    var err = el("div", { class: "err", role: "alert" });
+    var form = el("div", { class: "form" });
+    var ok = el("button", { class: "ok", type: "button", text: "Enviar contato" });
+    var cancel = el("button", { class: "cx", type: "button", text: "Agora não", onclick: function () { form.remove(); } });
+    ok.addEventListener("click", function () {
+      var w = String(zap.value || "").trim(); var e = String(mail.value || "").trim();
+      if (!w && !e) { err.textContent = "Informe um WhatsApp ou um e-mail — ou toque em \"Agora não\" para seguir só pelo chat."; return; }
+      if (escolhido === "selecao_whatsapp" && !w) { err.textContent = "Para receber a seleção pelo WhatsApp, informe o seu WhatsApp."; return; }
+      ok.disabled = true;
+      api("/contato", { method: "POST", body: { opcao: escolhido, whatsapp: w || undefined, email: e || undefined, aceitaCampanhas: !!camp.checked } }).then(function (r) {
+        ok.disabled = false;
+        if (r && r.ok) { form.remove(); poll(); return; }
+        var c = r && r.code;
+        err.textContent = c === "WHATSAPP_INVALIDO" ? "Confira o WhatsApp: DDD + número de celular." : c === "EMAIL_INVALIDO" ? "Confira o e-mail." : c === "RATE_LIMIT" ? "Recebemos vários pedidos seguidos. Tente de novo mais tarde." : "Não foi possível registrar agora. Você pode seguir pelo chat normalmente.";
+      }).catch(function () { ok.disabled = false; err.textContent = "Não foi possível registrar agora. Você pode seguir pelo chat normalmente."; });
+    });
+    [el("div", { class: "t", style: "font-weight:700;color:#134F57", text: "Quer que a equipe da Vitre fale com você?" }),
+     el("div", { style: "font-size:12px", text: "É opcional: você pode continuar comprando e conversando aqui sem informar contato. Escolha para que vamos usar:" })]
+      .concat(radios).concat([zap, mail,
+     el("label", { style: "font-size:12px" }, [camp, document.createTextNode("Também quero receber novidades e ofertas da Vitre (opcional; dá para cancelar quando quiser).")]),
+     el("div", { class: "sub", style: "font-size:11px;color:#7A8E90", text: "Usamos o contato só para o que você escolheu acima. Nada é enviado agora; a equipe responde no horário de atendimento." }),
+     err, el("div", { class: "row" }, [cancel, ok])]).forEach(function (n) { form.appendChild(n); });
+    msgsEl.insertBefore(form, typingEl); scroll();
   }
 
   function askTeam() {
