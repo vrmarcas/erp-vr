@@ -1,6 +1,6 @@
 import type { CatalogProduct } from "../web_channel/shopify_catalog";
 import { tidyProductList, orderCardsByText, autoCardsFromText, fichaCurta, dropNegativelyCited } from "../web_channel/vitre_web_tools";
-import { detectUseQuestion, ordinalReference } from "../web_channel/pre_intents";
+import { detectUseQuestion, ordinalReference, fitQuestion, isPreferenceNeed } from "../web_channel/pre_intents";
 
 const prod = (id: string, title: string, description = ""): CatalogProduct =>
   ({ productId: id, handle: id, title, description, environments: [], category: "", dimensions: [], materials: [], variants: [], priceMinCents: 10000, priceMaxCents: 10000, available: true, searchText: title.toLowerCase(), url: "", image: null } as unknown as CatalogProduct);
@@ -46,5 +46,11 @@ describe("Etapa 4 — qualidade, naturalidade e continuidade", () => {
     const t = "O Cubo cabe nos 20 cm. O Terni mede 22 cm e o Cesena, 33 cm, então não cabem nesse espaço.";
     expect(dropNegativelyCited(cards, t).map((c) => c.title)).toEqual(["Porta Cápsulas em Acrílico Cubo para Café"]);
     expect(dropNegativelyCited(cards, "O Terni é vertical. O Cubo é compacto.")).toHaveLength(3);
+  });
+  test("pergunta de encaixe de variante e gosto como necessidade", () => {
+    expect(fitQuestion("O de 42 cabe numa prateleira de 45 cm?")).toEqual({ variante: 42, espaco: 45 });
+    expect(fitQuestion("Quero algo para uma prateleira de 45 cm")).toBeNull();
+    expect(isPreferenceNeed("Ela gosta de café")).toBe(true);
+    expect(isPreferenceNeed("Gostei do Cesena")).toBe(false);
   });
 });

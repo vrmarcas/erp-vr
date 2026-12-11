@@ -19,7 +19,7 @@ import { isGreetingOnly, isCustomIntent, isSendIntent, isMeasureCustom } from ".
 import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents";
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
 import { detectContactIntent, contactReply, CONTACT_BUTTON_LABEL } from "./contact_intent";
-import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver, ordinalReference } from "./pre_intents";
+import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver, ordinalReference, fitQuestion, isPreferenceNeed } from "./pre_intents";
 import { usageGroups, textUsageGroups, upgradeCandidates } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
@@ -454,6 +454,19 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     stopReason = "FAST_BUDGET_ONLY";
   }
   let fastCards: ProductCard[] | null = null;
+  // Etapa 4: "o de 42 cabe numa prateleira de 45 cm?" → conta feita pelo backend sobre a variante REAL do produto em foco.
+  if (!fast && !fastReply && !sendNow && lastProducts.length) {
+    const fq = fitQuestion(p.text);
+    const foco = fq ? lastProducts.find((x) => x.variants.some((v) => new RegExp(`\\b${fq.variante}\\b`).test(v.title))) : undefined;
+    const vari = foco && fq ? foco.variants.find((v) => new RegExp(`\\b${fq.variante}\\b`).test(v.title)) : undefined;
+    if (fq && foco && vari) {
+      const nome = foco.title.split(" | ")[0];
+      fastReply = fq.variante <= fq.espaco
+        ? `Sim: o ${nome} de ${fq.variante} cm cabe nos ${fq.espaco} cm${fq.espaco - fq.variante > 0 ? `, com ${fq.espaco - fq.variante} cm de folga` : ", sem folga"} no comprimento. A variante é ${vari.title}, por ${formatBrl(vari.priceCents)} — confira também a profundidade da sua prateleira.`
+        : `Não: o ${nome} de ${fq.variante} cm passa ${fq.variante - fq.espaco} cm dos ${fq.espaco} cm disponíveis. ${foco.variants.filter((v) => (Number((v.title.match(/\d{1,3}/) ?? ["999"])[0])) <= fq.espaco).map((v) => `A de ${v.title} (${formatBrl(v.priceCents)}) cabe.`).join(" ")}`.trim();
+      fastCards = [toCard(foco)]; stopReason = "FAST_FIT";
+    }
+  }
   // Etapa 3: "vou pensar" com um produto em foco → resumo útil (nome, preço, Pix/parcelas oficiais, medida), sem pressão e sem pergunta.
   if (!fast && !fastReply && !sendNow && isThinkItOver(p.text) && (lastProducts.length || pageProduct)) {
     const foco = resolveBaseProduct(visitorTexts.slice(-3).join(" "), { last: lastProducts, cart: [], page: pageProduct, all: prods });
@@ -663,7 +676,7 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
       preIntentDone = true; marks.gift = tiers.length;
     }
   }
-  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && (!(lastProducts.length || pageProduct || cartResolved?.lines?.length) || !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text))) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja|gosta|adora|curte|ama)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
+  if (cfg.perf.preSearch && inner && !sendNow && !fastReply && !preIntentDone && prods.length && p.text.length >= 8 && (!(lastProducts.length || pageProduct || cartResolved?.lines?.length) || isPreferenceNeed(p.text) || !/\b(mais barat|mais caro|parecid|outro|outra|menor|maior|melhor|esse|essa|esses|essas|ele|ela|isso|primeiro|segundo|terceiro|desse|dessa)\b/.test(normalizeText(p.text))) && /\b(quero|procuro|preciso|tem|tenho|mostr|ver|sugest|recomend|presente|presentear|organiz|comprar|opc|algo|busco|gostaria|indica|barato|compar|porta|quadro|bandeja|gosta|adora|curte|ama)/.test(normalizeText(p.text)) && !isCustomIntent(p.text) && !(leanFlags?.humano && !/presente|produto|opc|organiz|quero ver/.test(normalizeText(p.text)))) {
     preSearch = preSearchBlock(prods, p.text, ctx);
     marks.preSearchN = preSearch.n;
   }

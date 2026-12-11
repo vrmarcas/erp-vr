@@ -151,3 +151,17 @@ export function ordinalReference(text: string): number | null {
   const m = t.match(/\b(?:o|a|do|da|no|na|pelo|pela)\s+(primeir|segund|terceir)[oa]\b/);
   return m ? ({ primeir: 1, segund: 2, terceir: 3 } as Record<string, number>)[m[1]] : null;
 }
+
+/**
+ * Etapa 4 — "O de 42 cabe numa prateleira de 45 cm?": pergunta de ENCAIXE sobre uma variante do produto em foco. Devolve a
+ * medida da variante citada e o espaço; o backend responde com a conta (achado: o modelo respondia só "Sim.").
+ */
+export function fitQuestion(text: string): { variante: number; espaco: number } | null {
+  const t = normalizeText(text);
+  const m = t.match(/\b(?:o|a|o de|a de|de)\s*(\d{1,3})\b[^?]{0,40}\bcabe(?:m)?\b[^?]{0,50}?\b(\d{1,3})\s?cm\b/);
+  return m ? { variante: Number(m[1]), espaco: Number(m[2]) } : null;
+}
+/** Gosto/preferência ("ela gosta de café", "ele adora vinho") = necessidade nova, mesmo com produtos já exibidos. */
+export function isPreferenceNeed(text: string): boolean {
+  return /\b(gosta|gostam|adora|adoram|curte|curtem|ama|amam|e fa de|apaixonad[oa] por)\b/.test(normalizeText(text));
+}
