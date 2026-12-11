@@ -20,7 +20,7 @@ import { detectFastIntent, fastReplyText, type FastIntent } from "./fast_intents
 import { decideButtonPromise, stripButtonPromises } from "./button_promise";
 import { detectContactIntent, contactReply, CONTACT_BUTTON_LABEL } from "./contact_intent";
 import { detectPreIntent, detectPickAmongShown, pickAmongShown, resolveBaseProduct, cheaperInCategory, giftTiers, detectUseQuestion, productsCitingUse, complementAllowed, isThinkItOver } from "./pre_intents";
-import { usageGroups, textUsageGroups } from "./commerce";
+import { usageGroups, textUsageGroups, upgradeCandidates } from "./commerce";
 import { CostGuardedLlmClient, newCostGuardSessionState } from "../valeria_core/llm_cost_guard";
 import { runConversationTurn, type CoreLimits } from "../valeria_core/conversation_engine";
 import { acquireTurnLock, releaseTurnLock } from "../valeria_core/turn_lock";
@@ -586,6 +586,10 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
     const cartProds = (cartResolved?.lines ?? []).map((l) => findProduct(prods, l.productId)).filter((x): x is CatalogProduct => !!x);
     const base = resolveBaseProduct(p.text, { last: lastProducts, cart: cartProds, page: pageProduct, all: prods });
     if (base) {
+      // Etapa 3: o produto de referência pode vir do catálogo (citado pelo nome, sem ter sido exibido): seus preços oficiais são
+      // dados verificados — sem isto a guarda barrava "o Monza custa R$ 180" e a resposta do upgrade ficava vazia.
+      ctx.seenProducts?.set(base.productId, base);
+      for (const v of base.variants) { ctx.verifiedPricesCents.add(v.priceCents); if (v.compareAtCents) ctx.verifiedPricesCents.add(v.compareAtCents); }
       if (preIntent === "complement" && feat.complements && usageGroups(base).has("closet") && !/closet|guarda.?roupa|armario|quarto|prateleira|gaveta|sala|banheiro/.test(normalizeText(visitorTexts.join(" ")))) {
         // Afinidade de closet só quando o ambiente é closet ou parecido: se a finalidade ainda não está clara, pergunta antes de sugerir.
         fastReply = `Você pretende usar ${base.title.split(" | ")[0].replace(/\s+em\s+Acr[ií]lico/i, "")} em um closet, guarda-roupa ou em uma prateleira? Com isso consigo te mostrar peças que realmente combinem com o espaço.`;
@@ -606,7 +610,23 @@ async function runAiTurn(p: { cfg: WebChannelConfig; session: WebSession; text: 
         excludeCardIds.add(base.productId);
         const r = await executeVitreTool("sugerir_upgrade", { produtoId: base.productId }, ctx);
         const ops = ((r.data as { opcoesSuperiores?: Array<{ nome: string; preco: string; diferencas?: { medidasAtual: string | null; medidasOpcao: string | null; diferencaPreco?: string } }> } | null)?.opcoesSuperiores ?? []);
-        preIntentBlock = ops.length ? `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${base.title.split(" | ")[0]}": ${ops[0].nome} — ${ops[0].preco}; medidas atual ${ops[0].diferencas?.medidasAtual ?? "?"} → opção ${ops[0].diferencas?.medidasOpcao ?? "?"} (ganho medido de volume). O cartão já aparece. Justifique com as MEDIDAS das duas (atual → opção) e a diferença de preço, ligando ao que a pessoa quer (por que serve melhor para ela); sem pressão; não cite outros produtos.` : (state.orcamentoMaxCents ? `\nORÇAMENTO ATIVO de ${formatBrl(state.orcamentoMaxCents)}: se a versão maior existe mas passa do orçamento, diga isso com clareza (sem cartão, sem insistir) e mantenha a opção que cabe.` : "") + `\nNÃO existe opção maior/superior pronta do mesmo tipo (dentro do orçamento) para "${base.title.split(" | ")[0]}". Não encerre a conversa com um "não encontrei": (1) se outra peça REAL atende à MESMA necessidade, chame buscar_produtos AGORA (pela necessidade, não pelo nome) e apresente-a dizendo por que serve — nunca escreva "vou buscar" sem ter buscado; (2) só fale em mais unidades se várias peças lado a lado de fato resolvem o que ela descreveu — nunca como sugestão automática; (3) se a necessidade é de medida ou capacidade que nenhum pronto atende, diga que a Vitre avalia pedidos com medida especial (sujeitos à análise e orçamento da equipe) e pergunte se ela quer seguir pelo WhatsApp da equipe — sem prometer valor nem prazo. Uma pergunta no máximo.`;
+        const nomeBase = base.title.split(" | ")[0];
+        if (ops.length) {
+          // Etapa 3: diferença de preço calculada pelo backend e registrada como valor verificado (antes a frase era removida pela guarda).
+          const upP = findProduct(prods, (ops[0] as { produtoId?: string }).produtoId ?? "");
+          const dif = upP ? upP.priceMinCents - base.priceMinCents : 0;
+          if (dif > 0) ctx.verifiedPricesCents.add(dif);
+          preIntentBlock = `\nOPÇÃO SUPERIOR VERIFICADA PELO BACKEND para "${nomeBase}" (${formatBrl(base.priceMinCents)}, ${base.dimensions[0] ?? "medida não informada"}): ${ops[0].nome} — ${ops[0].preco}, ${ops[0].diferencas?.medidasOpcao ?? "medida não informada"}${dif > 0 ? `; diferença de ${formatBrl(dif)}` : ""}. O cartão já aparece. Em 2–3 frases: diga o que ela tem a mais pelas MEDIDAS (atual → opção), por que isso serve à necessidade da pessoa e a diferença de preço; sem pressão; não cite outros produtos.`;
+        } else {
+          // Sem opção superior DENTRO do orçamento: o backend diz se existe uma maior acima do teto. Sem lista de "alternativas do mesmo
+          // universo": o universo é amplo (closet = bolsas e bonés) e levava a recomendar organizador de bolsas para bonés (regressão X02).
+          // O modelo não tem ferramentas neste caminho, então nunca pode "ir buscar".
+          const acima = state.orcamentoMaxCents ? upgradeCandidates(prods, base, null, new Set(state.recusados ?? []), 1)[0] : undefined;
+          if (acima) ctx.verifiedPricesCents.add(acima.priceMinCents);
+          preIntentBlock = (acima ? `\nA versão maior "${acima.title.split(" | ")[0]}" existe (${formatBrl(acima.priceMinCents)}, ${acima.dimensions[0] ?? ""}), mas PASSA do orçamento de ${formatBrl(state.orcamentoMaxCents!)}: diga isso com clareza, sem insistir e sem cartão dela.` : "")
+            + `\nNão há opção maior pronta do mesmo tipo${state.orcamentoMaxCents ? " dentro do orçamento" : ""} para "${nomeBase}".`
+            + `\nNão escreva "vou buscar/comparar" (você não tem ferramentas aqui) nem indique peça de outro uso (a ficha manda): responda já. Mais unidades só se várias peças lado a lado resolvem; medida especial pelo WhatsApp (análise e orçamento da equipe) só se a necessidade for de tamanho que nenhum pronto atende. Uma pergunta no máximo.`;
+        }
         preIntentDone = true;
       } else if (preIntent === "price_objection") {
         // Playbook 4.1: objeção de preço = consultiva. Diferencial verificado ligado à necessidade + condições oficiais + alternativa real.
