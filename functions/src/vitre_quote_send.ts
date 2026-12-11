@@ -125,7 +125,7 @@ async function uploadQuotePdfAndSign(quoteId: string, pdfBuffer: Buffer, fileNam
  * DEPOIS de ChatVolt confirmar (success+message.id real) — nunca antes.
  */
 export const sendVitreQuoteToConversation = functions
-  .runWith({ timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY
+  .runWith({ secrets: [], timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos)
   .https.onCall(async (data: Partial<SendVitreQuoteInput>, context): Promise<SendVitreQuoteResult> => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, ["comercial"], "enviar orçamento Vitre pelo WhatsApp");

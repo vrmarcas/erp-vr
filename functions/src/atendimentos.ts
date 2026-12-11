@@ -413,7 +413,7 @@ export const atdSimularMensagemCliente = functions
   // timeoutSeconds acima do CHATVOLT_QUERY_TIMEOUT_MS (50s, ver
   // chatvolt_provider.ts) + folga para leitura/escrita Firestore + a
   // chamada proativa a valeriaGetContexto (P0.7).
-  .runWith({ timeoutSeconds: 90 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY/VALERIA_BEARER_SECRET (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 90 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos no deploy); sem CHATVOLT_API_KEY/VALERIA_BEARER_SECRET (o código já pula sem a chave)
   .https.onCall(async (data, context) => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, [], "simular mensagem de cliente em Atendimentos");
@@ -598,7 +598,7 @@ export const atdSimularMensagemCliente = functions
 //    texto da mensagem original a partir do messageId da falha, e
 //    reprocessa somente a chamada ao provider. ─────────────────────────────
 export const atdRetentarMensagem = functions
-  .runWith({ timeoutSeconds: 90 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 90 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos); o código já pula sem a chave
   .https.onCall(async (data, context) => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, [], "retentar mensagem em Atendimentos");
@@ -700,7 +700,7 @@ export const atdRetentarMensagem = functions
 
 // ── 3. Enviar mensagem humana (modo humano, nunca aciona a Valéria) ────────
 export const atdEnviarMensagemHumano = functions
-  .runWith({ timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos); o código já pula sem a chave
   .https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, ["comercial"], "enviar mensagem humana em Atendimentos");
@@ -807,7 +807,7 @@ export const atdEnviarMensagemHumano = functions
 // paymentStatus PENDING → CONFIRMED e productionStatus → em_producao.
 // Idempotente: reenviar não duplica confirmação nem mensagem final.
 export const orcConfirmarPagamentoValeria = functions
-  .runWith({ timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos); o código já pula sem a chave
   .https.onCall(async (data, context) => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, ["comercial"], "confirmar pagamento de orçamento da Valéria");
@@ -904,7 +904,7 @@ export const orcConfirmarPagamentoValeria = functions
 
 // ── 4. Assumir atendimento ──────────────────────────────────────────────────
 export const atdAssumirAtendimento = functions
-  .runWith({ timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos); o código já pula sem a chave
   .https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, ["comercial"], "assumir atendimento");
@@ -950,7 +950,7 @@ export const atdAssumirAtendimento = functions
 
 // ── 5. Devolver para Valéria ─────────────────────────────────────────────────
 export const atdDevolverParaValeria = functions
-  .runWith({ timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY (o código já pula sem a chave)
+  .runWith({ secrets: [], timeoutSeconds: 30 }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos); o código já pula sem a chave
   .https.onCall(async (data, context) => {
   const caller = await getCallerVerificado(context);
   requireRole(caller, ["comercial"], "devolver atendimento para a Valéria");

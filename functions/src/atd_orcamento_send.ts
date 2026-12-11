@@ -107,7 +107,7 @@ function fail(errorCode: string): SendOrcOficialResult {
  * (texto + PDF) pela conversationId do atendimento.
  */
 export const atdEnviarOrcamentoOficial = functions
-  .runWith({ timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY
+  .runWith({ secrets: [], timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos)
   .https.onCall(async (data: Partial<SendOrcOficialInput>, context): Promise<SendOrcOficialResult> => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, ["comercial"], "enviar orçamento oficial pelo WhatsApp em Atendimentos");
@@ -349,7 +349,7 @@ function failAnexo(errorCode: string): SendAnexoManualResult {
  * ChatVolt → só com sucesso real persiste mensagem+attachment+auditoria.
  */
 export const atdEnviarAnexoManual = functions
-  .runWith({ timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — sem CHATVOLT_API_KEY
+  .runWith({ secrets: [], timeoutSeconds: 30, memory: "256MB" }) // Fase 5: ChatVolt descontinuado — lista vazia EXPLÍCITA (omitir mantém os vínculos antigos)
   .https.onCall(async (data: Partial<SendAnexoManualInput>, context): Promise<SendAnexoManualResult> => {
     const caller = await getCallerVerificado(context);
     requireRole(caller, ["comercial"], "enviar anexo manual pelo WhatsApp em Atendimentos");
