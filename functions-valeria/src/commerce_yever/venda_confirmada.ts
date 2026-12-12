@@ -6,7 +6,8 @@
  *  - pago = pagamento CONFIRMADO na API autenticada (o "pago" do webhook sozinho não vale);
  *  - vínculo "verificado" = atribuição "confirmada" (marca no item pago ou carrinho comprovado);
  *    "possivel" (ex.: só cookie de analytics) aparece à parte e NUNCA soma faturamento;
- *  - valor = líquido pago (sem cancelados, estornos e chargebacks);
+ *  - valor = líquido pago (sem cancelados, estornos e chargebacks) MENOS o frete pago pelo comprador: o "faturamento
+ *    atribuído à ValerIA" é valor de produto — frete nunca entra (a Yever/transportadora, não a ValerIA, o gera);
  *  - enquanto as flags de atribuição estiverem desligadas, o painel recebe `null` ⇒ "Aguardando integração".
  * Nada aqui lê credencial, chama a Yever ou grava dados.
  */
@@ -23,6 +24,16 @@ export function camada4Habilitada(f: YeverFlags): boolean {
   return f.yeverEvents && f.paymentReconciliation && (f.attributionItem || f.attributionJourney);
 }
 
+/** Frete efetivamente pago pelo comprador (frete − desconto de frete), em centavos. */
+export function fretePagoCents(o: Pick<OrderDoc, "amounts">): number {
+  return Math.max(0, (o.amounts.shippingCents || 0) - (o.amounts.shippingDiscountCents || 0));
+}
+/** Valor atribuível: líquido pago sem frete (0 se não pago/estornado). */
+export function valorAtribuivelCents(o: OrderDoc): number {
+  const liquido = netPaidCents(o);
+  return liquido > 0 ? Math.max(0, liquido - fretePagoCents(o)) : 0;
+}
+
 export function pedidosParaEfetividade(orders: PedidoProcessado[]): PedidoConfirmadoEtapa5[] {
   return orders.map((o) => {
     const pago = o.everPaid === true && o.verification?.state === "confirmado" && o.status !== "canceled";
@@ -33,7 +44,7 @@ export function pedidosParaEfetividade(orders: PedidoProcessado[]): PedidoConfir
       pagoConfirmado: pago,
       atendimentoId: vinculo ? a?.atendimentoId ?? null : null,
       vinculo,
-      totalCents: pago ? netPaidCents(o) : 0,
+      totalCents: pago ? valorAtribuivelCents(o) : 0, // sem frete (ver cabeçalho)
       createdAt: o.createdAtYever ?? o.firstSeenAtMs,
     };
   });
