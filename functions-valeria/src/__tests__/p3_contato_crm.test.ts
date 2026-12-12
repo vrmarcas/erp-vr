@@ -59,7 +59,10 @@ describe("P3 — contato voluntário → CRM existente", () => {
 
   test("configuração: captura fica fail-closed sem versão de política válida", () => {
     expect(parseWebConfig({ features: { contactCapture: true } }).contactPolicyVersion).toBeNull();
-    expect(parseWebConfig({ features: { contactCapture: true } }).features.contactCapture).toBe(true);
+    expect(parseWebConfig({ features: { contactCapture: true } }).features.contactCapture).toBe(false); // sem versão: nem o /status oferece
+    expect(parseWebConfig({ features: { contactCapture: true }, contactPolicyVersion: "pol-2026-12" }).features.contactCapture).toBe(true);
+    expect(parseWebConfig({ features: { contactCapture: false }, contactPolicyVersion: "pol-2026-12" }).features.contactCapture).toBe(false); // versão sozinha não liga
+    expect(parseWebConfig({ features: { contactCapture: true, cartAdd: true } }).features.cartAdd).toBe(true); // as demais flags não mudam
     expect(parseWebConfig({ contactPolicyVersion: "x" }).contactPolicyVersion).toBeNull();
     expect(parseWebConfig({ contactPolicyVersion: "pol-2026-12" }).contactPolicyVersion).toBe("pol-2026-12");
     expect(parseWebConfig({}).features.contactCapture).toBe(false);

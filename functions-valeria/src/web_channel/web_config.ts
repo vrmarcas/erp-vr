@@ -186,7 +186,9 @@ export function parseWebConfig(raw: Record<string, unknown> | undefined | null):
     maxMessagesGlobalPerMinute: clamp(r.maxMessagesGlobalPerMinute, 1, 5000, d.maxMessagesGlobalPerMinute),
     historyLimit: clamp(r.historyLimit, 2, 30, d.historyLimit),
     whatsappNumber: typeof r.whatsappNumber === "string" && /^55\d{10,11}$/.test(r.whatsappNumber) ? r.whatsappNumber : null,
-    features: parseFeatures(r.features),
+    // Fase 5: a captura de contato só existe com a versão da política declarada — o /status e o widget deixam de oferecê-la
+    // (antes só o POST /contato recusava; a opção aparecia e falhava). Sem versão válida ⇒ contactCapture=false, sempre.
+    features: (() => { const f = parseFeatures(r.features); const v = typeof r.contactPolicyVersion === "string" && /^[A-Za-z0-9_\-.]{3,60}$/.test(r.contactPolicyVersion); return v ? f : { ...f, contactCapture: false }; })(),
     perf: parsePerf(r.perf),
     testKeyHash: typeof r.testKeyHash === "string" && /^[a-f0-9]{64}$/.test(r.testKeyHash) ? r.testKeyHash : null,
     sessionTtlHours: clamp(r.sessionTtlHours, 1, 24 * 30, d.sessionTtlHours),
