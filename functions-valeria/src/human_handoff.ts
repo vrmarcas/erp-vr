@@ -31,7 +31,17 @@ const PROJECT_ID = "erp-vrmarcas";
 const REGION = "us-central1";
 const ENDPOINT_URL = `https://${REGION}-${PROJECT_ID}.cloudfunctions.net/atdSolicitarHumanoValeria`;
 
-async function loadSharedSecret(): Promise<string | null> {
+/**
+ * Fase 5 (2026-12-12, descontinuação do ChatVolt) — portado de `fix/meta-handoff-credencial-propria` (96f0709), adaptado:
+ * a credencial PRÓPRIA do pedido de humano é `VALERIA_HANDOFF_SECRET` (Secret Manager, injetada como variável de ambiente
+ * quando a Function a declara em `runWith({ secrets })`). `atdSolicitarHumanoValeria` já aceita a nova e a legada.
+ * Transição segura: enquanto a Function que chama isto ainda não tiver o secret vinculado, cai no segredo legado
+ * `erp_vr/valeria_config` (e avisa no log, sem imprimir valor). Quando todas as Functions consumidoras tiverem o vínculo,
+ * remover o fallback legado.
+ */
+export const HANDOFF_SECRET_NAME = "VALERIA_HANDOFF_SECRET";
+
+async function loadLegacySecret(): Promise<string | null> {
   const doc = await admin.firestore().collection("erp_vr").doc("valeria_config").get();
   if (!doc.exists) return null;
   const raw = doc.data()?.data;
@@ -41,6 +51,14 @@ async function loadSharedSecret(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+async function loadSharedSecret(): Promise<string | null> {
+  const propria = process.env[HANDOFF_SECRET_NAME];
+  if (propria) return propria;
+  const legado = await loadLegacySecret();
+  if (legado) console.warn("[human_handoff] VALERIA_HANDOFF_SECRET não vinculada a esta Function — usando credencial legada (transição).");
+  return legado;
 }
 
 export interface RequestQuoteReviewInput {
@@ -59,7 +77,7 @@ export interface RequestQuoteReviewResult {
 export async function requestQuoteReview(input: RequestQuoteReviewInput): Promise<RequestQuoteReviewResult> {
   const secret = await loadSharedSecret();
   if (!secret) {
-    console.error("[human_handoff] erp_vr/valeria_config sem secret — não foi possível solicitar QUOTE_REVIEW.");
+    console.error("[human_handoff] nenhuma credencial de handoff disponível (VALERIA_HANDOFF_SECRET/legada) — não foi possível solicitar QUOTE_REVIEW.");
     return { ok: false, jaSolicitado: false, error: "SHARED_SECRET_NOT_CONFIGURED" };
   }
 
