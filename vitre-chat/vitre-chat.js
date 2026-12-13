@@ -1,5 +1,6 @@
 /*!
- * ValerIA — assistente virtual Vitre Decor (widget do site). v1.6.1-fase5 (2026-12-11)
+ * ValerIA — assistente virtual Vitre Decor (widget do site). v1.6.2-fase5 (2026-12-13)
+ * 1.6.2: aviso de retomada no site (5.5, desligado no servidor por padrão): a caixa "Que bom ter você de volta" usa o texto/itens do servidor quando houver.
  * 1.6.0: "Iniciar nova conversa" sempre funciona (o pedido de atendimento humano não trava mais o chat); "Falar com a equipe"
  *        leva às duas opções (continuar com a ValerIA ou WhatsApp oficial), sem espera dentro do site.
  *
@@ -22,7 +23,7 @@
   if (!script) return;
   var API = String(script.getAttribute("data-api") || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(API) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(API + "/")) return;
-  var VERSION = "1.6.1-fase5";
+  var VERSION = "1.6.2-fase5";
   var IS_HOMOLOG = /homolog/i.test(API); // diagnóstico e rótulo de versão SÓ em homologação (nunca em produção)
   var DIAG = false; try { DIAG = IS_HOMOLOG && (/[?&]vdiag=1\b/.test(location.search) || localStorage.getItem("vitre_diag") === "1"); if (IS_HOMOLOG && /[?&]vdiag=1\b/.test(location.search)) localStorage.setItem("vitre_diag", "1"); if (IS_HOMOLOG && /[?&]vdiag=0\b/.test(location.search)) { localStorage.removeItem("vitre_diag"); DIAG = false; } } catch (e) {}
   var POSITION = script.getAttribute("data-position") === "left" ? "left" : "right";
@@ -941,10 +942,15 @@
     if (!r.resumed || !had || !fresh) return;
     var nome = r.visitorName && /^[A-Za-zÀ-ÿ' -]{2,30}$/.test(r.visitorName) ? ", " + r.visitorName : "";
     var human = state.modo === "humano";
+    // Fase 5 (5.5, 1º degrau): aviso de retomada vindo do servidor (só com recuperacao.siteResume ligado). Texto simples, sem desconto/urgência.
+    var ret = r.retomada && typeof r.retomada === "object" ? r.retomada : null;
+    var retomadaTexto = ret && typeof ret.texto === "string" ? ret.texto.slice(0, 300) : "";
+    var retomadaItens = ret && Array.isArray(ret.itens) ? ret.itens.filter(function (t) { return typeof t === "string"; }).slice(0, 3).map(function (t) { return t.slice(0, 80); }).join(", ") : "";
     var acts = [el("button", { type: "button", class: "go", text: "Continuar atendimento", onclick: function () { box.remove(); scroll(); } })];
     acts.push(el("button", { type: "button", class: "sec", text: "Iniciar nova conversa", onclick: function () { box.remove(); newConversation(true); } }));
     var box = el("div", { class: "box" }, [
-      el("div", { text: "Que bom ter você de volta" + nome + "! 🤍 Quer continuar de onde paramos ou posso te ajudar a encontrar algo novo?" }),
+      el("div", { text: retomadaTexto ? retomadaTexto : "Que bom ter você de volta" + nome + "! 🤍 Quer continuar de onde paramos ou posso te ajudar a encontrar algo novo?" }),
+      retomadaItens ? el("div", { class: "sub", text: "Opções que separei: " + retomadaItens }) : null,
       human ? el("div", { class: "sub", text: "Uma pessoa da equipe está conversando com você nesta conversa." }) : null,
       el("div", { class: "acts" }, acts),
     ]);

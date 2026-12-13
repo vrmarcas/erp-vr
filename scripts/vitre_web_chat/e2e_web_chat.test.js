@@ -517,6 +517,37 @@ async function atdIdDe(token) {
     }
   });
 
+  await test('P5. retomada no site (5.5): desligada → sem aviso; ligada → aviso uma vez; pedido pago bloqueia; nada externo', async () => {
+    const T = await novaSessao();
+    await enviar(T, 'Oi');
+    const atdT = await atdIdDe(T);
+    const antigo = Date.now() - 3 * 3600_000;
+    await db.collection('atendimentos').doc(atdT).set({ ultimaInteracaoEm: antigo, updatedAt: antigo, resumoComercial: { produtosRecomendados: [{ titulo: 'Porta Vinho Lyon' }] } }, { merge: true });
+    await db.collection('valeria_web_events').doc('e2e_cart_' + atdT).set({ channelId: 'web_vitre', atendimentoId: atdT, type: 'cart_add', createdAt: antigo });
+    const retomar = async () => (await call('/session', { method: 'POST', token: T, body: { pagePath: '/' } })).json;
+    try {
+      eq((await retomar()).retomada, null, 'desligada deveria devolver null');
+      eq((await db.collection('valeria_recuperacao_tentativas').get()).size, 0, 'desligada não pode gravar');
+      await db.collection('erp_vr').doc('valeria_yever_config').set({ recuperacao: { siteResume: true, externalChannels: false } }, { merge: true });
+      const r1 = await retomar();
+      assert(r1.resumed === true && r1.retomada && r1.retomada.etapa === 'carrinho', 'sem aviso de retomada: ' + JSON.stringify(r1.retomada));
+      assert(!/desconto|cupom|%/i.test(r1.retomada.texto), 'texto com condição comercial');
+      eq((await retomar()).retomada, null, 'mesmo evento repetido deveria ser null');
+      const tent = (await db.collection('valeria_recuperacao_tentativas').get()).docs.map((d) => d.data());
+      eq(tent.length, 1); eq(tent[0].canal, 'site'); eq(tent[0].desfecho, 'executada');
+      // pedido já pago atribuído a esta conversa: nova jornada nunca é retomada
+      for (const d of (await db.collection('valeria_recuperacao_tentativas').get()).docs) await d.ref.delete();
+      await db.collection('valeria_web_orders').doc('yv_e2e_pago').set({ everPaid: true, attribution: { atendimentoId: atdT, nivel: 'confirmada' } });
+      eq((await retomar()).retomada, null, 'pedido pago não pode receber retomada');
+      eq((await db.collection('valeria_recuperacao_tentativas').get()).size, 0, 'pago não pode reservar tentativa');
+    } finally {
+      await db.collection('erp_vr').doc('valeria_yever_config').set({ recuperacao: { siteResume: false, externalChannels: false } }, { merge: true });
+      await db.collection('valeria_web_orders').doc('yv_e2e_pago').delete();
+      await db.collection('valeria_web_events').doc('e2e_cart_' + atdT).delete();
+      for (const d of (await db.collection('valeria_recuperacao_tentativas').get()).docs) await d.ref.delete();
+    }
+  });
+
   await test('27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno', async () => {
     assert(shop.stats.calls >= 1 && shop.stats.calls <= 4, 'chamadas à loja: ' + shop.stats.calls);
     const meta = (await db.collection('vitre_shopify_catalog_cache').doc('meta').get()).data();
