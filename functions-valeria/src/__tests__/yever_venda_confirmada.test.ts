@@ -13,7 +13,7 @@ const DIA = "2026-12-10";
 const tagDe = (n: number) => `vlr_${String(n).padStart(16, "0")}`;
 function processar(ref: string, opts: { pago: boolean; apiConfirma: boolean; tag?: string; dono?: { atendimentoId: string; isTeste: boolean }; ga?: boolean; reembolso?: number }) {
   const products = [{ product_id: 1, variant_id: 2, quantity: 1, price: 100.0, is_order_bump: 0, ...(opts.tag ? { properties: { _valeria: opts.tag } } : {}) }];
-  const raw = orderPayload({ reference: ref, status: opts.pago ? "paid" : "pending_payment", products, price_total: 100.0, price_client_final: 100.0, created_at: "2026-12-10 10:00:00" });
+  const raw = orderPayload({ reference: ref, status: opts.pago ? "paid" : "pending_payment", products, price_total: 100.0, price_client_final: 100.0, price_shipment: 0, created_at: "2026-12-10 10:00:00" });
   const p = parseWebhook(raw);
   if (!p.ok || p.kind !== "order") throw new Error("fixture inválida");
   let d: OrderDoc = applyOrderSnapshot(null, p.order, opts.pago ? "order_paid" : "order_created", T0);
