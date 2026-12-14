@@ -548,6 +548,28 @@ async function atdIdDe(token) {
     }
   });
 
+  await test('P5b. retomada restrita ao teste (servidor): sessão REAL não recebe aviso com a flag ligada; sessão de teste recebe', async () => {
+    const real = await novaSessao(null); // sem a credencial de teste = visitante real
+    await enviar(real, 'Oi');
+    const atdR = await atdIdDe(real);
+    eq((await db.collection('atendimentos').doc(atdR).get()).data().isTeste, false, 'a sessão real não pode ser de teste');
+    const antigo = Date.now() - 3 * 3600_000;
+    await db.collection('atendimentos').doc(atdR).set({ ultimaInteracaoEm: antigo, updatedAt: antigo, resumoComercial: { produtosRecomendados: [{ titulo: 'Porta Vinho Lyon' }] } }, { merge: true });
+    await db.collection('valeria_web_events').doc('e2e_cart_' + atdR).set({ channelId: 'web_vitre', atendimentoId: atdR, type: 'cart_add', createdAt: antigo });
+    const retomar = async () => (await call('/session', { method: 'POST', token: real, body: { pagePath: '/' } })).json;
+    try {
+      await db.collection('erp_vr').doc('valeria_yever_config').set({ recuperacao: { siteResume: true, externalChannels: false } }, { merge: true }); // restrição por padrão
+      eq((await retomar()).retomada, null, 'sessão real não pode receber aviso em piloto restrito');
+      eq((await db.collection('valeria_recuperacao_tentativas').get()).size, 0, 'sessão real não pode gravar tentativa');
+      await db.collection('erp_vr').doc('valeria_yever_config').set({ recuperacao: { siteResume: true, externalChannels: false, somenteSessoesDeTeste: false } }, { merge: true });
+      const r = await retomar(); assert(r.retomada && r.retomada.etapa === 'carrinho', 'com a restrição aberta (false) a sessão real deveria receber: ' + JSON.stringify(r.retomada));
+    } finally {
+      await db.collection('erp_vr').doc('valeria_yever_config').set({ recuperacao: { siteResume: false, externalChannels: false } });
+      await db.collection('valeria_web_events').doc('e2e_cart_' + atdR).delete();
+      for (const d of (await db.collection('valeria_recuperacao_tentativas').get()).docs) await d.ref.delete();
+    }
+  });
+
   await test('27. catálogo lido da loja (fonte pública) e cacheado — sem chamadas repetidas por turno', async () => {
     assert(shop.stats.calls >= 1 && shop.stats.calls <= 4, 'chamadas à loja: ' + shop.stats.calls);
     const meta = (await db.collection('vitre_shopify_catalog_cache').doc('meta').get()).data();

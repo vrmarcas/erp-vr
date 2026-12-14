@@ -94,6 +94,7 @@ export async function tentarRetomadaNoSite(atendimentoId: string, now = Date.now
     const atdSnap = await db().collection(ATENDIMENTOS).doc(atendimentoId).get();
     if (!atdSnap.exists) return null;
     const atd = atdSnap.data() as Record<string, unknown>;
+    if (cfg.somenteSessoesDeTeste !== false && atd.isTeste !== true) return null; // piloto restrito: só sessão de TESTE verificada (servidor)
     if (atd.modoAtendimento === "humano") return null; // equipe conversando: não interromper com aviso automático
     const rc = (atd.resumoComercial ?? {}) as Record<string, unknown>;
     const eventos = await db().collection(EVENTOS).where("atendimentoId", "==", atendimentoId).limit(100).get();
