@@ -11,7 +11,7 @@ Origem do código: `origin/fix/meta-handoff-credencial-propria` (162 commits que
 | 1 | `feat/valeria-meta-1-nucleo-puro` | Núcleo puro do canal Meta (7 módulos + 7 testes) + trava "Meta não exportada pela produção" | `master` | [#18](https://github.com/vrmarcas/erp-vr/pull/18) | aberto |
 | 2 | `feat/valeria-meta-2-ponte-transferencia` | Ponte evento Meta → `transferencia_whatsapp` com provedor simulado; Vitre 0970 × VR Marcas 6787 | PR 1 (empilhado) | [#19](https://github.com/vrmarcas/erp-vr/pull/19) | aberto |
 | 3 | `fix/valeria-handoff-secret-binding` | `VALERIA_HANDOFF_SECRET` vinculado a `valeriaUpdateCatalogQualification`; fallback legado removido | `master` (independente) | [#20](https://github.com/vrmarcas/erp-vr/pull/20) | aberto |
-| 0 | `docs/valeria-fase5b-meta-mapa` | Este documento | `master` | ver PR do documento | aberto |
+| 0 | `docs/valeria-fase5b-meta-mapa` | Este documento | `master` | [#21](https://github.com/vrmarcas/erp-vr/pull/21) | aberto |
 | 4+ | — | Camadas B–F abaixo | — | — | **documentado, não iniciado** (cada uma é grande: ver tamanhos) |
 
 ## 2. Camadas do canal Meta (na branch de origem)
