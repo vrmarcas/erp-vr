@@ -26,13 +26,13 @@ const temEmulador = !!process.env.FIRESTORE_EMULATOR_HOST && /^(127\.0\.0\.1|loc
 
   test("fluxo real no emulador: ligado → um aviso; repetido → null; pedido pago → null", async () => {
     const atd = `atd_emu_${Date.now()}`; const NOW = Date.now(); const ant = NOW - 3 * 3600_000;
-    await db.collection("atendimentos").doc(atd).set({ ultimaInteracaoEm: ant, updatedAt: ant, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }] } });
+    await db.collection("atendimentos").doc(atd).set({ isTeste: true, ultimaInteracaoEm: ant, updatedAt: ant, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }] } });
     await db.collection("valeria_web_events").doc(`e_${atd}`).set({ atendimentoId: atd, type: "cart_add", createdAt: ant });
     const cfg = { siteResume: true, externalChannels: false };
     expect((await tentarRetomadaNoSite(atd, NOW, { cfg, db: () => db }))!.etapa).toBe("carrinho");
     expect(await tentarRetomadaNoSite(atd, NOW + 1000, { cfg, db: () => db })).toBeNull();
     const ant2 = `${atd}_pago`;
-    await db.collection("atendimentos").doc(ant2).set({ ultimaInteracaoEm: ant, updatedAt: ant, resumoComercial: { produtosRecomendados: [{ titulo: "X" }] } });
+    await db.collection("atendimentos").doc(ant2).set({ isTeste: true, ultimaInteracaoEm: ant, updatedAt: ant, resumoComercial: { produtosRecomendados: [{ titulo: "X" }] } });
     await db.collection("valeria_web_events").doc(`e_${ant2}`).set({ atendimentoId: ant2, type: "cart_add", createdAt: ant });
     await db.collection("valeria_web_orders").doc(`yv_${ant2}`).set({ everPaid: true, attribution: { atendimentoId: ant2, nivel: "confirmada" } });
     expect(await tentarRetomadaNoSite(ant2, NOW, { cfg, db: () => db })).toBeNull();

@@ -23,14 +23,20 @@ export interface RecuperacaoConfig {
   siteResume: boolean;
   /** Degrau 2 (NÃO usado no piloto atual): canais externos. Mesmo ligado, exige recuperacaoAutorizada + Meta + consentimento. */
   externalChannels: boolean;
+  /**
+   * Restrição APLICADA PELO SERVIDOR (padrão true): com siteResume ligado, só atendimentos de SESSÃO DE TESTE (`isTeste`,
+   * criada com a credencial de teste verificada) recebem a retomada. Abrir para visitantes reais exige `false` explícito
+   * (decisão separada). Ausente/inválido ⇒ restrito.
+   */
+  somenteSessoesDeTeste?: boolean;
 }
-export const NO_RECUPERACAO_CONFIG: RecuperacaoConfig = { siteResume: false, externalChannels: false };
+export const NO_RECUPERACAO_CONFIG: RecuperacaoConfig = { siteResume: false, externalChannels: false, somenteSessoesDeTeste: true };
 /** Campo dentro de `erp_vr/valeria_yever_config` (separado de `flags`, para não ligar nada por engano). */
 export const RECUPERACAO_CONFIG_FIELD = "recuperacao";
 
 export function parseRecuperacaoConfig(raw: unknown): RecuperacaoConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  return { siteResume: r.siteResume === true, externalChannels: r.externalChannels === true }; // só true literal liga
+  return { siteResume: r.siteResume === true, externalChannels: r.externalChannels === true, somenteSessoesDeTeste: r.somenteSessoesDeTeste !== false }; // só true literal liga; só false literal abre além do teste
 }
 export async function loadRecuperacaoConfig(): Promise<RecuperacaoConfig> {
   try {

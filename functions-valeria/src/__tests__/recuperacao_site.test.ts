@@ -19,7 +19,7 @@ const ON = { siteResume: true, externalChannels: false };
 const H = 3600_000;
 const NOW = Date.parse("2026-12-13T15:00:00Z");
 const ATD = "atd_sintetico_1";
-const seedAtd = (extra: Record<string, unknown> = {}, ultimaH = 3) => mockStore.seed("atendimentos", ATD, { ultimaInteracaoEm: NOW - ultimaH * H, updatedAt: NOW - ultimaH * H, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }, { titulo: "Bandeja Marselha" }] }, ...extra });
+const seedAtd = (extra: Record<string, unknown> = {}, ultimaH = 3) => mockStore.seed("atendimentos", ATD, { isTeste: true, ultimaInteracaoEm: NOW - ultimaH * H, updatedAt: NOW - ultimaH * H, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }, { titulo: "Bandeja Marselha" }] }, ...extra });
 const seedEvento = (type: string, id = type) => mockStore.seed("valeria_web_events", `e_${id}`, { atendimentoId: ATD, type, createdAt: NOW - 3 * H });
 const tentativas = () => mockStore.list(TENTATIVAS_RECUPERACAO_COL).map((x) => x.data);
 
@@ -96,7 +96,7 @@ describe("5.5 — retomada no site (1º degrau do piloto)", () => {
     expect((await tentarRetomadaNoSite(ATD, NOW, { cfg: ON }))!.etapa).toBe("recomendacao");
     seedEvento("cart_add"); // visitante avançou para o carrinho
     expect(await tentarRetomadaNoSite(ATD, NOW + 2 * H, { cfg: ON })).toBeNull();
-    mockStore.seed("atendimentos", ATD, { ultimaInteracaoEm: NOW - 3 * H, updatedAt: NOW - 3 * H, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }] } });
+    mockStore.seed("atendimentos", ATD, { isTeste: true, ultimaInteracaoEm: NOW - 3 * H, updatedAt: NOW - 3 * H, resumoComercial: { produtosRecomendados: [{ titulo: "Porta Vinho Lyon" }] } });
     const depois = await tentarRetomadaNoSite(ATD, NOW + 25 * H, { cfg: ON });
     expect(depois!.etapa).toBe("carrinho"); expect(tentativas()).toHaveLength(2);
   });
@@ -111,5 +111,26 @@ describe("5.5 — retomada no site (1º degrau do piloto)", () => {
     seedAtd(); seedEvento("cart_add");
     const store = { reservar: async () => { throw new Error("boom"); }, concluir: async () => undefined, listarPorJornada: async () => [] };
     expect(await tentarRetomadaNoSite(ATD, NOW, { cfg: ON, store })).toBeNull();
+  });
+
+  test("piloto restrito (servidor): com a flag ligada, sessão REAL (não-teste) não recebe aviso nem gasta tentativa", async () => {
+    seedAtd({ isTeste: false }); seedEvento("cart_add");
+    expect(await tentarRetomadaNoSite(ATD, NOW, { cfg: ON })).toBeNull();
+    mockStore.reset(); mockStore.seed("atendimentos", ATD, { ultimaInteracaoEm: NOW - 3 * H, updatedAt: NOW - 3 * H, resumoComercial: { produtosRecomendados: [{ titulo: "X" }] } }); seedEvento("cart_add"); // sem o campo isTeste
+    expect(await tentarRetomadaNoSite(ATD, NOW, { cfg: ON })).toBeNull();
+    expect(tentativas()).toHaveLength(0); expect(mockStore.get("atendimentos", ATD)!.retomadaSite).toBeUndefined();
+  });
+
+  test("a sessão de teste recebe o aviso com a restrição ligada; sem a restrição (false explícito) a real também recebe", async () => {
+    seedAtd(); seedEvento("cart_add");
+    expect(await tentarRetomadaNoSite(ATD, NOW, { cfg: { siteResume: true, externalChannels: false, somenteSessoesDeTeste: true } })).not.toBeNull();
+    mockStore.reset(); seedAtd({ isTeste: false }); seedEvento("cart_add");
+    expect(await tentarRetomadaNoSite(ATD, NOW, { cfg: { siteResume: true, externalChannels: false, somenteSessoesDeTeste: false } })).not.toBeNull();
+  });
+
+  test("configuração: ausente, inválida ou 'false' como texto ⇒ continua RESTRITO; só false literal abre", () => {
+    const { parseRecuperacaoConfig } = require("../web_channel/recuperacao_executor");
+    for (const v of [undefined, null, "false", 0, {}, { somenteSessoesDeTeste: "false" }, { somenteSessoesDeTeste: 0 }, { somenteSessoesDeTeste: null }]) expect(parseRecuperacaoConfig(v).somenteSessoesDeTeste).toBe(true);
+    expect(parseRecuperacaoConfig({ somenteSessoesDeTeste: false }).somenteSessoesDeTeste).toBe(false);
   });
 });

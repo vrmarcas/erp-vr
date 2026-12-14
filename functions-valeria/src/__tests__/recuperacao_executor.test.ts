@@ -23,11 +23,11 @@ function montar(estado: Partial<EstadoAtual> = {}) {
 
 describe("flag e configuração (fail-closed)", () => {
   test("padrão desligado; só true literal liga; lixo vira desligado", () => {
-    expect(NO_RECUPERACAO_CONFIG).toEqual({ siteResume: false, externalChannels: false });
+    expect(NO_RECUPERACAO_CONFIG).toEqual({ siteResume: false, externalChannels: false, somenteSessoesDeTeste: true });
     expect(parseRecuperacaoConfig(undefined)).toEqual(NO_RECUPERACAO_CONFIG);
     expect(parseRecuperacaoConfig("sim")).toEqual(NO_RECUPERACAO_CONFIG);
     expect(parseRecuperacaoConfig({ siteResume: "true", externalChannels: 1 })).toEqual(NO_RECUPERACAO_CONFIG);
-    expect(parseRecuperacaoConfig({ siteResume: true })).toEqual({ siteResume: true, externalChannels: false });
+    expect(parseRecuperacaoConfig({ siteResume: true })).toEqual({ siteResume: true, somenteSessoesDeTeste: true, externalChannels: false });
   });
   test("desligado: nada é executado nem gravado, nem consulta estado", async () => {
     const m = montar(); const spy = jest.spyOn(m.store, "reservar");
