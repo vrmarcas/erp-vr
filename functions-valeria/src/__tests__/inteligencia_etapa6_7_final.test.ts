@@ -74,7 +74,10 @@ const temEmulador = !!process.env.FIRESTORE_EMULATOR_HOST;
 (temEmulador ? describe : describe.skip)("Etapa 7 final no Firestore Emulator — coleção isolada, base oficial intocada", () => {
   jest.setTimeout(30000);
   let db: admin.firestore.Firestore;
-  beforeAll(() => { if (!admin.apps.length) admin.initializeApp({ projectId: "demo-erp-homolog" }); db = admin.firestore(); });
+  // Projeto próprio do emulador: dados isolados por projectId, então este arquivo nunca colide com outros que também usam
+  // `erp_vr/valeria_web_knowledge` (o caminho real continua sendo exercitado, só em outro "projeto" do emulador).
+  beforeAll(() => { if (!admin.apps.length) admin.initializeApp({ projectId: "demo-erp-homolog-etapa67" }); db = admin.firestore(); });
+  afterAll(async () => { await db.doc("erp_vr/valeria_web_knowledge").delete(); await db.collection(PROPOSTAS_DEMO_COL).doc(capacidade.id).delete(); });
   test("salvar/testar/autorizar persistem histórico só na coleção demo", async () => {
     const id = capacidade.id; await db.collection(PROPOSTAS_DEMO_COL).doc(id).delete();
     await db.doc("erp_vr/valeria_web_knowledge").set({ entries: [{ id: "x", titulo: "t", texto: "oficial", confirmadoEm: 1 }] });
