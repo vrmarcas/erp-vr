@@ -129,6 +129,16 @@ export function buildVitreDraftPayload(input: CreateVitreDraftInput, isTest: boo
     status: "rascunho",
     isTest,
     clienteNome: input.clienteNome,
+    // Paridade com valeriaVitreCriarRascunho (functions/src/valeria_vitre.ts,
+    // Etapa 9J, commit 775fd90): o writer oficial grava estes 5 campos
+    // cadastrais SEMPRE, com null quando o chamador não os enviou. O fluxo V2
+    // não coleta dados pessoais aqui (minimização de PII) — logo null, o
+    // mesmo default oficial; a revisão humana preenche depois no ERP.
+    clienteTel: null as string | null,
+    clienteEmail: null as string | null,
+    clienteCidade: null as string | null,
+    clienteDocumento: null as string | null,
+    clienteTipo: null as "pf" | "pj" | null,
     itens: [
       {
         sku: input.produto.sku,
