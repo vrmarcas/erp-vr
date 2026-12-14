@@ -16,6 +16,7 @@
  * sai deste processo. Respostas de erro nunca trazem stack/detalhe
  * interno.
  */
+import { tentarRetomadaNoSite } from "./recuperacao_site";
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
@@ -131,7 +132,7 @@ export async function handleWebChatRequest(req: Req, res: Res, depsOverride?: (i
     if (route === "/session" && req.method === "POST") {
       const existing = await resolveSession(req.headers["x-valeria-session"]);
       if (existing) {
-        res.status(200).json({ ok: true, resumed: true, visitorName: ((await getAtendimentoNome(existing.atendimentoId)) ?? "").split(" ")[0] || null, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId) });
+        res.status(200).json({ ok: true, resumed: true, visitorName: ((await getAtendimentoNome(existing.atendimentoId)) ?? "").split(" ")[0] || null, disclosure: VITRE_DISCLOSURE_MESSAGE, aiEnabled: cfg.aiEnabled, features: cfg.features, messages: await listPublicMessages(existing.atendimentoId, 0, 100), state: await publicState(existing.atendimentoId), retomada: await tentarRetomadaNoSite(existing.atendimentoId) });
         return;
       }
       if (!(await hitRateLimit(`ip_sess_${ipHash}`, 3600_000, cfg.maxSessionsPerIpPerHour))) { res.status(429).json({ ok: false, code: "IP_SESSION_LIMIT" }); return; }
