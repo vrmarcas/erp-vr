@@ -1,0 +1,127 @@
+{
+  "iniciado": {
+    "iso": "2026-12-14T04:48:14.242Z",
+    "brt": "2026-12-14T01:48:14.242-03:00"
+  },
+  "intervaloMin": 61,
+  "passos": [
+    {
+      "nome": "ambiente",
+      "iso": "2026-12-14T04:48:15.953Z",
+      "brt": "2026-12-14T01:48:15.953-03:00",
+      "firestore": "127.0.0.1:8282",
+      "functions": "127.0.0.1:5202",
+      "flag": "recuperacao.siteResume=true (somente neste emulador)"
+    },
+    {
+      "nome": "saida_dos_visitantes",
+      "iso": "2026-12-14T04:48:29.411Z",
+      "brt": "2026-12-14T01:48:29.411-03:00",
+      "A_recomendados": [
+        "Porta Vinho em Acrílico Cosenza",
+        "Porta Vinho Lyon em Acrílico"
+      ],
+      "A_ultimaInteracaoEm": "2026-12-14T04:48:20.688Z"
+    },
+    {
+      "nome": "volta_A_+1min",
+      "iso": "2026-12-14T04:49:29.562Z",
+      "brt": "2026-12-14T01:49:29.562-03:00",
+      "esperado": "sem aviso",
+      "obtido": {
+        "status": 200,
+        "resumed": true,
+        "retomada": null
+      }
+    },
+    {
+      "nome": "volta_A_+30min",
+      "iso": "2026-12-14T05:18:30.536Z",
+      "brt": "2026-12-14T02:18:30.536-03:00",
+      "esperado": "sem aviso",
+      "obtido": {
+        "status": 200,
+        "resumed": true,
+        "retomada": null
+      }
+    },
+    {
+      "nome": "volta_A_B_C_apos_intervalo",
+      "iso": "2026-12-14T05:49:30.193Z",
+      "brt": "2026-12-14T02:49:30.193-03:00",
+      "A": {
+        "status": 200,
+        "resumed": true,
+        "retomada": {
+          "etapa": "carrinho",
+          "itens": [
+            "Porta Vinho em Acrílico Cosenza",
+            "Porta Vinho Lyon em Acrílico"
+          ],
+          "texto": "Que bom ter você de volta! Você deixou itens no carrinho. Quer continuar de onde parou?"
+        }
+      },
+      "B": {
+        "status": 200,
+        "resumed": true,
+        "retomada": null
+      },
+      "C": {
+        "status": 200,
+        "resumed": true,
+        "retomada": null
+      }
+    },
+    {
+      "nome": "volta_A_repetida",
+      "iso": "2026-12-14T05:49:30.235Z",
+      "brt": "2026-12-14T02:49:30.235-03:00",
+      "esperado": "sem aviso (mesmo evento)",
+      "obtido": {
+        "status": 200,
+        "resumed": true,
+        "retomada": null
+      }
+    },
+    {
+      "nome": "ledger",
+      "iso": "2026-12-14T05:49:30.305Z",
+      "brt": "2026-12-14T02:49:30.305-03:00",
+      "tentativas": [
+        {
+          "atendimentoId": "web_vitre_f47150f64a084c1a955cddc439e78bc2",
+          "canal": "site",
+          "etapa": "carrinho",
+          "desfecho": "executada",
+          "em": "2026-12-14T05:49:29.954Z"
+        }
+      ]
+    }
+  ],
+  "resultado": {
+    "aprovado": true,
+    "criterios": {
+      "recente_1min_sem_aviso": true,
+      "recente_30min_sem_aviso": true,
+      "apos_intervalo_A_com_aviso": true,
+      "B_pedido_pago_sem_aviso": true,
+      "C_humano_sem_aviso": true,
+      "repeticao_sem_aviso": true,
+      "ledger_uma_tentativa_site_executada": true
+    }
+  },
+  "saida": {
+    "iso": "2026-12-14T04:48:29.411Z",
+    "brt": "2026-12-14T01:48:29.411-03:00",
+    "nota": "hora da saída dos visitantes (última interação das conversas fictícias)"
+  },
+  "volta": {
+    "iso": "2026-12-14T05:49:29.425Z",
+    "brt": "2026-12-14T02:49:29.425-03:00",
+    "nota": "hora da volta (61 min após a saída)"
+  },
+  "finalizado": {
+    "iso": "2026-12-14T05:49:30.308Z",
+    "brt": "2026-12-14T02:49:30.308-03:00"
+  }
+}

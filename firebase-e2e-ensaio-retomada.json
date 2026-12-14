@@ -1,0 +1,41 @@
+{
+  "_comentario": "Fase 5 — emulador do ENSAIO de retomada em tempo real (portas próprias, roda em paralelo a outros emuladores). Só demo-*.",
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions-valeria",
+      "codebase": "valeria",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9299
+    },
+    "firestore": {
+      "port": 8282,
+      "websocketPort": 9252
+    },
+    "functions": {
+      "port": 5202
+    },
+    "hub": {
+      "port": 4602
+    },
+    "logging": {
+      "port": 4604
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
+  }
+}
