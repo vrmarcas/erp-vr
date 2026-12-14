@@ -51,7 +51,7 @@ import { resolveProductMatch, ResolutionSignals, CatalogGroup, ResolutionResult 
 import { validateMatchedProduct, computeNextAction, buildQualificationOutput, QualificationPersistence } from "./qualification_engine";
 import { evaluateValeriaV2ProductEligibility, V2EligibilityProductInput } from "./valeria_v2_eligibility";
 import { createVitreDraftIfNotExists, deriveIsTest } from "./vitre_draft_writer";
-import { requestQuoteReview } from "./human_handoff";
+import { requestQuoteReview, HANDOFF_SECRET_NAME } from "./human_handoff";
 import { loadTechnicalBriefing, saveTechnicalBriefing, mergeTechnicalBriefing } from "./technical_briefing_store";
 import { buildCustomTechnicalBriefingPatch } from "./custom_briefing_patch";
 import { fsRead } from "./kv_store";
@@ -66,6 +66,9 @@ if (!admin.apps.length) admin.initializeApp();
 const VITRE_COL = "vitre_produtos";
 const SECRET_NAMES = ["VALERIA_BEARER_SECRET", "VALERIA_BEARER_SECRET_PREV"];
 const RUN_OPTS = functions.runWith({ secrets: SECRET_NAMES, timeoutSeconds: 30, memory: "256MB" });
+// Só valeriaUpdateCatalogQualification chega a `requestQuoteReview` (pedido de humano) → só ela recebe VALERIA_HANDOFF_SECRET.
+// valeriaGetCatalog continua com RUN_OPTS (sem o secret): menor privilégio.
+const RUN_OPTS_HANDOFF = functions.runWith({ secrets: [...SECRET_NAMES, HANDOFF_SECRET_NAME], timeoutSeconds: 30, memory: "256MB" });
 
 /**
  * Categoria → nome de receita (PLAN_RECIPES) para o TechnicalBriefing.
@@ -275,7 +278,7 @@ export const valeriaGetCatalog = RUN_OPTS.https.onRequest(async (req, res) => {
 // calcula o que falta e devolve nextAction/questionContext estruturados
 // (nunca texto pronto).
 // ─────────────────────────────────────────────────────────────────────────────
-export const valeriaUpdateCatalogQualification = RUN_OPTS.https.onRequest(async (req, res) => {
+export const valeriaUpdateCatalogQualification = RUN_OPTS_HANDOFF.https.onRequest(async (req, res) => {
   const ppl = await pipeline(req, res, "valeriaUpdateCatalogQualification");
   if (!ppl) return;
   const { ctx } = ppl;
