@@ -2,7 +2,7 @@
  * Fase 5 · 5.7 — fila de propostas de conhecimento no FIRESTORE EMULATOR, dados SINTÉTICOS.
  * Prova: rascunho, teste e aprovação interna (autorizar) NÃO modificam a base oficial (`erp_vr/valeria_web_knowledge`) nem
  * nenhum outro documento de `erp_vr`; não existe ação de publicação; tudo fica só na coleção isolada de demonstração.
- * Só roda com FIRESTORE_EMULATOR_HOST (nunca contra o projeto real). Rodar ISOLADO ou com --runInBand: o teste inteligencia_etapa6_7_final também grava em erp_vr/valeria_web_knowledge.
+ * Só roda com FIRESTORE_EMULATOR_HOST (nunca contra o projeto real). Isolado por projectId próprio no emulador: pode rodar em paralelo com inteligencia_etapa6_7_final (que também grava em erp_vr/valeria_web_knowledge, em outro projectId).
  */
 import * as admin from "firebase-admin";
 import { detectarOportunidadesPerdidas, type ConversaAvaliacao } from "../inteligencia/oportunidades_perdidas";
@@ -19,11 +19,12 @@ const temEmulador = !!process.env.FIRESTORE_EMULATOR_HOST && /^(127\.0\.0\.1|loc
   let db: admin.firestore.Firestore;
   const OFICIAL = { entries: [{ id: "oficial-1", titulo: "Prazo", texto: "Texto OFICIAL aprovado pelo Master.", confirmadoEm: 1 }] };
   beforeAll(async () => {
-    if (!admin.apps.length) admin.initializeApp({ projectId: "demo-erp-homolog" });
+    if (!admin.apps.length) admin.initializeApp({ projectId: "demo-erp-homolog-propostas" });
     db = admin.firestore();
     await db.collection(PROPOSTAS_DEMO_COL).doc(alvo.id).delete();
     await db.doc("erp_vr/valeria_web_knowledge").set(OFICIAL);
   });
+  afterAll(async () => { await db.doc("erp_vr/valeria_web_knowledge").delete(); for (const p of props) await db.collection(PROPOSTAS_DEMO_COL).doc(p.id).delete(); });
   const fotoErpVr = async () => {
     const s = await db.collection("erp_vr").get();
     return Object.fromEntries(s.docs.map((d) => [d.id, { dados: d.data(), alterado: d.updateTime.toMillis() }]));
