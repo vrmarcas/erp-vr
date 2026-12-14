@@ -6,7 +6,15 @@ import { gerarRelatorioRetencao, relatorioCsv, relatorioMarkdown, executarRetenc
 
 const D = 86400e3, NOW = Date.parse("2026-12-12T12:00:00Z");
 const ago = (d: number) => NOW - d * D;
-const R: RegistroRetencao[] = [
+/** Fixtures "verificadas e limpas": cada registro traz os dados/vínculos que o relatório exige (sem isso sairia INCONCLUSIVO). */
+const verificado = (r: RegistroRetencao): RegistroRetencao => {
+  if (r.isTeste) return r;
+  if (r.colecao === "atendimentos") return { ...r, dados: { status: r.encerradoEm ? "resolvido" : "aberto" }, vinculados: { pedidos: [] } };
+  if (r.colecao === "valeria_contatos_voluntarios") return { ...r, dados: { registros: [] }, vinculados: { lead: null } };
+  if (r.colecao === "valeria_transferencias") return { ...r, dados: { status: "expirado", expiraEm: r.createdAt + 7 * D } };
+  return r;
+};
+const R: RegistroRetencao[] = ([
   // R2 atendimentos (180 d após encerramento)
   { colecao: "atendimentos", id: "A_elegivel", createdAt: ago(400), encerradoEm: ago(200) },
   { colecao: "atendimentos", id: "A_guarda_legal", createdAt: ago(400), encerradoEm: ago(200), protecoes: ["guarda_legal"] },
@@ -30,7 +38,7 @@ const R: RegistroRetencao[] = [
   { colecao: "valeria_contatos_voluntarios", id: "C_optin", createdAt: ago(800), protecoes: ["optin_ativo"] },
   { colecao: "valeria_contatos_voluntarios", id: "C_sem_optin", createdAt: ago(800) },
   { colecao: "colecao_desconhecida", id: "X", createdAt: ago(9999) },
-];
+] as RegistroRetencao[]).map(verificado);
 const rel = gerarRelatorioRetencao(R, POLITICA_PROPOSTA, NOW);
 const ids = (l: Array<{ id: string }>) => l.map((x) => x.id).sort();
 
@@ -64,12 +72,12 @@ describe("5.11 — relatório de simulação do primeiro corte", () => {
   });
   test("totais por regra e gerais batem com as listas e com o planejador original", () => {
     expect(rel.totais.primeiroCorte).toBe(7); expect(rel.totais.protegidos).toBe(4);
-    expect(rel.totais.porRegra.R2_ATENDIMENTO_ENCERRADO).toEqual({ primeiroCorte: 1, protegidos: 3, mantidos: 3 });
-    expect(rel.totais.porRegra.R7_CONTATO_VOLUNTARIO).toEqual({ primeiroCorte: 1, protegidos: 1, mantidos: 0 });
+    expect(rel.totais.porRegra.R2_ATENDIMENTO_ENCERRADO).toEqual({ primeiroCorte: 1, protegidos: 3, mantidos: 3, inconclusivos: 0 });
+    expect(rel.totais.porRegra.R7_CONTATO_VOLUNTARIO).toEqual({ primeiroCorte: 1, protegidos: 1, mantidos: 0, inconclusivos: 0 });
     const soma = Object.values(rel.totais.porRegra).reduce((a, t) => a + t.primeiroCorte + t.protegidos + t.mantidos, 0);
-    expect(soma).toBe(rel.primeiroCorte.length + rel.protegidos.length + rel.mantidos.length);
+    expect(soma).toBe(rel.primeiroCorte.length + rel.protegidos.length + rel.mantidos.length + rel.inconclusivos.length);
     // consistência: corte + protegidos == tudo o que o planejador (sem proteção) venceria
-    expect(rel.totais.primeiroCorte + rel.totais.protegidos).toBe(planejarRetencao(R, POLITICA_PROPOSTA, NOW).total);
+    expect(rel.totais.primeiroCorte + rel.totais.protegidos + rel.totais.inconclusivos).toBe(planejarRetencao(R, POLITICA_PROPOSTA, NOW).total);
   });
   test("determinístico: mesma entrada ⇒ mesma saída (JSON, CSV e markdown idênticos)", () => {
     const b = gerarRelatorioRetencao([...R].reverse(), POLITICA_PROPOSTA, NOW);
@@ -79,14 +87,16 @@ describe("5.11 — relatório de simulação do primeiro corte", () => {
     expect(rel).toMatchObject({ dryRun: true, simulacao: true, exclusaoAutomaticaAtiva: false, origem: "sintetico" });
     const csv = relatorioCsv(rel).trim().split("\n");
     expect(csv[0]).toBe("situacao,regra,registro,idade_dias,limite_dias,motivo");
-    expect(csv.length).toBe(1 + rel.primeiroCorte.length + rel.protegidos.length + rel.mantidos.length);
+    expect(csv.length).toBe(1 + rel.primeiroCorte.length + rel.protegidos.length + rel.mantidos.length + rel.inconclusivos.length);
     expect(csv.some((l) => l.startsWith("primeiro_corte,R2_ATENDIMENTO_ENCERRADO,"))).toBe(true);
     const md = relatorioMarkdown(rel);
-    expect(md).toMatch(/nada foi apagado/i); expect(md).toMatch(/\| R2_ATENDIMENTO_ENCERRADO \| 1 \| 3 \| 3 \|/); expect(md).toMatch(/Protegidos \(não entram\)/);
+    expect(md).toMatch(/nada foi apagado/i); expect(md).toMatch(/\| R2_ATENDIMENTO_ENCERRADO \| 1 \| 3 \| 0 \| 3 \|/); expect(md).toMatch(/Protegidos \(não entram\)/);
   });
   test("a simulação não recebe nem chama nenhuma API de escrita/exclusão", () => {
-    const src = fs.readFileSync(path.join(__dirname, "..", "inteligencia", "retencao_relatorio.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(src).not.toMatch(/firebase-admin|firestore|\.delete\(|\.set\(|\.update\(|fetch\(|require\(/);
+    for (const f of ["retencao_relatorio.ts", "retencao_protecao.ts"]) {
+      const src = fs.readFileSync(path.join(__dirname, "..", "inteligencia", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(src).not.toMatch(/firebase-admin|firestore|\.delete\(|\.set\(|\.update\(|fetch\(|require\(/);
+    }
   });
 });
 
